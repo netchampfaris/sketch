@@ -172,14 +172,26 @@ export async function keepOnly(set: { name: string; file: string }, option: stri
 
 // ---- Delete variant ------------------------------------------------------------------------
 export const deleteFailure = (e: Error) =>
-	e instanceof TypeError ? "Couldn't delete the variant. Check your connection and try again." : `Couldn't delete the variant. ${e.message}`
+	e instanceof TypeError ? "Couldn't delete this variant. Check your connection and try again." : `Couldn't delete this variant. ${e.message}`
 
-export async function deleteVariant(option: string, tileId: string) {
+// One option of a set. `inline` is a slot of the owner's `<Variants>` tag, cut from its file (the owner's, by slug);
+// else a variant a person added, a file of its own (`viewer_api`). `next` is the option that takes its place on the
+// canvas, where the ring lands; Undo lands back on the option.
+export type Deletable = { option: string; set: string; file: string; inline: boolean; next: string }
+
+export async function deleteVariant(v: Deletable, tileId: string) {
 	if (saving.value) return
 	busy(tileId)
+	const at = (option: string) => () => (v.set && option ? { set: v.set, option } : null)
 	let done: Answer
 	try {
-		done = await landed(() => write('sketch.viewer_api.delete_variant', { name: ctx.name, option }))
+		done = await landed(
+			() =>
+				v.inline
+					? write('sketch.api.delete_variant_option', { slug: ctx.slug, file: v.file, name: v.set, option: v.option })
+					: write('sketch.viewer_api.delete_variant', { name: ctx.name, option: v.option }),
+			at(v.next),
+		)
 	} catch (e) {
 		busy(null)
 		throw e
@@ -189,7 +201,13 @@ export async function deleteVariant(option: string, tileId: string) {
 		`Deleted ${done.label}`,
 		sequence
 			? async () => {
-					const back = await landed(() => write('sketch.viewer_api.undo_delete_variant', { name: ctx.name, option: done.option, sequence: String(sequence) }))
+					const back = await landed(
+						() =>
+							v.inline
+								? write('sketch.api.undo_delete_variant_option', { slug: ctx.slug, file: v.file, sequence: String(sequence), name: v.set, option: v.option })
+								: write('sketch.viewer_api.undo_delete_variant', { name: ctx.name, option: done.option, sequence: String(sequence) }),
+						at(v.option),
+					)
 					toast.success(`Restored ${back.label || done.label}`)
 				}
 			: null,
