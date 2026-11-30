@@ -35,8 +35,10 @@ export const feedSettled = ref(false)
 export const feedRestarting = ref(false)
 /** True while a later batch is out: the grid draws placeholder cards at its end. */
 export const feedLoadingMore = ref(false)
-/** True when the last request failed after the first load: the grid ends in "Couldn't load more". */
+/** True when a later batch failed: the cards stay, and the grid ends in "Couldn't load more". */
 export const feedFailed = ref(false)
+/** True when a first batch failed, on arrival or after a filter change: the page shows the error empty state. */
+export const feedLoadFailed = ref(false)
 
 /** Everyone with something public, and their true totals. */
 export const feedOwners = ref<PublicOwner[]>([])
@@ -44,8 +46,8 @@ export const feedOwnersSettled = ref(false)
 
 let next: string | null = null
 let generation = 0
-/** The request "Try again" repeats: the first batch for new filters, or the next batch. */
-let retry: () => Promise<void> = () => loadMoreFeed()
+/** The first batch that failed, for the error empty state's "Try again". */
+let failedFilters: FeedFilters = { search: '', owner: null }
 
 export function hasMore(): boolean {
   return Boolean(next) && !feedFailed.value
@@ -54,17 +56,16 @@ export function hasMore(): boolean {
 /**
  * The first batch for `filters`, replacing what is shown.
  *
- * The first load of the screen fails the way the single listing did: the
- * list stays empty. A restart that fails keeps the old cards out of sight
- * and ends the grid in the retry row instead, because those cards answer
- * other filters.
+ * A first batch that fails, on arrival or for new filters, empties the list
+ * and sets `feedLoadFailed`: the old cards answer other filters, and an empty
+ * list must not read as "nothing is public".
  */
 export async function restartFeed(filters: FeedFilters): Promise<void> {
   const mine = ++generation
-  const first = !feedSettled.value
   feedRestarting.value = true
   feedLoadingMore.value = false
   feedFailed.value = false
+  feedLoadFailed.value = false
   try {
     const page = await readPage(filters, '')
     if (mine !== generation) return
@@ -74,8 +75,8 @@ export async function restartFeed(filters: FeedFilters): Promise<void> {
     if (mine !== generation) return
     feedItems.value = []
     next = null
-    feedFailed.value = !first
-    retry = () => restartFeed(filters)
+    feedLoadFailed.value = true
+    failedFilters = filters
   } finally {
     if (mine === generation) {
       feedFilters.value = filters
@@ -102,16 +103,21 @@ export async function loadMoreFeed(): Promise<void> {
   } catch {
     if (mine !== generation) return
     feedFailed.value = true
-    retry = loadMoreFeed
   } finally {
     if (mine === generation) feedLoadingMore.value = false
   }
 }
 
-/** "Try again": the request that failed, once more. */
-export function retryFeed(): Promise<void> {
+/** The inline row's "Try again": the later batch that failed, once more. */
+export function retryMore(): Promise<void> {
   feedFailed.value = false
-  return retry()
+  return loadMoreFeed()
+}
+
+/** The error empty state's "Try again": the first batch again, behind the first-load placeholders. */
+export function retryFirst(): Promise<void> {
+  feedSettled.value = false
+  return restartFeed(failedFilters)
 }
 
 export async function loadFeedOwners(): Promise<void> {

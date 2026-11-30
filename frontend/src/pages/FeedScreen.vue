@@ -31,6 +31,7 @@ import {
   feedFailed,
   feedFilters,
   feedItems,
+  feedLoadFailed,
   feedLoadingMore,
   feedOwners,
   feedOwnersSettled,
@@ -41,7 +42,8 @@ import {
   loadFeedOwners,
   loadMoreFeed,
   restartFeed,
-  retryFeed,
+  retryFirst,
+  retryMore,
 } from '../feed'
 
 // Served by Frappe, not bundled: the same path the top bar's mark uses.
@@ -174,7 +176,12 @@ watch(sentinel, (element) => {
 })
 
 async function tryAgain(): Promise<void> {
-  await retryFeed()
+  await retryMore()
+  await fillViewport()
+}
+
+async function tryFirstAgain(): Promise<void> {
+  await retryFirst()
   await fillViewport()
 }
 
@@ -267,8 +274,27 @@ watch(
       <FeedCardSkeleton v-for="n in 4" :key="n" />
     </div>
 
+    <!--
+      The first batch failed, on arrival or for new filters. The empty state's own layout, so a failure never reads as
+      "nothing is public" or "nothing matches". Its action is ghost, like Clear search below.
+    -->
     <div
-      v-else-if="!items.length && !filtered && !feedFailed"
+      v-else-if="feedLoadFailed"
+      class="flex flex-col items-center justify-center gap-3 py-16 text-center"
+      role="alert"
+    >
+      <span
+        class="grid size-12 place-items-center rounded-full bg-surface-gray-2 text-ink-gray-5"
+      >
+        <span class="lucide-cloud-off size-6" aria-hidden="true" />
+      </span>
+      <p class="text-base-medium text-ink-gray-8">Couldn't load public prototypes</p>
+      <p class="max-w-sm text-p-sm text-ink-gray-5">Check your connection and try again.</p>
+      <Button label="Try again" variant="ghost" @click="tryFirstAgain" />
+    </div>
+
+    <div
+      v-else-if="!items.length && !filtered"
       class="flex flex-col items-center justify-center gap-3 py-16 text-center"
     >
       <span
@@ -283,7 +309,7 @@ watch(
     </div>
 
     <div
-      v-else-if="!items.length && !feedFailed"
+      v-else-if="!items.length"
       class="flex flex-col items-center justify-center gap-3 py-16 text-center"
     >
       <p class="text-base-medium text-ink-gray-8">{{ nothingMatches }}</p>
@@ -307,8 +333,8 @@ watch(
       </div>
 
       <!--
-        A batch that failed keeps every card above it. One quiet row, at the end
-        of the list, where the next cards would have been.
+        A later batch that failed keeps every card above it. One quiet row, at the
+        end of the list, where the next cards would have been.
       -->
       <div v-if="feedFailed" class="flex items-center justify-center gap-3 py-8" role="status">
         <p class="text-p-sm text-ink-gray-5">Couldn't load more</p>
