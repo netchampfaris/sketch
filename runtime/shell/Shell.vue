@@ -18,7 +18,7 @@ import { freshOptions, initBadges } from './badges'
 import { frameGone, page, post, receive, setFrameWindow } from './frame'
 import { restoreNotes, startSaving } from './notes'
 import CanvasLayer from './CanvasLayer.vue'
-import DeleteVariantDialog from './DeleteVariantDialog.vue'
+import ConfirmVariantDialog from './ConfirmVariantDialog.vue'
 import DemoPill from './DemoPill.vue'
 import MovedNotice from './MovedNotice.vue'
 import TileMenu from './TileMenu.vue'
@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
 			<CanvasLayer />
 			<DemoPill v-if="pillShown" />
 			<TileMenu />
-			<DeleteVariantDialog />
+			<ConfirmVariantDialog />
 			<ZoomMenu />
 			<Toolbar v-if="shown" :noter="noter" />
 		</div>
