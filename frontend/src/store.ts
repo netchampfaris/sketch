@@ -9,7 +9,6 @@ import { call, toast, useCall } from 'frappe-ui'
 import type {
   AgentToken,
   Prototype,
-  PublicPrototype,
   Recipe,
   SharedPrototype,
   SketchSession,
@@ -47,18 +46,6 @@ export const sharedPrototypes = useCall<SharedPrototype[]>({
  */
 export const conversationPrototypes = useCall<SharedPrototype[]>({
   url: method('conversations'),
-  immediate: false,
-  initialData: [],
-})
-
-/**
- * The /feed listing: every public Prototype on the site, newest first.
- *
- * `allow_guest` on the server, so this is the one read here that answers with
- * no session. `initialData` keeps the grid a grid while it loads.
- */
-export const publicPrototypes = useCall<PublicPrototype[]>({
-  url: method('public_prototypes'),
   immediate: false,
   initialData: [],
 })

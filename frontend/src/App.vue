@@ -35,7 +35,7 @@ const router = useRouter()
  * empty. Reading it there sent a Guest on /feed to /login about half the time.
  *
  * The gallery is only loaded for a signed-in user. A Guest on /feed reads
- * `public_prototypes` instead, which the feed screen owns.
+ * `public_prototypes` instead, in batches (`feed.ts`).
  */
 onMounted(async () => {
   await router.isReady()

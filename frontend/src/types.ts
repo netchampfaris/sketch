@@ -130,6 +130,20 @@ export interface PublicPrototype {
   thumbnail: PrototypeThumbnail | null
 }
 
+/** One batch of the feed. `next` is the cursor for the batch after it, or null at the end of the list. */
+export interface PublicFeedPage {
+  items: PublicPrototype[]
+  next: string | null
+}
+
+/** Somebody with public Prototypes, for the feed's owner picker. `count` is their true total on the server. */
+export interface PublicOwner {
+  username: string
+  full_name: string
+  user_image: string
+  count: number
+}
+
 /** See `Prototype.thumbnail`. Written by `sketch/thumbnails.py`. */
 export interface PrototypeThumbnail {
   light?: string
