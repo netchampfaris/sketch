@@ -270,6 +270,8 @@ export type FromFrame = {
 		pan: { x: number; y: number }
 		corner: number
 		pills: Pill[]
+		// The live (ringed) tile's id, '' for none: Delete on the keyboard acts on it.
+		live: string
 		tiles?: CanvasTile[]
 		pages?: CanvasPage[]
 		items?: PickItem[]
@@ -277,6 +279,8 @@ export type FromFrame = {
 		empty?: EmptyView | null
 	}
 	'tile:menu': { tileId: string; rect: Rect }
+	// Delete or Backspace on the live tile: the shell asks whether to delete its option. It writes nothing itself.
+	'tile:delete': { tileId: string }
 	// The zoom pill's %: open its menu at the button's box. `keyboard`: a key pressed it, not a pointer.
 	'zoom:menu': { rect: Rect; keyboard: boolean }
 	// The phone's title pill: open the Show list under its name, at the name's box, or close it.
@@ -602,6 +606,7 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 			pan: point(d.pan),
 			corner: num(d.corner ?? 0),
 			pills: list(d.pills ?? [], 4, pill),
+			live: str(d.live ?? ''),
 		})
 		if (!base) return null
 		// Unreadable, it is no empty view: the canvas still draws.
@@ -615,6 +620,7 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 		return { ...some<typeof base & typeof parts>({ ...base, ...parts }), empty }
 	},
 	'tile:menu': (d) => all({ tileId: str(d.tileId), rect: rect(d.rect) }),
+	'tile:delete': (d) => all({ tileId: str(d.tileId) }),
 	'zoom:menu': (d) => all({ rect: rect(d.rect), keyboard: bool(d.keyboard ?? false) }),
 	'canvas:show': (d) => all({ rect: rect(d.rect), open: bool(d.open) }),
 	'tile:pick': (d) => {
