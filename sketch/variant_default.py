@@ -491,6 +491,86 @@ def undo_keep(doc, file: str, sequence, name: str, option: str) -> dict:
 	}
 
 
+# ---------------------------------------------------------------- delete one option
+
+
+def delete_option(doc, file: str, name: str, option: str) -> dict:
+	"""Cut the one slot `option` from the set `name` in `file`. The caller has checked ownership.
+
+	The other slots keep their order, and only the slot goes, as Keep only this cuts
+	its slots. When the slot was the set's default, the owner's first remaining option,
+	in the order the options show, takes its place: written as `default="…"`, or with
+	no prop when that is the first slot already. The last slot of the file is refused:
+	a `<Variants>` with none would draw nothing. One version records it, for `undo_delete_option`.
+	"""
+	_check_vue(file)
+	for value in (name, option):
+		if not isinstance(value, str) or not value:
+			frappe.throw(frappe._("The set and the option must be named."), frappe.ValidationError)
+
+	source = _locked_source(doc, file)
+	entry, slots = only_set(source, name)
+	keys = [s["key"] for s in slots]
+	if keys.count(option) != 1:
+		frappe.throw(frappe._('"{0}" has no option "{1}".').format(name, option), frappe.ValidationError)
+
+	label = label_of(option)
+	if len(slots) == 1:
+		frappe.throw(frappe._("{0} is the only option of {1}.").format(label, name), frappe.ValidationError)
+
+	recorded = recorded_default(source, entry)
+	current = recorded if recorded in keys else keys[0]
+	changed = drop_slots(source, [s for s in slots if s["key"] == option])
+	if current == option:
+		left = [k for k in keys if k != option]
+		changed = with_default(changed, find_sets(changed, name)[0], _first_shown(doc.name, file, name, left))
+
+	versions.commit_before(doc, "Changes before an option was deleted", [file])
+	prototype_files.write_files(doc.name, [{"path": file, "content": changed}])
+	versions.note(doc.name, file, versions.MODIFIED)
+	version = versions.commit(
+		doc,
+		f"Deleted “{label}” from {name}",
+		source="App",
+		action=versions.DELETED_OPTION,
+		label=label,
+	)
+	return {
+		"file": file,
+		"name": name,
+		"set": name,
+		"option": option,
+		"label": label,
+		"sequence": version.sequence if version else None,
+	}
+
+
+def _first_shown(prototype: str, file: str, name: str, keys: list[str]) -> str | None:
+	"""The `default` prop that makes the first of `keys` in the order they show the default: None when it is the first slot.
+
+	Options show oldest first (sketch/variant_order.py, runtime/variants/extras.ts
+	`mergeOptions`); one no version holds yet goes last, and ties keep source order.
+	"""
+	from sketch import variant_order
+
+	seen = variant_order.first_seen(prototype)["slots"].get(file, {}).get(name, {})
+	first = min(keys, key=lambda k: (seen.get(k, float("inf")), keys.index(k)))
+	return None if first == keys[0] else first
+
+
+def undo_delete_option(doc, file: str, sequence, name: str, option: str) -> dict:
+	"""Put `file` back exactly as it was before version `sequence` deleted `option`. Refused when it changed since."""
+	_check_vue(file)
+	sequence = editor_variants._int(sequence)
+	done = versions.action_of(doc.name, sequence)
+	if not done or done.action != versions.DELETED_OPTION:
+		frappe.throw(frappe._("That version did not delete an option."), frappe.ValidationError)
+
+	label = done.label or label_of(option)
+	result = versions.undo(doc, sequence, f"Undid deleting “{label}” from {name}", only=[file])
+	return {"file": file, "name": name, "set": name, "option": option, "label": label, **result}
+
+
 def _check_vue(file) -> None:
 	if not isinstance(file, str) or not file.endswith(".vue"):
 		frappe.throw(frappe._("The file must be a .vue page or component."), frappe.ValidationError)
