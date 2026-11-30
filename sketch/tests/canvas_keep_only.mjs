@@ -152,18 +152,21 @@ try {
 	answer.captions = await captions(frame)
 
 	// A thread on Bars: keeping Totals resolves it, keeping Bars does not.
-	const bars = (await page.evaluate(() => window.__tiles)).find((t) => t.tile.option === 'bars')
-	answer.threadMade = await page.evaluate(
-		async ({ csrf, name, anchor }) => {
-			const r = await fetch('/api/method/sketch.viewer_api.comment_add', {
-				method: 'POST',
-				headers: { 'X-Frappe-CSRF-Token': csrf, Accept: 'application/json' },
-				body: new URLSearchParams({ name, anchor: JSON.stringify(anchor), text: 'Bars reads best' }),
-			})
-			return r.status
-		},
-		{ csrf: ownerCsrf, name, anchor: { route: bars.route, tile: bars.tile, offset: { x: 0.5, y: 0.5 } } },
-	)
+	async function comment(option, text) {
+		const tile = (await page.evaluate(() => window.__tiles)).find((t) => t.tile.option === option)
+		return page.evaluate(
+			async ({ csrf, name, anchor, text }) => {
+				const r = await fetch('/api/method/sketch.viewer_api.comment_add', {
+					method: 'POST',
+					headers: { 'X-Frappe-CSRF-Token': csrf, Accept: 'application/json' },
+					body: new URLSearchParams({ name, anchor: JSON.stringify(anchor), text }),
+				})
+				return r.status
+			},
+			{ csrf: ownerCsrf, name, anchor: { route: tile.route, tile: tile.tile, offset: { x: 0.5, y: 0.5 } }, text },
+		)
+	}
+	answer.threadMade = await comment('bars', 'Bars reads best')
 	frame = await goto(page, 'set:home/spend-summary')
 
 	// ---- Cancel: Escape, a click outside and the Cancel button each leave the file alone
@@ -195,6 +198,35 @@ try {
 	await page.keyboard.press('Escape')
 	await waitClosed(page)
 	answer.untouched = await source(page)
+
+	// ---- Comments on two removed options name both, in canvas order; on three or more, "the removed options"
+	const long = answer.captions.at(-1)
+	answer.moreMade = [await comment('timeline', 'Timeline one'), await comment('timeline', 'Timeline two')]
+	frame = await goto(page, 'set:home/spend-summary')
+	answer.two = await askKeep(page, frame, 'Totals')
+	await page.screenshot({ path: `${shots}/keep-confirm-two.png` })
+	await page.keyboard.press('Escape')
+	await waitClosed(page)
+	const longOption = (await page.evaluate(() => window.__tiles)).at(-1).tile.option
+	answer.longMade = await comment(longOption, 'Long one')
+	frame = await goto(page, 'set:home/spend-summary')
+	answer.three = await askKeep(page, frame, 'Totals')
+	await page.screenshot({ path: `${shots}/keep-confirm-three.png` })
+	await page.keyboard.press('Escape')
+	await waitClosed(page)
+	// Delete on the long option names it in the sentence, and the dialog still wraps.
+	await makeLive(frame, long)
+	await menuOf(page, frame)
+	await page.locator('[role="menuitem"]', { hasText: 'Delete variant' }).click()
+	answer.deleteLong = await dialogFacts(page)
+	answer.deleteLong.messageOverflows = await dialog(page).evaluate((el) => {
+		const p = el.querySelector('p')
+		return p.scrollWidth > p.clientWidth + 1
+	})
+	await page.screenshot({ path: `${shots}/delete-confirm-long-comment.png` })
+	await page.keyboard.press('Escape')
+	await waitClosed(page)
+	frame = await goto(page, 'set:home/spend-summary')
 
 	// ---- A failure says why and keeps everything
 	await page.route('**/api/method/sketch.api.keep_variant', (r) =>

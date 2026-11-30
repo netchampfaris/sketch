@@ -185,7 +185,7 @@ class TestDeleteVariantOnTheCanvas(IntegrationTestCase):
 		self.assertEqual(d["title"], "Delete “Bars”?", self.say())
 		self.assertEqual(
 			d["message"],
-			"This removes it from Spend summary. You can undo right after. Its 1 comment will be marked resolved.",
+			"This removes it from Spend summary. You can undo right after. 1 comment on Bars will be marked resolved.",
 			self.say(),
 		)
 		self.assertEqual(

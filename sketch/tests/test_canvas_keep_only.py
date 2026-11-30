@@ -95,9 +95,38 @@ class TestKeepOnlyOnTheCanvas(IntegrationTestCase):
 		self.assertEqual(
 			d["message"],
 			"This removes the other 3 options from Spend summary. You can undo right after. "
-			"Their 1 comment will be marked resolved.",
+			"1 comment on Bars will be marked resolved.",
 			self.say(),
 		)
+
+	def test_comments_on_two_options_name_both_in_canvas_order(self):
+		self.assertEqual(self.answer["moreMade"], [200, 200], self.say())
+		self.assertEqual(
+			self.answer["two"]["message"],
+			"This removes the other 3 options from Spend summary. You can undo right after. "
+			"3 comments on Bars and Timeline will be marked resolved.",
+			self.say(),
+		)
+
+	def test_comments_on_three_or_more_options_say_the_removed_options(self):
+		self.assertEqual(self.answer["longMade"], 200, self.say())
+		self.assertEqual(
+			self.answer["three"]["message"],
+			"This removes the other 3 options from Spend summary. You can undo right after. "
+			"4 comments on the removed options will be marked resolved.",
+			self.say(),
+		)
+
+	def test_delete_names_a_long_option_and_still_wraps(self):
+		d = self.answer["deleteLong"]
+		self.assertEqual(
+			d["message"],
+			"This removes it from Spend summary. You can undo right after. "
+			"1 comment on A very long option name that keeps going and going so the dialog title has to wrap "
+			"will be marked resolved.",
+			self.say(),
+		)
+		self.assertFalse(d["titleOverflows"] or d["dialogOverflows"] or d["messageOverflows"], self.say())
 
 	def test_the_kept_options_own_comment_is_not_counted(self):
 		d = self.answer["keepBars"]
