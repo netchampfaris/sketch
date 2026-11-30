@@ -12,15 +12,15 @@ is set in hooks.py.
 """
 
 import os
-from datetime import UTC, datetime
 
 import frappe
-from frappe.utils import cint, convert_utc_to_system_timezone, pretty_date
+from frappe.utils import cint, pretty_date
 
 from sketch import (
 	badges,
 	checkd,
 	comments,
+	feed,
 	prototype,
 	prototype_files,
 	prototype_theme,
@@ -163,11 +163,7 @@ def _tree_stamp(name: str, files: list[dict]) -> tuple[str, str]:
 	if not newest_ns:
 		return "", prototype_files.revision_stamp(name, 0, 0)
 
-	# st_mtime is epoch UTC. `pretty_date` subtracts against `now_datetime()`,
-	# which is the site's timezone (frappe/utils/data.py:1866), so an
-	# unconverted stamp reads hours out and can print a time in the future.
-	local = convert_utc_to_system_timezone(datetime.fromtimestamp(newest_ns / 1e9, tz=UTC))
-	return local.strftime("%Y-%m-%d %H:%M:%S"), prototype_files.revision_stamp(name, count, newest_ns)
+	return prototype_files.stamp_text(newest_ns), prototype_files.revision_stamp(name, count, newest_ns)
 
 
 def _card_image(name: str, username: str, slug: str, rev: str, owner: str) -> dict | None:
@@ -398,17 +394,20 @@ def list_prototypes() -> list[dict]:
 
 
 @frappe.whitelist(allow_guest=True)
-def public_prototypes() -> list[dict]:
-	"""Every public Prototype on the site, newest first. The /feed listing.
+def public_prototypes(
+	limit: int = feed.DEFAULT_LIMIT, cursor: str = "", search: str = "", owner: str = ""
+) -> dict:
+	"""One batch of public Prototypes, newest first. The /feed listing.
+
+	`{"items": [...], "next": cursor or None}`. The feed asks for the next
+	batch with `next` as it nears the end of the list. `limit` is clamped to
+	`feed.MAX_LIMIT`. `search` matches the title and `owner` is a username;
+	both search every public Prototype on the server, not the batch on screen.
+	The query and its paging rules are in `sketch/feed.py`.
 
 	`allow_guest`, because /feed is the front door: a signed-out visitor at `/`
 	is sent there (`sketch/www/sketch.py`) and reads it with no session and no
-	role. The page is a route of the SPA now, not a server-rendered template,
-	so this call is the listing and there is no second copy of it in `www`.
-
-	No page size. The old template capped the page at 24 rows and printed a
-	line saying so; the page prints no count line any more, so a cap here would
-	be a silent truncation. The whole set is walked to sort it in any case.
+	role.
 
 	This is the one read in this file that drops the permission check, and the
 	filter is why. `list_prototypes` above keeps `get_list` because a role can
@@ -417,77 +416,33 @@ def public_prototypes() -> list[dict]:
 	Guest, who holds no role at all, so `get_list` would answer an empty list
 	for every visitor the feed exists for.
 
-	`is_public` is therefore the whole permission check. It is set here, it is
-	never taken from the caller, and it is the only filter, so a private
-	Prototype cannot reach the page. The field list carries nothing a private
-	Prototype could leak through either: no file content, no token, no email.
+	`is_public` is therefore the whole permission check. It is set in
+	`feed.py`, it is never taken from the caller, and a private Prototype
+	cannot reach the page. The fields carry nothing a private Prototype could
+	leak through either: no file content, no token, no email.
 
-	The order is the tree's own stamp, the same value `list_prototypes` sorts
-	on and the same one each row prints as "Updated ...". Ordering on the
-	document's `modified` would send a Prototype to the head of the feed for
-	the flip of a switch, which is review 5.7 with a bigger audience. SQL
-	cannot see an mtime, so the sort happens here. The cost is one stat per
-	file of every public Prototype on the site, and the caller cannot avoid it
-	by asking for fewer rows: the order needs the whole set.
-
-	A row whose owner has no username is left out. `/u/<username>/<slug>` is
-	the only address a Prototype has (`sketch/viewer.py`), so a row without one
-	has no link the feed could print.
+	The order is the tree's own stamp, the one each row prints as
+	"Updated ...", stored as `tree_modified` so SQL can sort and page on it.
+	Ordering on the document's `modified` would send a Prototype to the head
+	of the feed for the flip of a switch (review 5.7).
 	"""
-	rows = frappe.get_all(
-		"Sketch Prototype",
-		filters={"is_public": 1},
-		fields=["name", "title", "slug", "owner", "creation"],
-		order_by="creation desc",
-		limit_page_length=0,
-	)
-	authors = _authors([row.owner for row in rows])
-	items = [_public_row(row, authors[row.owner]) for row in rows if authors.get(row.owner)]
-	# Python's sort is stable, so the SQL order above survives as the tiebreak
-	# between two Prototypes whose newest file carries the same second.
-	items.sort(key=lambda item: item["modified"], reverse=True)
-	return items
+	rows, after = feed.batch(limit, cursor, search, owner)
+	return {"items": [_public_row(row) for row in rows], "next": after}
 
 
-def _authors(owners: list[str]) -> dict[str, dict]:
-	"""The username, name and picture of each owner, in one read.
-
-	One query for the whole feed, not one per row. A user with no username is
-	absent from the answer rather than present with an empty value, so the
-	caller has one thing to test: `/u/<username>/<slug>` is the only address a
-	Prototype has, so a row without one has no link the feed could print.
-
-	The three fields are what one card draws: the handle, and the Avatar's
-	image with the name behind it for the initials. Nothing else about a User
-	is read here, because this answer is public.
-	"""
-	if not owners:
-		return {}
-
-	rows = frappe.get_all(
-		"User",
-		filters={"name": ("in", sorted(set(owners)))},
-		fields=["name", "username", "full_name", "user_image"],
-		limit_page_length=0,
-	)
-	return {
-		row.name: {
-			"username": row.username,
-			"full_name": row.full_name or row.username,
-			"user_image": row.user_image or "",
-		}
-		for row in rows
-		if row.username
-	}
+@frappe.whitelist(allow_guest=True)
+def public_owners() -> list[dict]:
+	"""Everyone with a public Prototype, most first, with how many: the feed's owner picker."""
+	return feed.owners()
 
 
-def _public_row(row, author: dict) -> dict:
+def _public_row(row) -> dict:
 	"""One feed item.
 
 	`_row` cannot serve here. Its username is the session user's, and on a
 	feed of every owner's work that addresses the wrong Viewer.
 
-	`author` carries the face beside the username. A feed of strangers' work
+	The row carries the owner's face beside the username (`sketch/feed.py`). A feed of strangers' work
 	that prints a bare handle reads as a list of paths, so the card draws the
 	same Avatar the top bar draws, from the same `User.user_image` field.
 	`full_name` is the Avatar's fallback: it makes the initials when a user has
@@ -500,19 +455,18 @@ def _public_row(row, author: dict) -> dict:
 	is a build detail that told a reader nothing they could act on
 	(review 5.8).
 	"""
-	username = author["username"]
+	username = row.username
 	files = prototype_files.list_files(row.name)
 	count = len(files)
-	# Falls back to `creation`, never to `modified`, for the reason
-	# `public_prototypes` gives: `modified` moves on a visibility toggle, and
-	# the toggle is what puts a Prototype on this page.
+	# Falls back to `creation`, never to `modified`: `modified` moves on a
+	# visibility toggle, and the toggle is what puts a Prototype on this page.
 	updated_at, rev = _tree_stamp(row.name, files)
 	updated_at = updated_at or str(row.creation or "")
 	return {
 		"title": row.title,
 		"username": username,
-		"full_name": author["full_name"],
-		"user_image": author["user_image"],
+		"full_name": row.full_name or username,
+		"user_image": row.user_image or "",
 		"slug": row.slug,
 		"file_count": count,
 		"viewer_path": f"/u/{username}/{row.slug}",

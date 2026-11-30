@@ -338,7 +338,7 @@ class TestThumbnailRefreshTrigger(IntegrationTestCase):
 		"""The feed as `user` reads it, and every capture it asked for."""
 		with patch.object(thumbnails, "request_refresh") as probe:
 			with set_user(user):
-				rows = api.public_prototypes()
+				rows = api.public_prototypes(search=self.doc.title)["items"]
 
 		self.asked_for = [call.args[0] for call in probe.call_args_list]
 		return rows

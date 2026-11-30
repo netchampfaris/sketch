@@ -6,7 +6,7 @@
 Two jobs, and both are checked here.
 
 The listing must never leak. `sketch.api.public_prototypes` filters on
-`is_public` with `frappe.get_all`, so the filter is the whole permission check
+`is_public` in `sketch/feed.py`, so the filter is the whole permission check
 and nothing else stands between a private Prototype and a stranger. It carries
 `allow_guest`, so the case that matters most is the one that calls it with no
 session.
@@ -32,6 +32,17 @@ BUNDLE_MARKS = ('id="app"', "/assets/sketch/frontend/")
 
 #: The listing endpoint the feed screen reads.
 LISTING = "/api/v2/method/sketch.api.public_prototypes"
+
+
+def every_batch(**filters) -> list[dict]:
+	"""The whole feed, read the way the screen reads it: one batch after another."""
+	rows, cursor = [], ""
+	while True:
+		answer = public_prototypes(cursor=cursor, **filters)
+		rows += answer["items"]
+		cursor = answer["next"]
+		if not cursor:
+			return rows
 
 
 class TestFeedPage(IntegrationTestCase):
@@ -142,9 +153,9 @@ class TestFeedListing(IntegrationTestCase):
 		cls.addClassCleanup(utils.drop_prototype, cls.private.name)
 
 	def rows(self) -> list[dict]:
-		"""The listing as a Guest reads it."""
+		"""The listing as a Guest reads it, every batch."""
 		with set_user("Guest"):
-			return public_prototypes()
+			return every_batch()
 
 	def row_for(self, slug: str) -> dict | None:
 		return next((row for row in self.rows() if row["slug"] == slug), None)
@@ -186,7 +197,7 @@ class TestFeedListing(IntegrationTestCase):
 		"""The listing must not depend on the caller holding a role. Guest
 		holds none at all, and `Sketch User` carries `if_owner`, so a
 		permission-checked read would answer differently for each caller."""
-		as_owner = [item["viewer_path"] for item in public_prototypes()]
+		as_owner = [item["viewer_path"] for item in every_batch()]
 
 		self.assertEqual(as_owner, [item["viewer_path"] for item in self.rows()])
 
@@ -198,7 +209,7 @@ class TestFeedListing(IntegrationTestCase):
 		response = utils.request("GET", LISTING)
 
 		self.assertEqual(response.status_code, 200, response.text[:400])
-		slugs = [row["slug"] for row in response.json()["data"]]
+		slugs = [row["slug"] for row in response.json()["data"]["items"]]
 		self.assertIn(self.public.slug, slugs)
 		self.assertNotIn(self.private.slug, slugs)
 
