@@ -13,7 +13,7 @@ import { Dialog, toast } from 'frappe-ui'
 import { typing } from '../shared/dom'
 import { deleteFailure, deleteVariant, keepFailure, keepOnly } from './actions'
 import { canvas } from './canvas'
-import { asking, askDelete, type Asking } from './deleting'
+import { asking, askDelete, type Asking, type Commented } from './deleting'
 import { onFrame, page } from './frame'
 
 const saving = ref(false)
@@ -30,16 +30,22 @@ const now = computed(() => asking.value ?? shown.value)
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 const title = computed(() => (now.value ? `${now.value.kind === 'keep' ? 'Keep only' : 'Delete'} “${now.value.label}”?` : ''))
+// "1 comment on Bars", "3 comments on Bars and Totals", "5 comments on the removed options": where they are, so the
+// person knows what they lose.
+function resolving(on: Commented[]) {
+	const n = on.reduce((sum, c) => sum + c.n, 0)
+	if (!n) return ''
+	const where = on.length === 1 ? on[0].label : on.length === 2 ? `${on[0].label} and ${on[1].label}` : 'the removed options'
+	return ` ${n} ${plural(n, 'comment', 'comments')} on ${where} will be marked resolved.`
+}
 const message = computed(() => {
 	const a = now.value
 	if (!a) return ''
-	const n = a.comments
-	const count = `${n} ${plural(n, 'comment', 'comments')}`
 	if (a.kind === 'keep') {
 		const others = plural(a.others, 'the other option', `the other ${a.others} options`)
-		return `This removes ${others} from ${a.setLabel}. You can undo right after.${n ? ` Their ${count} will be marked resolved.` : ''}`
+		return `This removes ${others} from ${a.setLabel}. You can undo right after.${resolving(a.comments)}`
 	}
-	return `This removes it from ${a.setLabel}. You can undo right after.${n ? ` Its ${count} will be marked resolved.` : ''}`
+	return `This removes it from ${a.setLabel}. You can undo right after.${resolving(a.comments)}`
 })
 
 const run = (a: Asking) => (a.kind === 'keep' ? keepOnly({ name: a.set, file: a.file }, a.option, a.tileId) : deleteVariant(a, a.tileId))

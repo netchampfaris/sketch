@@ -21,9 +21,11 @@ export function mayKeep(t: ShellTile): boolean {
 	return kind === 'set' && !!option && !!t.setFile && !!t.setName && t.setCount > 1 && isOwner() && !canvas.tool
 }
 
-type Asked = { tileId: string; option: string; set: string; file: string; label: string; setLabel: string; comments: number }
-// `comments` counts the open threads that would be marked resolved: on the option for a delete, on every other
-// option for a keep. `others` is how many options a keep removes.
+// Open threads on one option, by the option's label.
+export type Commented = { label: string; n: number }
+type Asked = { tileId: string; option: string; set: string; file: string; label: string; setLabel: string; comments: Commented[] }
+// `comments` holds the options with open threads that would be marked resolved, in canvas order: the option for a
+// delete, every other option for a keep. `others` is how many options a keep removes.
 export type Asking = (Asked & Deletable & { kind: 'delete' }) | (Asked & { kind: 'keep'; others: number })
 export const asking = shallowRef<Asking | null>(null)
 
@@ -36,13 +38,26 @@ function nextOf(t: ShellTile) {
 	return (same[i + 1] ?? same[i - 1])?.spot.tile.option ?? ''
 }
 
-// Open threads on the set's tiles whose option passes `which`: they count as resolved once it has gone (comments.ts isGone).
-function openThreads(t: ShellTile, which: (option: string) => boolean) {
+// The set's options that pass `which` and have open threads, in the order the canvas shows them: they count as
+// resolved once the option has gone (comments.ts isGone). An option the canvas does not show comes last.
+function openThreads(t: ShellTile, which: (option: string) => boolean): Commented[] {
 	const { groupKey } = t.spot.tile
-	return threads.value.filter((th) => {
+	const by = new Map<string, Commented>()
+	for (const th of threads.value) {
 		const s = spotOfThread(th)
-		return !!s && !isClosed(th) && s.tile.kind === 'set' && s.tile.groupKey === groupKey && which(s.tile.option)
-	}).length
+		if (!s || isClosed(th) || s.tile.kind !== 'set' || s.tile.groupKey !== groupKey || !which(s.tile.option)) continue
+		const at = by.get(s.tile.option) ?? { label: s.tile.optionLabel || s.tile.option, n: 0 }
+		at.n++
+		by.set(s.tile.option, at)
+	}
+	const order = canvas.tiles.filter(sameSet(t))
+	const rank = (option: string) => {
+		const i = order.findIndex((x) => x.spot.tile.option === option)
+		return i < 0 ? order.length : i
+	}
+	return [...by.entries()]
+		.sort(([a], [b]) => rank(a) - rank(b))
+		.map(([option, c]) => ({ ...c, label: order.find((x) => x.spot.tile.option === option)?.label || c.label }))
 }
 
 // The tile `tileId` while the canvas shows it and nothing is being asked yet.
@@ -53,7 +68,7 @@ function askable(tileId: string) {
 
 function asked(t: ShellTile): Asked {
 	const { option, optionLabel, group } = t.spot.tile
-	return { tileId: t.id, option, set: t.setName, file: t.setFile, label: t.label || optionLabel || option, setLabel: t.setName || group, comments: 0 }
+	return { tileId: t.id, option, set: t.setName, file: t.setFile, label: t.label || optionLabel || option, setLabel: t.setName || group, comments: [] }
 }
 
 // Ask about deleting the tile `tileId`. Nothing happens when the canvas no longer shows it or this person may not.
