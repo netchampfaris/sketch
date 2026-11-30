@@ -18,8 +18,10 @@ import posixpath
 import shutil
 import tempfile
 import zipfile
+from datetime import UTC, datetime
 
 import frappe
+from frappe.utils import convert_utc_to_system_timezone
 
 ROOT = ("private", "files", "sketch")
 
@@ -421,6 +423,7 @@ def write_files(name: str, files: list[dict]) -> list[str]:
 
 		written.append(entry["path"])
 
+	sync_tree_modified(name)
 	return written
 
 
@@ -456,6 +459,7 @@ def edit_files(name: str, edits: list[dict]) -> list[str]:
 			for absolute, backup in reversed(applied):
 				os.replace(backup, absolute)
 			raise
+	sync_tree_modified(name)
 	return [entry["path"] for entry in planned.values()]
 
 
@@ -509,6 +513,7 @@ def delete_file(name: str, path: str) -> None:
 
 	os.remove(absolute)
 	_prune_empty_dirs(name, os.path.dirname(absolute))
+	sync_tree_modified(name)
 
 
 def revision(name: str) -> str:
@@ -554,6 +559,38 @@ def revision_stamp(name: str, count: int, newest_ns: int) -> str:
 	# must see, so it moves the revision. Absent at 0, so a Prototype that was
 	# never cleared keeps the string it always had.
 	return f"{count}-{newest_ns}:{pin or ''}" + (f":a{epoch}" if epoch else "")
+
+
+def stamp_text(newest_ns: int) -> str:
+	"""An mtime in nanoseconds as a site-clock timestamp, to the second. "" for 0.
+
+	st_mtime is epoch UTC. `pretty_date` subtracts against `now_datetime()`,
+	which is the site's timezone (frappe/utils/data.py:1866), so an
+	unconverted stamp reads hours out and can print a time in the future.
+	"""
+	if not newest_ns:
+		return ""
+	local = convert_utc_to_system_timezone(datetime.fromtimestamp(newest_ns / 1e9, tz=UTC))
+	return local.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def sync_tree_modified(name: str) -> None:
+	"""Store when the files last changed, so the feed can page on it in SQL.
+
+	The same value the card prints (`sketch.api._tree_stamp`): the newest
+	mtime, or `creation` for an empty tree. Every write in this module and the
+	restore in `sketch.snapshots` calls it. A file changed by hand on disk is
+	not seen until the next write through Sketch.
+	"""
+	newest = 0
+	for _rel, absolute in _walk(name):
+		try:
+			newest = max(newest, os.stat(absolute).st_mtime_ns)
+		except OSError:
+			continue
+
+	value = stamp_text(newest) or frappe.db.get_value("Sketch Prototype", name, "creation")
+	frappe.db.set_value("Sketch Prototype", name, "tree_modified", value, update_modified=False)
 
 
 def read_tree(name: str) -> dict[str, str]:

@@ -160,6 +160,8 @@ def _run(name: str, plan) -> None:
 	for absolute, data in writes.items():
 		_write_atomic(absolute, data)
 
+	prototype_files.sync_tree_modified(name)
+
 
 def usage(name: str) -> int:
 	"""Bytes the history of this Prototype takes on disk."""
