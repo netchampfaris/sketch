@@ -293,7 +293,7 @@ watch(
     <!--
       The first batch failed, on arrival or for new filters. The empty state's own contents, in a dashed box where the
       grid would start, so it sits under the toolbar instead of floating: the grid's edges, the thumbnail's radius, no
-      fill. Its action is ghost, like Clear search below.
+      fill.
     -->
     <div
       v-else-if="feedLoadFailed"
@@ -305,9 +305,12 @@ watch(
       >
         <span class="lucide-cloud-off size-6" aria-hidden="true" />
       </span>
-      <p class="text-base-medium text-ink-gray-8">Couldn't load public prototypes</p>
-      <p class="max-w-sm text-p-sm text-ink-gray-5">Check your connection and try again.</p>
-      <Button label="Try again" variant="ghost" @click="tryFirstAgain" />
+      <!-- The title and its line read as one block: 4px apart. The button sits 16px under the line. -->
+      <div class="flex flex-col items-center gap-1">
+        <p class="text-base-medium text-ink-gray-8">Couldn't load public prototypes</p>
+        <p class="max-w-sm text-p-sm text-ink-gray-5">Check your connection and try again.</p>
+      </div>
+      <Button class="mt-1" label="Try again" variant="subtle" @click="tryFirstAgain" />
     </div>
 
     <div

@@ -93,6 +93,12 @@ class TestFeedFirstLoadError(IntegrationTestCase):
 		self.assertEqual(box["radius"], self.seen["thumbRadius"], self.say())
 		self.assertEqual(box["paddingTop"], padding, self.say())
 		self.assertEqual((box["left"], box["right"]), (0, 0), self.say())
+		# The title and its line are one block; the button stands apart. Subtle, so it has a fill; 28px, never 32.
+		self.assertEqual(
+			(box["iconToTitle"], box["titleToLine"], box["lineToButton"]), (12, 4, 16), self.say()
+		)
+		self.assertEqual(box["buttonHeight"], 28, self.say())
+		self.assertNotEqual(box["buttonFill"], "rgba(0, 0, 0, 0)", self.say())
 
 	def test_a_signed_out_first_load_that_fails_says_so(self):
 		self.assert_error_state(self.seen["guest"])

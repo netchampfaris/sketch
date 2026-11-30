@@ -80,6 +80,19 @@ async function readError(page) {
 						paddingTop: style.paddingTop,
 						left: Math.round(own.left - room.left - parseFloat(pad.paddingLeft)),
 						right: Math.round(room.right - parseFloat(pad.paddingRight) - own.right),
+						...(() => {
+							const at = (node) => node.getBoundingClientRect()
+							const icon = at(el.querySelector('.rounded-full'))
+							const [title, line] = [...el.querySelectorAll('p')].map(at)
+							const button = el.querySelector('button')
+							return {
+								iconToTitle: Math.round(title.top - icon.bottom),
+								titleToLine: Math.round(line.top - title.bottom),
+								lineToButton: Math.round(at(button).top - line.bottom),
+								buttonHeight: Math.round(at(button).height),
+								buttonFill: getComputedStyle(button).backgroundColor,
+							}
+						})(),
 					}
 				})
 			: null,
