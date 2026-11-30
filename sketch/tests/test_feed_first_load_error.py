@@ -82,20 +82,48 @@ class TestFeedFirstLoadError(IntegrationTestCase):
 		self.assertGreater(seen["placeholders"], 0, self.say())
 		self.assertGreater(seen["cards"], 0, self.say())
 		self.assertEqual(seen["errorAfter"], 0, self.say())
+		self.assertTrue(seen["toolbarSteady"], self.say())
+
+	def assert_box(self, seen: dict, padding: str):
+		"""A dashed box where the grid starts: its edges, the thumbnail's radius, no fill."""
+		box = seen["box"]
+		self.assertEqual(box["borderStyle"], "dashed", self.say())
+		self.assertEqual(box["borderWidth"], "1px", self.say())
+		self.assertEqual(box["background"], "rgba(0, 0, 0, 0)", self.say())
+		self.assertEqual(box["radius"], self.seen["thumbRadius"], self.say())
+		self.assertEqual(box["paddingTop"], padding, self.say())
+		self.assertEqual((box["left"], box["right"]), (0, 0), self.say())
 
 	def test_a_signed_out_first_load_that_fails_says_so(self):
 		self.assert_error_state(self.seen["guest"])
+		self.assert_box(self.seen["guest"], "64px")
+		# Signed out, the feed has no toolbar when it has cards either.
+		self.assertEqual(self.seen["guest"]["toolbar"], 0, self.say())
+
+	def test_signed_in_the_toolbar_stays_and_a_failed_people_list_disables_the_picker(self):
+		self.assert_error_state(self.seen["member"])
+		self.assert_box(self.seen["member"], "64px")
+		self.assertEqual(self.seen["member"]["toolbar"], 1, self.say())
+		self.assertTrue(self.seen["member"]["searchEnabled"], self.say())
+		self.assertTrue(self.seen["memberPickerDisabled"], self.say())
+
+	def test_try_again_brings_the_people_list_back(self):
+		self.assert_retry_loads(self.seen["memberRetry"])
+		self.assertFalse(self.seen["memberPickerAfter"], self.say())
 
 	def test_try_again_shows_placeholders_then_cards(self):
 		self.assert_retry_loads(self.seen["guestRetry"])
 
 	def test_the_same_at_phone_width_signed_in(self):
 		self.assert_error_state(self.seen["phone"])
+		self.assert_box(self.seen["phone"], "48px")
+		self.assertEqual(self.seen["phone"]["toolbar"], 1, self.say())
 		self.assert_retry_loads(self.seen["phoneRetry"])
 		self.assertFalse(self.seen["phoneOverflow"], self.say())
 
 	def test_a_search_whose_first_batch_fails_shows_the_error_state(self):
 		self.assert_error_state(self.seen["search"])
+		self.assertEqual(self.seen["search"]["toolbar"], 1, self.say())
 		self.assert_retry_loads(self.seen["searchRetry"])
 		self.assertEqual(self.seen["searchCards"], [SEARCH], self.say())
 
