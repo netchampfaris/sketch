@@ -34,6 +34,7 @@ import {
   feedLoadFailed,
   feedLoadingMore,
   feedOwners,
+  feedOwnersFailed,
   feedOwnersSettled,
   feedRestarting,
   feedSettled,
@@ -73,7 +74,16 @@ const showIntro = computed(() => sessionSettled.value && !signedIn.value)
  */
 const query = ref('')
 const owner = ref<string | null>(null)
-const showFilters = computed(() => signedIn.value && feedOwners.value.length > 0)
+//
+// A first load that failed keeps the toolbar too: nobody knows yet whether anything is public, and the search is a way
+// to try again. So does a people list that failed, with the picker disabled. `holdToolbar` keeps it through a retry,
+// which clears the failure before its answer is in.
+const holdToolbar = ref(false)
+const showFilters = computed(
+  () =>
+    signedIn.value &&
+    (feedOwners.value.length > 0 || feedOwnersFailed.value || feedLoadFailed.value || holdToolbar.value),
+)
 
 const ownerOptions = computed(() => [
   { type: 'custom' as const, key: 'anyone', label: 'Anyone', onClick: () => (owner.value = null) },
@@ -181,7 +191,12 @@ async function tryAgain(): Promise<void> {
 }
 
 async function tryFirstAgain(): Promise<void> {
-  await retryFirst()
+  holdToolbar.value = showFilters.value
+  try {
+    await retryFirst()
+  } finally {
+    holdToolbar.value = false
+  }
   await fillViewport()
 }
 
@@ -255,6 +270,7 @@ watch(
       </TextInput>
       <Combobox
         v-model="owner"
+        :disabled="feedOwnersFailed"
         class="w-full sm:w-52"
         :options="ownerOptions"
         placeholder="Anyone"
@@ -275,12 +291,13 @@ watch(
     </div>
 
     <!--
-      The first batch failed, on arrival or for new filters. The empty state's own layout, so a failure never reads as
-      "nothing is public" or "nothing matches". Its action is ghost, like Clear search below.
+      The first batch failed, on arrival or for new filters. The empty state's own contents, in a dashed box where the
+      grid would start, so it sits under the toolbar instead of floating: the grid's edges, the thumbnail's radius, no
+      fill. Its action is ghost, like Clear search below.
     -->
     <div
       v-else-if="feedLoadFailed"
-      class="flex flex-col items-center justify-center gap-3 py-16 text-center"
+      class="flex flex-col items-center justify-center gap-3 rounded-6 border border-dashed border-outline-gray-2 px-4 py-12 text-center sm:py-16"
       role="alert"
     >
       <span

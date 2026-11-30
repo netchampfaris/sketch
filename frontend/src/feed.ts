@@ -43,6 +43,8 @@ export const feedLoadFailed = ref(false)
 /** Everyone with something public, and their true totals. */
 export const feedOwners = ref<PublicOwner[]>([])
 export const feedOwnersSettled = ref(false)
+/** True when the people list failed to load: the picker stays in its place, disabled, until a load succeeds. */
+export const feedOwnersFailed = ref(false)
 
 let next: string | null = null
 let generation = 0
@@ -71,6 +73,8 @@ export async function restartFeed(filters: FeedFilters): Promise<void> {
     if (mine !== generation) return
     feedItems.value = page.items
     next = page.next
+    // The server answers again, so the people list it could not give earlier may come now.
+    if (feedOwnersFailed.value) loadFeedOwners()
   } catch {
     if (mine !== generation) return
     feedItems.value = []
@@ -123,8 +127,10 @@ export function retryFirst(): Promise<void> {
 export async function loadFeedOwners(): Promise<void> {
   try {
     feedOwners.value = await read<PublicOwner[]>('public_owners', new URLSearchParams())
+    feedOwnersFailed.value = false
   } catch {
     // The picker is a filter, not the page. Without it the reader still has the grid and the search.
+    feedOwnersFailed.value = true
   } finally {
     feedOwnersSettled.value = true
   }
