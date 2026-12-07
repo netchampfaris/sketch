@@ -265,13 +265,11 @@ watch(
 )
 
 // `flush: 'pre'` (the default) runs this before the first render of the loaded page, so the tab row and the grid
-// never show the other tab first.
-let landed = false
+// never show the other tab first. `firstLoad` turns false once and never back, so this picks once.
 watch(
   firstLoad,
   (loading) => {
-    if (loading || landed) return
-    landed = true
+    if (loading) return
     landing.value = !items.value.length && shared.value.length ? 'all' : 'mine'
   },
   { immediate: true },

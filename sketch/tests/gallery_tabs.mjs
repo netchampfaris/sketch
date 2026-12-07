@@ -38,12 +38,12 @@ async function open(sid) {
 	return { context, page }
 }
 
-// The gallery's own tabs sit after its hidden h1; the top bar's page switch is radios too.
 // The page once its first lists have landed: the "New prototype" button waits for them.
 async function load(page, query = '') {
 	await page.goto(`${ORIGIN}/${query}`, { waitUntil: 'load', timeout: BOOT_MS })
 	return settled(page)
 }
+// The gallery's own tabs sit after its hidden h1; the top bar's page switch is radios too.
 async function settled(page) {
 	await page.locator('button', { hasText: 'New prototype' }).waitFor({ state: 'attached', timeout: BOOT_MS })
 	await sleep(600)
