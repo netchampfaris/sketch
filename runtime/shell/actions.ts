@@ -185,17 +185,22 @@ export type Deletable = { option: string; set: string; file: string; inline: boo
 
 export async function deleteVariant(v: Deletable, tileId: string) {
 	if (saving.value) throw stillSaving()
+	// The write and its undo: by slug for the owner's slot, by the variant's own file for a person's.
+	const via = v.inline
+		? {
+				cut: () => write('sketch.api.delete_variant_option', { slug: ctx.slug, file: v.file, name: v.set, option: v.option }),
+				undo: (_: Answer, sequence: string) =>
+					write('sketch.api.undo_delete_variant_option', { slug: ctx.slug, file: v.file, sequence, name: v.set, option: v.option }),
+			}
+		: {
+				cut: () => write('sketch.viewer_api.delete_variant', { name: ctx.name, option: v.option }),
+				undo: (done: Answer, sequence: string) => write('sketch.viewer_api.undo_delete_variant', { name: ctx.name, option: done.option, sequence }),
+			}
 	busy(tileId)
 	const at = (option: string) => () => (v.set && option ? { set: v.set, option } : null)
 	let done: Answer
 	try {
-		done = await landed(
-			() =>
-				v.inline
-					? write('sketch.api.delete_variant_option', { slug: ctx.slug, file: v.file, name: v.set, option: v.option })
-					: write('sketch.viewer_api.delete_variant', { name: ctx.name, option: v.option }),
-			at(v.next),
-		)
+		done = await landed(via.cut, at(v.next))
 	} catch (e) {
 		busy(null)
 		throw e
@@ -205,13 +210,7 @@ export async function deleteVariant(v: Deletable, tileId: string) {
 		`Deleted ${done.label}`,
 		sequence
 			? async () => {
-					const back = await landed(
-						() =>
-							v.inline
-								? write('sketch.api.undo_delete_variant_option', { slug: ctx.slug, file: v.file, sequence: String(sequence), name: v.set, option: v.option })
-								: write('sketch.viewer_api.undo_delete_variant', { name: ctx.name, option: done.option, sequence: String(sequence) }),
-						at(v.option),
-					)
+					const back = await landed(() => via.undo(done, String(sequence)), at(v.option))
 					toast.success(`Restored ${back.label || done.label}`)
 				}
 			: null,
