@@ -13,6 +13,11 @@ const TS = { transforms: ['typescript'], disableESTransforms: true }
 // The module registry runs each file as CommonJS, so an import cycle resolves
 // the way it does in Node and in a bundler: the partly filled exports object.
 const CJS = { transforms: ['imports'], disableESTransforms: true }
+// Template comments are dropped, as Vite's production build drops them. The
+// browser build of compiler-sfc keeps them by default, and a comment beside a
+// component's single root element makes it a fragment, so the class its parent
+// passes is lost.
+const NO_COMMENTS = { comments: false }
 
 // Stable short id per filename, used as the scoped-style hash.
 function scopeId(filename) {
@@ -59,7 +64,7 @@ export function toCJS(filename, source) {
 
 export async function compileSFC(filename, source) {
   const id = scopeId(filename)
-  const { descriptor, errors } = parse(source, { filename, ignoreEmpty: false })
+  const { descriptor, errors } = parse(source, { filename, ignoreEmpty: false, templateParseOptions: NO_COMMENTS })
   // Ticket 05: check parse errors before compileScript, or a broken template
   // compiles into a component that renders wrong instead of failing.
   if (errors.length) return { code: '', css: '', blocks: [], errors: errors.map((e) => fmt(filename, e)) }
@@ -77,6 +82,7 @@ export async function compileSFC(filename, source) {
       filename,
       id,
       scoped: scopedStyle,
+      compilerOptions: NO_COMMENTS,
     })
     if (t.errors.length) return { code: '', css: '', errors: t.errors.map((e) => fmt(filename, e)) }
     code = t.code + '\nconst __sfc__ = { render }\n'

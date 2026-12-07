@@ -143,6 +143,12 @@ class TestRuntimeErrors(IntegrationTestCase):
 		self.assertEqual(answer["probe"]["lazy"], "One")
 		self.assertEqual(answer["probe"]["colour"], "rgb(4, 5, 6)")
 
+	def test_a_comment_beside_a_single_root_keeps_the_parents_class(self):
+		"""Template comments are dropped, as in Vite's production build, so the root stays single."""
+		answer = self.case("root-comment")
+		self.assertEqual(answer["status"], "ok", json.dumps(answer)[:600])
+		self.assertIn("flex-1", (answer["probe"]["boxClass"] or "").split())
+
 	# ------------------------------------------------------------- the whole set
 
 	def test_no_case_logged_a_console_error(self):

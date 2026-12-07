@@ -223,6 +223,21 @@ import('../data').then((m) => { lazy.value = m.items.value[0].title })
 		},
 	},
 
+	// A comment beside a component's single root element. Vite's production
+	// build drops it, so the root takes the class its parent passes.
+	'root-comment': {
+		files: {
+			...good,
+			'src/components/Box.vue': '<template>\n  <!-- the box -->\n  <div id="box">box</div>\n</template>\n',
+			'src/pages/About.vue': `<script setup lang="ts">\nimport Box from '../components/Box.vue'\n</script>\n<template>\n  <Box class="flex-1" />\n</template>\n`,
+		},
+		probe: async (page) => {
+			await page.evaluate(() => window.__sketchGoto('/about'))
+			await page.waitForSelector('#box')
+			return { boxClass: await page.getAttribute('#box', 'class') }
+		},
+	},
+
 }
 
 // ------------------------------------------------------------------- the run
