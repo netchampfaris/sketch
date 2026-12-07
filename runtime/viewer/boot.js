@@ -6,7 +6,7 @@
 import { createApp, h } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { FrappeUI, FrappeUIProvider } from 'frappe-ui'
-import { compileSFC, compileTS, toCJS } from 'sketch:compiler'
+import { compileSFC, compileTS, lexImports, toCJS } from 'sketch:compiler'
 import { start as startTailwind, stats as twStats } from 'sketch:tailwind'
 
 const t = { boot: performance.now() }
@@ -335,9 +335,8 @@ function paintStatus(status, data) {
 
 // -------------------------------------------------------------- module link
 const EXT = ['', '.ts', '.js', '.vue', '/index.ts', '/index.js']
-// Matches `from '…'`, `import '…'`, `import('…')`, `export … from '…'`.
-const SPEC = /(\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"\n]+)\2/g
-// `import <clause> from '<specifier>'`, for the named-export check.
+// `import <clause> from '<specifier>'`, for the named-export check. It reads
+// one statement es-module-lexer found (lexImports), never the whole file.
 const NAMED_IMPORT = /\bimport\s+([^'";]+?)\s+from\s*(['"])([^'"\n]+)\2/g
 
 function normalize(base, spec) {
@@ -357,19 +356,19 @@ function resolve(files, base, spec) {
   return null
 }
 
-// Every bare specifier the tree imports, so they load before the registry runs.
-function bareSpecifiers(compiled) {
+// Every bare specifier the given files import, so they load before the registry runs.
+function bareSpecifiers(imports, paths) {
   const out = new Set()
-  for (const code of Object.values(compiled))
-    for (const m of code.matchAll(SPEC)) if (!m[3].startsWith('.')) out.add(m[3])
+  for (const path of paths)
+    for (const { specifier } of imports[path]) if (!specifier.startsWith('.')) out.add(specifier)
   return [...out]
 }
 
 // The names a file imports from each bare specifier. ESM checks these at link
 // time; the registry runs CommonJS, so the check is here instead.
-function namedImports(code) {
+function namedImports(imports) {
   const out = []
-  for (const m of code.matchAll(NAMED_IMPORT)) {
+  for (const m of imports.flatMap(({ statement }) => [...statement.matchAll(NAMED_IMPORT)])) {
     if (m[3].startsWith('.')) continue
     const inner = m[1].match(/\{([^}]*)\}/)
     if (!inner) continue
@@ -545,6 +544,17 @@ async function run() {
       delete view[path]
     }
   }
+  // What each file imports, read by a lexer: a comment or a string that only looks like an import is not one.
+  const imports = {}
+  for (const [path, code] of Object.entries(compiled)) {
+    const r = lexImports(path, code)
+    if (guests.has(path) && r.errors.length) {
+      skip(path, said(r.errors))
+      continue
+    }
+    errors.push(...r.errors.map((e) => ({ kind: 'compile', ...e })))
+    imports[path] = r.imports
+  }
   t.compileEnd = performance.now()
   if (errors.length) return report('compile-failed')
 
@@ -557,18 +567,18 @@ async function run() {
     bare.set(spec, Object.freeze({ ...(await import(spec)), __esModule: true }))
   }
   const owned = Object.fromEntries(Object.entries(compiled).filter(([p]) => !guests.has(p)))
-  for (const spec of bareSpecifiers(owned)) {
+  for (const spec of bareSpecifiers(imports, Object.keys(owned))) {
     try {
       await load1(spec)
     } catch (e) {
       errors.push({ kind: 'resolve', message: `Cannot resolve "${spec}". ${String(e?.message || e)}` })
     }
   }
-  for (const [path, code] of Object.entries(owned)) {
-    for (const m of code.matchAll(SPEC))
-      if (m[3].startsWith('.') && !resolve(view, path, m[3]))
-        errors.push({ kind: 'resolve', file: path, message: `Cannot resolve "${m[3]}"` })
-    for (const { specifier, name } of namedImports(code)) {
+  for (const path of Object.keys(owned)) {
+    for (const { specifier } of imports[path])
+      if (specifier.startsWith('.') && !resolve(view, path, specifier))
+        errors.push({ kind: 'resolve', file: path, message: `Cannot resolve "${specifier}"` })
+    for (const { specifier, name } of namedImports(imports[path])) {
       const ns = bare.get(specifier)
       if (ns && !(name in ns))
         errors.push({ kind: 'resolve', file: path, message: `"${specifier}" has no export named "${name}"` })
@@ -580,7 +590,7 @@ async function run() {
   // imported them.
   const badBare = new Set()
   const guestCode = () => Object.fromEntries(Object.entries(compiled).filter(([p]) => guests.has(p)))
-  for (const spec of bareSpecifiers(guestCode()))
+  for (const spec of bareSpecifiers(imports, Object.keys(guestCode())))
     if (!bare.has(spec))
       try {
         await load1(spec)
@@ -589,13 +599,13 @@ async function run() {
       }
   for (let changed = true; changed; ) {
     changed = false
-    for (const [path, code] of Object.entries(guestCode())) {
+    for (const path of Object.keys(guestCode())) {
       let why = ''
-      for (const m of code.matchAll(SPEC)) {
-        const bad = m[3].startsWith('.') ? !resolve(view, path, m[3]) : badBare.has(m[3])
-        if (bad) why = `Cannot resolve "${m[3]}".`
+      for (const { specifier } of imports[path]) {
+        const bad = specifier.startsWith('.') ? !resolve(view, path, specifier) : badBare.has(specifier)
+        if (bad) why = `Cannot resolve "${specifier}".`
       }
-      for (const { specifier, name } of namedImports(code)) {
+      for (const { specifier, name } of namedImports(imports[path])) {
         const ns = bare.get(specifier)
         if (ns && !(name in ns)) why = `"${specifier}" has no export named "${name}".`
       }

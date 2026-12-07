@@ -133,6 +133,16 @@ class TestRuntimeErrors(IntegrationTestCase):
 		self.assertEqual(answer["errors"], [])
 		self.assertEqual(answer["probe"]["closing"], "</script>")
 
+	def test_import_lookalikes_in_comments_strings_and_text_are_not_imports(self):
+		"""`// from "x"` and `Reply from {{ name }}` once failed to link as imports."""
+		answer = self.case("import-lookalikes")
+		self.assertEqual(answer["status"], "ok", json.dumps(answer)[:600])
+		self.assertEqual(answer["errors"], [])
+		self.assertEqual(answer["probe"]["reply"], "Reply from Acme today")
+		self.assertEqual(answer["probe"]["said"], 'Reply from "the team" import("ghost") from "ghost" extra')
+		self.assertEqual(answer["probe"]["lazy"], "One")
+		self.assertEqual(answer["probe"]["colour"], "rgb(4, 5, 6)")
+
 	# ------------------------------------------------------------- the whole set
 
 	def test_no_case_logged_a_console_error(self):

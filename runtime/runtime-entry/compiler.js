@@ -7,6 +7,7 @@ import {
   compileTemplate,
 } from '@vue/compiler-sfc/dist/compiler-sfc.esm-browser.js'
 import { transform } from 'sucrase'
+import { init, parse as lex } from 'es-module-lexer'
 
 const TS = { transforms: ['typescript'], disableESTransforms: true }
 // The module registry runs each file as CommonJS, so an import cycle resolves
@@ -25,6 +26,25 @@ export function compileTS(filename, source) {
     return { code: transform(source, { ...TS, filePath: filename }).code, errors: [] }
   } catch (e) {
     return { code: '', errors: [fmt(filename, e)] }
+  }
+}
+
+// es-module-lexer reads a module the way the engine does, so text that only
+// looks like an import, in a comment, a string, a template literal or template
+// text, is never taken for one. Its wasm loads once, before the first call.
+await init
+
+// The specifiers a compiled module imports, re-exports from or loads with a
+// literal import(). `statement` is the whole static statement, for the
+// named-export check in boot.js; a dynamic import has none.
+export function lexImports(filename, code) {
+  try {
+    const imports = lex(code)[0]
+      .filter((i) => i.n !== undefined)
+      .map((i) => ({ specifier: i.n, statement: i.d === -1 ? code.slice(i.ss, i.se) : '' }))
+    return { imports, errors: [] }
+  } catch (e) {
+    return { imports: [], errors: [fmt(filename, e)] }
   }
 }
 

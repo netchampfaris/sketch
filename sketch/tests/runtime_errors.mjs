@@ -173,6 +173,56 @@ const cases = {
 			return { closing: await page.textContent('#closing') }
 		},
 	},
+
+	// Words that look like an import, in a comment, a string, a template literal
+	// and template text, beside every real form: a multi-line list, both quote
+	// styles, a side-effect import, `export … from` and a dynamic import.
+	'import-lookalikes': {
+		files: {
+			...good,
+			'src/note.css': '#reply { color: rgb(4, 5, 6); }\n',
+			'src/extra.ts': "export const extra = 'extra'\n",
+			'src/lookalike.ts': `// from "Become a partner"
+/* import "nowhere" and import("nowhere") */
+export { items } from './data'
+export * from "./extra"
+export const label = 'Reply from "the team"'
+export const tpl = \`import("ghost") from "ghost"\`
+`,
+			'src/pages/About.vue': `<script setup lang="ts">
+// from "Become a partner"
+// import { Nope } from 'frappe-ui'
+import {
+  Badge,
+  Button,
+} from "frappe-ui"
+import "../note.css"
+import { label, tpl, extra } from '../lookalike'
+import { ref } from 'vue'
+const partner = { name: 'Acme' }
+const lazy = ref('')
+import('../data').then((m) => { lazy.value = m.items.value[0].title })
+</script>
+<template>
+  <p id="reply">Reply from {{ partner.name }} <b>today</b></p>
+  <p id="said">{{ label }} {{ tpl }} {{ extra }}</p>
+  <p id="lazy">{{ lazy }}</p>
+  <Badge label="badge" /><Button label="button" />
+</template>
+`,
+		},
+		probe: async (page) => {
+			await page.evaluate(() => window.__sketchGoto('/about'))
+			await page.waitForFunction(() => document.querySelector('#lazy')?.textContent, null, { timeout: 10000 })
+			return {
+				reply: await page.textContent('#reply'),
+				said: await page.textContent('#said'),
+				lazy: await page.textContent('#lazy'),
+				colour: await page.evaluate(() => getComputedStyle(document.querySelector('#reply')).color),
+			}
+		},
+	},
+
 }
 
 // ------------------------------------------------------------------- the run
@@ -192,7 +242,8 @@ for (const [name, spec] of Object.entries(cases)) {
 			consoleErrors: report.consoleErrors || [],
 			routes: report.routes || [],
 		}
-		if (spec.probe) answers[name].probe = await spec.probe(page)
+		// A case that did not boot has nothing to probe; its status says why.
+		if (spec.probe && report.status === 'ok') answers[name].probe = await spec.probe(page)
 	} catch (e) {
 		answers[name] = { harnessError: String(e?.message || e) }
 	} finally {
