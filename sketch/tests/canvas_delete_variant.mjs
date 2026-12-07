@@ -376,6 +376,27 @@ try {
 	await page.locator('[data-sonner-toast]', { hasText: 'connection' }).first().waitFor({ timeout: 10000 })
 	answer.offline = { toasts: await toasts(page), closed: await waitClosed(page) }
 	await page.unroute('**/api/method/sketch.api.delete_variant_option')
+
+	// Another write still saving: Make default is held on its way, and a confirmed delete says why nothing happened.
+	let letGo
+	const held = new Promise((r) => (letGo = r))
+	await page.route('**/api/method/sketch.api.set_variant_default', async (r) => {
+		await held
+		await r.abort('internetdisconnected')
+	})
+	await makeLive(frame, (await captions(frame))[1])
+	await menuOf(page, frame)
+	await page.locator('[role="menuitem"]', { hasText: 'Make default' }).click()
+	await page.locator('[role="menu"]').waitFor({ state: 'detached', timeout: 10000 })
+	await sleep(300)
+	await page.keyboard.press('Delete')
+	await dialog(page).waitFor()
+	await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click()
+	await page.locator('[data-sonner-toast]', { hasText: 'still saving' }).first().waitFor({ timeout: 10000 })
+	answer.stillSaving = { toasts: await toasts(page), closed: await waitClosed(page) }
+	letGo()
+	await sleep(500)
+	await page.unroute('**/api/method/sketch.api.set_variant_default')
 	await context.close()
 
 	// ---- Phone width: the menu path works

@@ -81,6 +81,10 @@ export function placeToasts() {
 	document.head.append(style)
 }
 
+// Keep only this and Delete variant are asked first (ConfirmVariantDialog.vue), so one confirmed while another write
+// is in flight must say why nothing happened, not close silently.
+const stillSaving = () => new Error('Another change is still saving.')
+
 function withUndo(message: string, undo: (() => Promise<void>) | null) {
 	if (!undo) return void toast.success(message)
 	toast.success(message, {
@@ -143,7 +147,7 @@ const others = (n = 0) => (n ? `, removed ${n} other${n === 1 ? '' : 's'}` : '')
 // Cuts every other option of the set (a teammate's too) and saves a version. A teammate's option is adopted first: the
 // server answers with the option's new name.
 export async function keepOnly(set: { name: string; file: string }, option: string, tileId: string) {
-	if (saving.value) return
+	if (saving.value) throw stillSaving()
 	busy(tileId)
 	let done: Answer
 	try {
@@ -180,7 +184,7 @@ export const deleteFailure = (e: Error) =>
 export type Deletable = { option: string; set: string; file: string; inline: boolean; next: string }
 
 export async function deleteVariant(v: Deletable, tileId: string) {
-	if (saving.value) return
+	if (saving.value) throw stillSaving()
 	busy(tileId)
 	const at = (option: string) => () => (v.set && option ? { set: v.set, option } : null)
 	let done: Answer

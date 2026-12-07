@@ -301,6 +301,14 @@ class TestDeleteVariantOnTheCanvas(IntegrationTestCase):
 		)
 		self.assertTrue(self.answer["refused"]["closed"] and self.answer["offline"]["closed"], self.say())
 
+	def test_a_delete_while_another_change_saves_says_why(self):
+		self.assertIn(
+			"Couldn't delete this variant. Another change is still saving.",
+			" ".join(self.answer["stillSaving"]["toasts"]),
+			self.say(),
+		)
+		self.assertTrue(self.answer["stillSaving"]["closed"], self.say())
+
 	def test_the_menu_path_works_at_phone_width(self):
 		self.assertEqual(self.answer["phoneMenu"][-1], "Delete variant", self.say())
 		self.assertEqual(self.answer["phoneDialog"]["title"], "Delete “Option 1”?", self.say())
