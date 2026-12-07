@@ -106,6 +106,20 @@ async function dialogFacts(page) {
 		return {
 			title: h?.textContent.trim() ?? '',
 			titleOverflows: h ? h.scrollWidth > h.clientWidth + 1 : false,
+			// One line: the title is no taller than its line height. Only the name truncates; the closing ”? stays inside.
+			titleLines: h ? Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight)) : 0,
+			nameTruncated: (() => {
+				const n = el.querySelector('[data-title-name]')
+				return n ? n.scrollWidth > n.clientWidth + 1 : null
+			})(),
+			tailInside: (() => {
+				const tail = h?.lastElementChild
+				if (!tail || tail.textContent !== '”?') return false
+				const t = tail.getBoundingClientRect()
+				const d = el.getBoundingClientRect()
+				return t.width > 0 && t.left >= d.left && t.right <= d.right
+			})(),
+			accessibleName: document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent.trim() ?? '',
 			dialogOverflows: el.scrollWidth > el.clientWidth + 1,
 			message: el.querySelector('p')?.textContent.trim() ?? '',
 			focused: document.activeElement?.textContent?.trim() ?? '',

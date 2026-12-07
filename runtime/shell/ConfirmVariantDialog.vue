@@ -25,11 +25,20 @@ const open = computed({
 })
 // The words the dialog was opened with, so they hold still while it closes.
 const shown = ref(asking.value)
-watch(asking, (a) => a && (shown.value = a))
+watch(asking, (a) => a && ((shown.value = a), (cut.value = false)))
 const now = computed(() => asking.value ?? shown.value)
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
-const title = computed(() => (now.value ? `${now.value.kind === 'keep' ? 'Keep only' : 'Delete'} “${now.value.label}”?` : ''))
+const lead = computed(() => `${now.value?.kind === 'keep' ? 'Keep only' : 'Delete'} “`)
+const title = computed(() => (now.value ? `${lead.value}${now.value.label}”?` : ''))
+// The title is one line: only the option's name truncates, so the verb and the closing ”? stay in sight. The full
+// name stays in the title's text, so the dialog's accessible name is never cut; a truncated name also shows it as a
+// tooltip, checked when the pointer comes to it.
+const cut = ref(false)
+const measure = (e: PointerEvent) => {
+	const el = e.currentTarget as HTMLElement
+	cut.value = el.scrollWidth > el.clientWidth
+}
 // "1 comment on Bars", "3 comments on Bars and Totals", "5 comments on the removed options": where they are, so the
 // person knows what they lose.
 function resolving(on: Commented[]) {
@@ -85,5 +94,11 @@ useEventListener(document, 'keydown', (e: KeyboardEvent) => {
 </script>
 
 <template>
-	<Dialog v-model:open="open" :title="title" :message="message" size="sm" :dismissible="!saving" :actions="actions" />
+	<Dialog v-model:open="open" :title="title" :message="message" size="sm" :dismissible="!saving" :actions="actions">
+		<template #title>
+			<!-- Contained inline size: a long name must not widen the header, so it truncates instead. No whitespace
+			     between the parts, so a short title reads exactly as one string. -->
+			<h3 class="flex text-2xl-semibold leading-6 text-ink-gray-8" style="contain: inline-size"><span class="shrink-0 whitespace-pre">{{ lead }}</span><span data-title-name class="min-w-0 truncate" :title="cut ? now?.label : undefined" @pointerenter="measure">{{ now?.label }}</span><span class="shrink-0">”?</span></h3>
+		</template>
+	</Dialog>
 </template>

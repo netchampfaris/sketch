@@ -106,6 +106,20 @@ async function dialogFacts(page) {
 		return {
 			title: h?.textContent.trim() ?? '',
 			titleOverflows: h ? h.scrollWidth > h.clientWidth + 1 : false,
+			// One line: the title is no taller than its line height. Only the name truncates; the closing ”? stays inside.
+			titleLines: h ? Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight)) : 0,
+			nameTruncated: (() => {
+				const n = el.querySelector('[data-title-name]')
+				return n ? n.scrollWidth > n.clientWidth + 1 : null
+			})(),
+			tailInside: (() => {
+				const tail = h?.lastElementChild
+				if (!tail || tail.textContent !== '”?') return false
+				const t = tail.getBoundingClientRect()
+				const d = el.getBoundingClientRect()
+				return t.width > 0 && t.left >= d.left && t.right <= d.right
+			})(),
+			accessibleName: document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent.trim() ?? '',
 			dialogOverflows: el.scrollWidth > el.clientWidth + 1,
 			message: el.querySelector('p')?.textContent.trim() ?? '',
 			focused: document.activeElement?.textContent?.trim() ?? '',
@@ -226,6 +240,23 @@ try {
 	await page.screenshot({ path: `${shots}/delete-confirm-long-comment.png` })
 	await page.keyboard.press('Escape')
 	await waitClosed(page)
+	// Keep only this on the long option: the same one-line title.
+	answer.keepLong = await askKeep(page, frame, long)
+	await page.screenshot({ path: `${shots}/keep-confirm-long.png` })
+	await page.keyboard.press('Escape')
+	await waitClosed(page)
+	// At phone width, a long and a short name.
+	{
+		const phone = await open(ownerSid, { width: 390, height: 844 })
+		const pframe = await goto(phone.page, 'set:home/spend-summary')
+		answer.phoneLong = await askKeep(phone.page, pframe, long)
+		await phone.page.screenshot({ path: `${shots}/phone-keep-long.png` })
+		await phone.page.keyboard.press('Escape')
+		await waitClosed(phone.page)
+		answer.phoneShort = await askKeep(phone.page, pframe, 'Bars')
+		await phone.page.screenshot({ path: `${shots}/phone-keep-short.png` })
+		await phone.context.close()
+	}
 	frame = await goto(page, 'set:home/spend-summary')
 
 	// ---- A failure says why and keeps everything

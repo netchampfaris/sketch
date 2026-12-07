@@ -247,10 +247,26 @@ class TestDeleteVariantOnTheCanvas(IntegrationTestCase):
 		self.assertEqual(gone["live"], "Bars", self.say())
 		self.assertNotIn("default=", gone["source"], self.say())
 
-	def test_a_long_label_wraps(self):
+	def test_a_long_name_truncates_on_one_line(self):
 		d = self.answer["longLabel"]
 		self.assertIn("A very long option name", d["title"], self.say())
 		self.assertFalse(d["titleOverflows"] or d["dialogOverflows"], self.say())
+		# One line: only the name truncates, the closing quote and mark stay in the dialog, and the dialog is named in full.
+		self.assertEqual(d["titleLines"], 1, self.say())
+		self.assertTrue(d["nameTruncated"], self.say())
+		self.assertTrue(d["tailInside"], self.say())
+		self.assertEqual(
+			d["accessibleName"],
+			"Delete \u201cA very long option name that keeps going and going so the dialog title has to wrap\u201d?",
+			self.say(),
+		)
+
+	def test_a_short_name_is_whole_on_one_line(self):
+		for case in ("plain", "withComments", "phoneDialog"):
+			d = self.answer[case]
+			with self.subTest(case=case):
+				self.assertEqual((d["titleLines"], d["nameTruncated"], d["tailInside"]), (1, False, True), self.say())
+				self.assertEqual(d["accessibleName"], d["title"], self.say())
 
 	def test_ten_options_lose_one_from_the_middle(self):
 		m = self.answer["many"]
