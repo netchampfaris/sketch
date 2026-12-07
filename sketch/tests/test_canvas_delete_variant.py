@@ -265,7 +265,9 @@ class TestDeleteVariantOnTheCanvas(IntegrationTestCase):
 		for case in ("plain", "withComments", "phoneDialog"):
 			d = self.answer[case]
 			with self.subTest(case=case):
-				self.assertEqual((d["titleLines"], d["nameTruncated"], d["tailInside"]), (1, False, True), self.say())
+				self.assertEqual(
+					(d["titleLines"], d["nameTruncated"], d["tailInside"]), (1, False, True), self.say()
+				)
 				self.assertEqual(d["accessibleName"], d["title"], self.say())
 
 	def test_ten_options_lose_one_from_the_middle(self):
