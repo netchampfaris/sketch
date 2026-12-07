@@ -44,6 +44,9 @@ export const bridge = shallowReactive({
   // `busyTile` is the tile whose action the shell is saving (its ⋯ spins), `menuTile` the one whose menu is open (its ⋯
   // looks pressed); `openTile` is the menu's Open page.
   tileMenu: null as ((tileId: string, rect: { x: number; y: number; w: number; h: number }) => void) | null,
+  // The live (ringed) tile, set by the canvas, and Delete pressed on it: the shell asks first, and deletes.
+  live: '',
+  deleteTile: null as ((tileId: string) => void) | null,
   busyTile: '',
   menuTile: '',
   openTile: null as ((tileId: string) => void) | null,
@@ -121,7 +124,7 @@ export const itemsOf = (items: PickItem[]): ShownItem[] =>
 
 // What the canvas shows now, whole. The pages are left out until the canvas has looked: none is not an empty list.
 export function canvasReport(): FromFrame['canvas'] {
-  const at = { open: bridge.open, phone: bridge.phone, view: String(bridge.view ?? ''), zoom: bridge.zoom, pan: bridge.pan, corner: bridge.corner, pills: bridge.pills, empty: bridge.open ? bridge.empty : null }
+  const at = { open: bridge.open, phone: bridge.phone, view: String(bridge.view ?? ''), zoom: bridge.zoom, pan: bridge.pan, corner: bridge.corner, pills: bridge.pills, live: bridge.open ? bridge.live : '', empty: bridge.open ? bridge.empty : null }
   if (!bridge.open) return at
   const pages = pagesOf(bridge.model)
   return { ...at, tiles: tilesOf(bridge.tiles, bridge.view), items: itemsOf(bridge.items), ...(pages ? { pages } : {}) }

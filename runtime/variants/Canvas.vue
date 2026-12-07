@@ -308,6 +308,8 @@ watch(
   { immediate: true },
 )
 watch([lensStr, () => pickValue.value], () => (liveId.value = null))
+// The shell hears which tile is live: Delete on the keyboard acts on it.
+watch(liveId, (id) => (bridge.live = id ?? ''), { immediate: true })
 // A write that reloaded the page (Make default, Keep only this, Undo) leaves the option it landed on ringed once it is drawn.
 // Only once its own frame has measured it: until then the live tile shows the slice the default option measured, which on
 // another option is the wrong part of the page.
@@ -431,16 +433,20 @@ function askZoom(e: MouseEvent) {
 }
 
 // ---- Keys, scroll lock, focus
+// A page menu or dialog is open. What the canvas draws itself (its tiles, a frame drawing one) does not count, but a
+// dialog the person opened in the live tile does: only one the tile holds open stays.
+// Escape asks of menus and dialogs; Delete of any layer (a popover, a list) too.
+const layerOpen = (of = '.menu-content, [role="dialog"]') =>
+  [...document.querySelectorAll(of)].some((el) =>
+    el.closest('[data-live]') ? !heldOpen(el) : !el.closest('[data-sketch-ui="canvas"], [data-sketch-ui="canvas-frame"]'),
+  )
+const ANY_LAYER = '.menu-content, [role="dialog"], [role="menu"], [role="listbox"], [data-dismissable-layer]'
 useEventListener(document, 'keydown', (e: KeyboardEvent) => {
   if (e.key === 'Escape') {
     // A tool picking tiles takes its own Escape: it closes its box, then puts the tool down.
     if (e.defaultPrevented || bridge.tool) return
-    // A page menu or dialog takes Escape first. What the canvas draws itself (its tiles, a frame drawing one) does not count,
-    // but a dialog the person opened in the live tile does: only one the tile holds open stays.
-    const layer = [...document.querySelectorAll('.menu-content, [role="dialog"]')].some((el) =>
-      el.closest('[data-live]') ? !heldOpen(el) : !el.closest('[data-sketch-ui="canvas"], [data-sketch-ui="canvas-frame"]'),
-    )
-    if (bridge.showOpen || layer) return
+    // A page menu or dialog takes Escape first.
+    if (bridge.showOpen || layerOpen()) return
     if (liveId.value) liveId.value = null
     else if (optView.value) goUp()
     else closeCanvas(router)
@@ -448,6 +454,14 @@ useEventListener(document, 'keydown', (e: KeyboardEvent) => {
   }
   const t = e.target as HTMLElement
   if (t.closest?.('input, textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return
+  // Delete on the live tile: the shell asks whether to delete its option, and only it decides who may. Not while the
+  // person types, holds a modifier or a tool, or a menu, dialog or popover is open.
+  if ((e.key === 'Delete' || e.key === 'Backspace') && liveId.value) {
+    if (e.defaultPrevented || e.repeat || e.isComposing || e.shiftKey || t.isContentEditable || bridge.tool || bridge.showOpen || bridge.zoomOpen || bridge.menuTile || layerOpen(ANY_LAYER)) return
+    e.preventDefault()
+    bridge.deleteTile?.(liveId.value)
+    return
+  }
   if (liveId.value && t.closest?.('[data-live]')) return
   if (e.key === '+' || e.key === '=') pz.zoomBy(1.25)
   else if (e.key === '-') pz.zoomBy(1 / 1.25)
@@ -481,6 +495,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   landed.value = null
   bridge.open = false
+  bridge.live = ''
   bridge.reveal = null
   bridge.openTile = null
   bridge.statesTile = null

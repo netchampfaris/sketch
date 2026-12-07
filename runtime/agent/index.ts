@@ -187,6 +187,7 @@ function startCanvas({ bridge, canvasReport, findTile }: Variants) {
 	bridge.onEmptyClick = () => post('canvas:click', {})
 	// The live tile's ⋯: the shell opens its menu at the button (runtime/shell/TileMenu.vue).
 	bridge.tileMenu = (tileId, rect) => post('tile:menu', { tileId, rect })
+	bridge.deleteTile = (tileId) => post('tile:delete', { tileId })
 	// The phone's title pill: the shell opens its Show list under the name (runtime/shell/CanvasLayer.vue).
 	bridge.showMenu = (rect, open) => post('canvas:show', { rect, open })
 	// The zoom pill's %: the shell opens the zoom menu at it (runtime/shell/ZoomMenu.vue).
@@ -215,7 +216,7 @@ function startCanvas({ bridge, canvasReport, findTile }: Variants) {
 		post('canvas', { ...msg, ...changed })
 	}
 	watch(
-		() => [bridge.open, bridge.phone, bridge.view, bridge.zoom, bridge.pan, bridge.corner, bridge.pills, bridge.tiles, bridge.model, bridge.items, bridge.empty],
+		() => [bridge.open, bridge.phone, bridge.view, bridge.zoom, bridge.pan, bridge.corner, bridge.pills, bridge.live, bridge.tiles, bridge.model, bridge.items, bridge.empty],
 		() => {
 			if (queued) return
 			queued = true

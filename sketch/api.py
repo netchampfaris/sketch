@@ -629,6 +629,24 @@ def undo_keep_variant(slug: str, file: str, sequence: int, name: str, option: st
 
 
 @frappe.whitelist(methods=["POST"])
+def delete_variant_option(slug: str, file: str, name: str, option: str) -> dict:
+	"""Delete one option written as a slot of `<Variants name="{name}">` in `file`; the others stay in their order.
+
+	`resolve_owned` is the permission check, as for Keep only this. A teammate's
+	variant goes through `viewer_api.delete_variant`. See `variant_default.delete_option`.
+	"""
+	doc = prototype.resolve_owned(slug)
+	return variant_default.delete_option(doc, file, name, option)
+
+
+@frappe.whitelist(methods=["POST"])
+def undo_delete_variant_option(slug: str, file: str, sequence: int, name: str, option: str) -> dict:
+	"""Bring back the option version `sequence` deleted. Refused when the file changed since."""
+	doc = prototype.resolve_owned(slug)
+	return variant_default.undo_delete_option(doc, file, sequence, name, option)
+
+
+@frappe.whitelist(methods=["POST"])
 def delete_versions(slug: str, sequence: int, dry_run: int = 0) -> dict:
 	"""Delete one version and every older one, to free history space.
 

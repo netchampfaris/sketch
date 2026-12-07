@@ -46,6 +46,8 @@ export const canvas = shallowReactive({
 	pills: [] as Pill[],
 	model: null as CanvasPage[] | null,
 	tiles: [] as ShellTile[],
+	// The live (ringed) tile's id, '' for none.
+	live: '',
 	items: [] as PickItem[],
 	// One option's States view with none built (CanvasLayer.vue says so and offers Ask agent).
 	empty: null as EmptyView | null,
@@ -67,7 +69,7 @@ export const canvas = shallowReactive({
 
 onFrame('canvas', (d) => {
 	const was = canvas.open
-	Object.assign(canvas, { open: d.open, phone: d.phone, view: d.view, zoom: d.zoom, pan: d.pan, corner: d.corner, pills: d.pills, empty: d.empty ?? null })
+	Object.assign(canvas, { open: d.open, phone: d.phone, view: d.view, zoom: d.zoom, pan: d.pan, corner: d.corner, pills: d.pills, live: d.live, empty: d.empty ?? null })
 	if (d.tiles)
 		canvas.tiles = d.tiles.map(({ rect, route, tile, ...t }) => ({ ...t, ...rect, spot: { route, tile } }))
 	if (d.pages) canvas.model = d.pages
@@ -80,7 +82,7 @@ onFrame('canvas', (d) => {
 })
 // A reloaded frame says everything again.
 onGone(() => {
-	Object.assign(canvas, { open: false, phone: false, view: '', tiles: [], model: null, items: [], corner: 0, pills: [], empty: null })
+	Object.assign(canvas, { open: false, phone: false, view: '', tiles: [], live: '', model: null, items: [], corner: 0, pills: [], empty: null })
 	chosen = ''
 })
 

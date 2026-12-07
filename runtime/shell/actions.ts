@@ -81,6 +81,10 @@ export function placeToasts() {
 	document.head.append(style)
 }
 
+// Keep only this and Delete variant are asked first (ConfirmVariantDialog.vue), so one confirmed while another write
+// is in flight must say why nothing happened, not close silently.
+const stillSaving = () => new Error('Another change is still saving.')
+
 function withUndo(message: string, undo: (() => Promise<void>) | null) {
 	if (!undo) return void toast.success(message)
 	toast.success(message, {
@@ -143,7 +147,7 @@ const others = (n = 0) => (n ? `, removed ${n} other${n === 1 ? '' : 's'}` : '')
 // Cuts every other option of the set (a teammate's too) and saves a version. A teammate's option is adopted first: the
 // server answers with the option's new name.
 export async function keepOnly(set: { name: string; file: string }, option: string, tileId: string) {
-	if (saving.value) return
+	if (saving.value) throw stillSaving()
 	busy(tileId)
 	let done: Answer
 	try {
@@ -172,14 +176,31 @@ export async function keepOnly(set: { name: string; file: string }, option: stri
 
 // ---- Delete variant ------------------------------------------------------------------------
 export const deleteFailure = (e: Error) =>
-	e instanceof TypeError ? "Couldn't delete the variant. Check your connection and try again." : `Couldn't delete the variant. ${e.message}`
+	e instanceof TypeError ? "Couldn't delete this variant. Check your connection and try again." : `Couldn't delete this variant. ${e.message}`
 
-export async function deleteVariant(option: string, tileId: string) {
-	if (saving.value) return
+// One option of a set. `inline` is a slot of the owner's `<Variants>` tag, cut from its file (the owner's, by slug);
+// else a variant a person added, a file of its own (`viewer_api`). `next` is the option that takes its place on the
+// canvas, where the ring lands; Undo lands back on the option.
+export type Deletable = { option: string; set: string; file: string; inline: boolean; next: string }
+
+export async function deleteVariant(v: Deletable, tileId: string) {
+	if (saving.value) throw stillSaving()
+	// The write and its undo: by slug for the owner's slot, by the variant's own file for a person's.
+	const via = v.inline
+		? {
+				cut: () => write('sketch.api.delete_variant_option', { slug: ctx.slug, file: v.file, name: v.set, option: v.option }),
+				undo: (_: Answer, sequence: string) =>
+					write('sketch.api.undo_delete_variant_option', { slug: ctx.slug, file: v.file, sequence, name: v.set, option: v.option }),
+			}
+		: {
+				cut: () => write('sketch.viewer_api.delete_variant', { name: ctx.name, option: v.option }),
+				undo: (done: Answer, sequence: string) => write('sketch.viewer_api.undo_delete_variant', { name: ctx.name, option: done.option, sequence }),
+			}
 	busy(tileId)
+	const at = (option: string) => () => (v.set && option ? { set: v.set, option } : null)
 	let done: Answer
 	try {
-		done = await landed(() => write('sketch.viewer_api.delete_variant', { name: ctx.name, option }))
+		done = await landed(via.cut, at(v.next))
 	} catch (e) {
 		busy(null)
 		throw e
@@ -189,7 +210,7 @@ export async function deleteVariant(option: string, tileId: string) {
 		`Deleted ${done.label}`,
 		sequence
 			? async () => {
-					const back = await landed(() => write('sketch.viewer_api.undo_delete_variant', { name: ctx.name, option: done.option, sequence: String(sequence) }))
+					const back = await landed(() => via.undo(done, String(sequence)), at(v.option))
 					toast.success(`Restored ${back.label || done.label}`)
 				}
 			: null,
