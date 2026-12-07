@@ -6,7 +6,9 @@
  * newest update first: the user's own and the ones shared with them.
  * Shared is what somebody invited them to, plus what they only commented on.
  * Tabs "All · Mine · Shared" show only while there is something shared, and a
- * search sits beside them once the tab holds more than ten.
+ * search sits beside them once the tab holds more than ten. The page opens on
+ * Mine, unless the person has nothing of their own yet: then it opens on All, so
+ * the shared ones show instead of an empty Mine.
  *
  * The screen also polls, because this is the screen a new user watches while
  * the agent writes its first Prototype. See the polling block below.
@@ -44,20 +46,34 @@ type Tab = 'all' | 'mine' | 'shared'
 const route = useRoute()
 const router = useRouter()
 
-/** The tab is in the address (`?tab=mine`, `?tab=shared`; All is no parameter), so a reload and a link keep it. */
-const requested = computed<Tab>(() => {
+/**
+ * The tab is in the address, so a reload and a link keep it: `?tab=all`, `?tab=shared`, `?tab=mine`, or no parameter
+ * for the tab the page opens on (`landing`). An old `?tab=mine` link still selects Mine and is left as it is.
+ */
+const requested = computed<Tab | null>(() => {
   const tab = route.query.tab
-  return tab === 'mine' || tab === 'shared' ? tab : 'all'
+  return tab === 'all' || tab === 'mine' || tab === 'shared' ? tab : null
 })
 
-/** There is no Shared tab to land on while nothing is shared, so a stale `?tab=shared` reads as All. */
-const tab = computed<Tab>(() => (requested.value === 'shared' && !shared.value.length ? 'all' : requested.value))
+/**
+ * The tab with no parameter: Mine, or All for a person with nothing of their own but something shared. Picked once,
+ * when the first lists land (the tab row and the grid wait for them, see `firstLoad`), so it never flips under the
+ * person, not even when their first own prototype arrives later.
+ */
+const landing = ref<Tab>('mine')
 
+/** There is no Shared tab to land on while nothing is shared, so a stale `?tab=shared` reads as Mine. */
+const tab = computed<Tab>(() => {
+  if (requested.value === 'shared' && !shared.value.length) return 'mine'
+  return requested.value ?? landing.value
+})
+
+/** The tab the page opens on needs no parameter; any other is written out, so the address always says what shows. */
 const tabModel = computed<Tab>({
   get: () => tab.value,
   set: (value) => {
     const { tab: _drop, ...rest } = route.query
-    router.replace({ query: value === 'all' ? rest : { ...rest, tab: value } })
+    router.replace({ query: value === landing.value ? rest : { ...rest, tab: value } })
   },
 })
 
@@ -244,6 +260,19 @@ watch(
   () => prototypes.isFinished,
   (done) => {
     if (done) settled.value = true
+  },
+  { immediate: true },
+)
+
+// `flush: 'pre'` (the default) runs this before the first render of the loaded page, so the tab row and the grid
+// never show the other tab first.
+let landed = false
+watch(
+  firstLoad,
+  (loading) => {
+    if (loading || landed) return
+    landed = true
+    landing.value = !items.value.length && shared.value.length ? 'all' : 'mine'
   },
   { immediate: true },
 )
