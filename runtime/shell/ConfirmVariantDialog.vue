@@ -98,7 +98,7 @@ useEventListener(document, 'keydown', (e: KeyboardEvent) => {
 		<template #title>
 			<!-- Contained inline size: a long name must not widen the header, so it truncates instead. No whitespace
 			     between the parts, so a short title reads exactly as one string. -->
-			<h3 class="flex text-2xl-semibold leading-6 text-ink-gray-8" style="contain: inline-size"><span class="shrink-0 whitespace-pre">{{ lead }}</span><span data-title-name class="min-w-0 truncate" :title="cut ? now?.label : undefined" @pointerenter="measure">{{ now?.label }}</span><span class="shrink-0">”?</span></h3>
+			<h3 class="flex pr-3 text-2xl-semibold leading-6 text-ink-gray-8" style="contain: inline-size"><span class="shrink-0 whitespace-pre">{{ lead }}</span><span data-title-name class="min-w-0 truncate" :title="cut ? now?.label : undefined" @pointerenter="measure">{{ now?.label }}</span><span class="shrink-0">”?</span></h3>
 		</template>
 	</Dialog>
 </template>
