@@ -149,6 +149,21 @@ class TestRuntimeErrors(IntegrationTestCase):
 		self.assertEqual(answer["status"], "ok", json.dumps(answer)[:600])
 		self.assertIn("flex-1", (answer["probe"]["boxClass"] or "").split())
 
+	def test_the_spacing_scale_matches_the_frappe_ui_preset(self):
+		"""Half steps to 19.5 and whole steps to 128, at 0.25rem each."""
+		answer = self.case("half-steps")
+		self.assertEqual(answer["status"], "ok", json.dumps(answer)[:600])
+		self.assertEqual(
+			answer["probe"],
+			{
+				"height": "62px",  # size-15.5
+				"width": "400px",  # w-100 wins over size-15.5's width
+				"paddingLeft": "18px",  # px-4.5
+				"paddingTop": "2px",  # py-0.5
+				"marginTop": "78px",  # mt-19.5
+			},
+		)
+
 	# ------------------------------------------------------------- the whole set
 
 	def test_no_case_logged_a_console_error(self):

@@ -238,6 +238,26 @@ import('../data').then((m) => { lazy.value = m.items.value[0].title })
 		},
 	},
 
+	// frappe-ui's spacing scale: every half step up to 19.5 and every whole
+	// step up to 128.
+	'half-steps': {
+		files: {
+			...good,
+			'src/pages/About.vue': '<template>\n  <div id="half" class="size-15.5 px-4.5 py-0.5 mt-19.5 w-100">half</div>\n</template>\n',
+		},
+		probe: async (page) => {
+			await page.evaluate(() => window.__sketchGoto('/about'))
+			await page.waitForSelector('#half')
+			// Tailwind writes its CSS after the page renders, so wait for the rule.
+			await page.waitForFunction(() => getComputedStyle(document.querySelector('#half')).paddingLeft !== '0px', null, {
+				timeout: 5000,
+			}).catch(() => {})
+			return await page.evaluate(() => {
+				const s = getComputedStyle(document.querySelector('#half'))
+				return { height: s.height, width: s.width, paddingLeft: s.paddingLeft, paddingTop: s.paddingTop, marginTop: s.marginTop }
+			})
+		},
+	},
 }
 
 // ------------------------------------------------------------------- the run

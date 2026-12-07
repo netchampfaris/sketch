@@ -7,14 +7,12 @@ import themePlugin from 'FUI/tailwind/plugin.js'
 import forms from '@tailwindcss/forms'
 import typography from '@tailwindcss/typography'
 import lucide from './shims/iconPackBrowser.js'
-
-const integerSpacing = Object.fromEntries(
-  Array.from({ length: 64 }, (_, i) => i + 1).map((n) => [n, `${n * 0.25}rem`]),
-)
+// The preset's own spacing scale: half steps 0.5–19.5 and whole steps 1–128.
+import { spacing } from 'FUI/tailwind/tokens.js'
 
 export default {
   darkMode: ['selector', '[data-theme="dark"]'],
-  theme: { extend: { spacing: integerSpacing } },
+  theme: { extend: { spacing } },
   safelist: ['prose', 'prose-v3'],
   plugins: [forms, typography, themePlugin, lucide],
 }
