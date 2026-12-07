@@ -172,7 +172,7 @@ try {
 	answer.captions = await captions(frame)
 
 	// A thread on Bars: keeping Totals resolves it, keeping Bars does not.
-	async function comment(option, text) {
+	const comment = async (option, text) => {
 		const tile = (await page.evaluate(() => window.__tiles)).find((t) => t.tile.option === option)
 		return page.evaluate(
 			async ({ csrf, name, anchor, text }) => {
