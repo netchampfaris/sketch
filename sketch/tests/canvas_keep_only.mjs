@@ -119,6 +119,12 @@ async function dialogFacts(page) {
 				const d = el.getBoundingClientRect()
 				return t.width > 0 && t.left >= d.left && t.right <= d.right
 			})(),
+			// Room between the title's last glyph and the close button.
+			closeGap: (() => {
+				const x = el.querySelector('.lucide-x')?.closest('button')
+				const tail = h?.lastElementChild
+				return x && tail ? Math.round(x.getBoundingClientRect().left - tail.getBoundingClientRect().right) : null
+			})(),
 			accessibleName: document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent.trim() ?? '',
 			dialogOverflows: el.scrollWidth > el.clientWidth + 1,
 			message: el.querySelector('p')?.textContent.trim() ?? '',

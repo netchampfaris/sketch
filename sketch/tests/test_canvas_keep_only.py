@@ -135,6 +135,7 @@ class TestKeepOnlyOnTheCanvas(IntegrationTestCase):
 				self.assertEqual(d["titleLines"], 1, self.say())
 				self.assertTrue(d["nameTruncated"], self.say())
 				self.assertTrue(d["tailInside"], self.say())
+				self.assertGreaterEqual(d["closeGap"], 12, "the title keeps 12px clear of the close button")
 				self.assertFalse(d["titleOverflows"] or d["dialogOverflows"], self.say())
 				self.assertEqual(d["accessibleName"], d["title"], self.say())
 				self.assertIn("A very long option name that keeps going and going", d["title"], self.say())
