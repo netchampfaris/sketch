@@ -3,18 +3,11 @@
 // - "Delete “Compact”?" from the tile menu's Delete variant, or Delete (or Backspace) on the live tile.
 // - "Keep only “Compact”?" from the tile menu's Keep only this. No key asks it.
 // Cancel has the focus; Escape and a click outside cancel, except while it saves. The red button saves, and the toast
-// offers Undo (actions.ts).
-//
-// The Delete key is heard in the frame while it has the focus (runtime/variants/Canvas.vue sends `tile:delete`) and
-// here while the shell has it. Never while the person types, holds a modifier, or has a menu, dialog or popover open.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useEventListener } from '@vueuse/core'
+// offers Undo (actions.ts). The Delete key's listeners live with the asking (deleting.ts listenForDelete).
+import { computed, ref, watch } from 'vue'
 import { Dialog, toast } from 'frappe-ui'
-import { typing } from '../shared/dom'
 import { deleteFailure, deleteVariant, keepFailure, keepOnly } from './actions'
-import { canvas } from './canvas'
-import { asking, askDelete, type Asking, type Commented } from './deleting'
-import { onFrame, page } from './frame'
+import { asking, listenForDelete, type Asking, type Commented } from './deleting'
 
 const saving = ref(false)
 const open = computed({
@@ -25,7 +18,11 @@ const open = computed({
 })
 // The words the dialog was opened with, so they hold still while it closes.
 const shown = ref(asking.value)
-watch(asking, (a) => a && ((shown.value = a), (cut.value = false)))
+watch(asking, (a) => {
+	if (!a) return
+	shown.value = a
+	cut.value = false
+})
 const now = computed(() => asking.value ?? shown.value)
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
@@ -79,18 +76,7 @@ const DELETE = [cancel, { label: 'Delete', variant: 'solid', theme: 'red', onCli
 const KEEP = [cancel, { label: 'Keep only this', variant: 'solid', theme: 'red', onClick: confirm }]
 const actions = computed(() => (now.value?.kind === 'keep' ? KEEP : DELETE))
 
-// Something of the shell's or the page's is open over the canvas: a menu, a dialog, a popover, the comment box.
-const layerOpen = () =>
-	page.dialogOpen || page.pageLayerOpen || !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-dismissable-layer], [data-comment-popover]')
-const ask = (tileId: string) => !layerOpen() && askDelete(tileId)
-
-onBeforeUnmount(onFrame('tile:delete', ({ tileId }) => void ask(tileId)))
-useEventListener(document, 'keydown', (e: KeyboardEvent) => {
-	if (e.key !== 'Delete' && e.key !== 'Backspace') return
-	if (!canvas.open || !canvas.live || e.defaultPrevented || e.repeat || e.isComposing || typing(e.target)) return
-	if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-	if (ask(canvas.live)) e.preventDefault()
-})
+listenForDelete()
 </script>
 
 <template>

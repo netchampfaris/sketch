@@ -1,10 +1,13 @@
 // Delete variant and Keep only this on the canvas: who may do each to a tile's option, and the one tile the confirm
 // dialog (ConfirmVariantDialog.vue) is asking about. The tile menu's items and Delete on the keyboard only ask; the
 // dialog's red button is the click that writes (actions.ts deleteVariant, keepOnly).
-import { shallowRef } from 'vue'
+import { onBeforeUnmount, shallowRef } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { typing } from '../shared/dom'
 import { canDelete, isOwner, type Deletable } from './actions'
 import { canvas, type ShellTile } from './canvas'
 import { isClosed, spotOfThread, threads } from './comments'
+import { onFrame, page } from './frame'
 
 // A set's option, while the set has another, and no tool is in hand.
 function setOption(t: ShellTile) {
@@ -85,4 +88,22 @@ export function askKeep(tileId: string): boolean {
 	const option = t.spot.tile.option
 	asking.value = { ...asked(t), kind: 'keep', others: t.setCount - 1, comments: openThreads(t, (o) => o !== option) }
 	return true
+}
+
+// Something of the shell's or the page's is open over the canvas: a menu, a dialog, a popover, the comment box.
+const layerOpen = () =>
+	page.dialogOpen || page.pageLayerOpen || !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-dismissable-layer], [data-comment-popover]')
+const ask = (tileId: string) => !layerOpen() && askDelete(tileId)
+
+// Delete (or Backspace) on the live tile asks, heard in the frame while it has the focus (runtime/variants/Canvas.vue
+// sends `tile:delete`) and in the shell while it has it. Never while the person types, holds a modifier, or has a menu,
+// dialog or popover open. Called in a component's setup: its listeners go when the component does.
+export function listenForDelete() {
+	onBeforeUnmount(onFrame('tile:delete', ({ tileId }) => void ask(tileId)))
+	useEventListener(document, 'keydown', (e: KeyboardEvent) => {
+		if (e.key !== 'Delete' && e.key !== 'Backspace') return
+		if (!canvas.open || !canvas.live || e.defaultPrevented || e.repeat || e.isComposing || typing(e.target)) return
+		if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+		if (ask(canvas.live)) e.preventDefault()
+	})
 }
