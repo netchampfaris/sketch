@@ -6,20 +6,18 @@ import { canDelete, isOwner, type Deletable } from './actions'
 import { canvas, type ShellTile } from './canvas'
 import { isClosed, spotOfThread, threads } from './comments'
 
-// A set's option, while the set has another, and no tool is in hand. The owner may delete any option: a slot of their
-// own tag (it names its file and set) or a variant a person added. An invited editor, only a variant they added.
-export function mayDelete(t: ShellTile): boolean {
+// A set's option, while the set has another, and no tool is in hand.
+function setOption(t: ShellTile) {
 	const { kind, option } = t.spot.tile
-	if (kind !== 'set' || !option || t.setCount < 2 || canvas.tool) return false
-	if (t.author) return canDelete(option, t.author)
-	return isOwner() && !!t.setFile && !!t.setName
+	return kind === 'set' && !!option && t.setCount > 1 && !canvas.tool
 }
 
-// The owner's, on an option of a set of theirs with another, and no tool in hand.
-export function mayKeep(t: ShellTile): boolean {
-	const { kind, option } = t.spot.tile
-	return kind === 'set' && !!option && !!t.setFile && !!t.setName && t.setCount > 1 && isOwner() && !canvas.tool
-}
+// The owner's, on an option of a set of theirs (it names its file and set).
+export const mayKeep = (t: ShellTile) => setOption(t) && isOwner() && !!t.setFile && !!t.setName
+
+// The owner may delete any option: a slot of their own tag, as for Keep only this, or a variant a person added. An
+// invited editor, only a variant they added.
+export const mayDelete = (t: ShellTile) => setOption(t) && (t.author ? canDelete(t.spot.tile.option, t.author) : mayKeep(t))
 
 // Open threads on one option, by the option's label.
 export type Commented = { label: string; n: number }
