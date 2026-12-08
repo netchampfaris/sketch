@@ -21,7 +21,7 @@ import re
 
 import frappe
 
-from sketch import editor_variants, prototype_files, sharing, versions
+from sketch import editor_variants, prototype_files, sharing, variant_branches, versions
 
 #: HTML elements with no closing tag, so they never open a depth.
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -395,8 +395,9 @@ def keep_only(doc, file: str, name: str, option: str) -> dict:
 			gone = [s for s in slots if s["key"] != option]
 
 		changed = drop_slots(source, gone)
-		# One option is left, or none of the owner's: a recorded default has nothing to name.
+		# One option is left, or none of the owner's: a recorded default and branches have nothing to name.
 		changed = with_default(changed, find_sets(changed, name)[0], None)
+		changed = variant_branches.with_branches(changed, find_sets(changed, name)[0], [])
 		dropped = len(gone)
 	elif not extra and option != "original":
 		frappe.throw(frappe._('"{0}" has no option "{1}".').format(name, option), frappe.ValidationError)
@@ -500,7 +501,8 @@ def delete_option(doc, file: str, name: str, option: str) -> dict:
 	The other slots keep their order, and only the slot goes, as Keep only this cuts
 	its slots. When the slot was the set's default, the owner's first remaining option,
 	in the order the options show, takes its place: written as `default="…"`, or with
-	no prop when that is the first slot already. The last slot of the file is refused:
+	no prop when that is the first slot already. Its branches move up a level
+	(variant_branches.when_gone). The last slot of the file is refused:
 	a `<Variants>` with none would draw nothing. One version records it, for `undo_delete_option`.
 	"""
 	_check_vue(file)
@@ -525,9 +527,14 @@ def delete_option(doc, file: str, name: str, option: str) -> dict:
 		left = [k for k in keys if k != option]
 		changed = with_default(changed, find_sets(changed, name)[0], _first_shown(doc.name, file, name, left))
 
-	versions.commit_before(doc, "Changes before an option was deleted", [file])
+	# Its branches move up a level: on the tag, and in any variant that names it in `from`.
+	links = variant_branches.when_gone(doc.name, option, {"set": name, "component": ""}, host=(file, changed))
+	changed = links.pop(file, changed)
+
+	versions.commit_before(doc, "Changes before an option was deleted", [file, *links])
 	prototype_files.write_files(doc.name, [{"path": file, "content": changed}])
 	versions.note(doc.name, file, versions.MODIFIED)
+	variant_branches.write(doc.name, links)
 	version = versions.commit(
 		doc,
 		f"Deleted “{label}” from {name}",
@@ -559,7 +566,7 @@ def _first_shown(prototype: str, file: str, name: str, keys: list[str]) -> str |
 
 
 def undo_delete_option(doc, file: str, sequence, name: str, option: str) -> dict:
-	"""Put `file` back exactly as it was before version `sequence` deleted `option`. Refused when it changed since."""
+	"""Put back every file version `sequence` changed: `file`, and any variant whose `from` named `option`. Refused when one changed since."""
 	_check_vue(file)
 	sequence = editor_variants._int(sequence)
 	done = versions.action_of(doc.name, sequence)
@@ -567,7 +574,7 @@ def undo_delete_option(doc, file: str, sequence, name: str, option: str) -> dict
 		frappe.throw(frappe._("That version did not delete an option."), frappe.ValidationError)
 
 	label = done.label or label_of(option)
-	result = versions.undo(doc, sequence, f"Undid deleting “{label}” from {name}", only=[file])
+	result = versions.undo(doc, sequence, f"Undid deleting “{label}” from {name}")
 	return {"file": file, "name": name, "set": name, "option": option, "label": label, **result}
 
 

@@ -376,6 +376,12 @@ import { Variants } from 'sketch:variants'
   commit.
 - Add a new option as a new slot anywhere in the set; it shows last because it
   is the newest. It never becomes the default unless the user asks.
+- Asked for more like one option ("more like Compact", "three takes on the
+  timeline one"), add them as new slots and record which option each came from
+  in `branches`, `child: parent`:
+  `<Variants name="Deal card" default="compact" branches="with-avatars: compact, one-line: compact">`.
+  The canvas draws them as that option's branches. An option that isn't a take
+  on an existing one gets no entry. Never invent lineage for old options.
 
 Making good options:
 
@@ -879,6 +885,8 @@ import { Badge } from 'frappe-ui'
   default; your component replaces it where it is used and receives the same props
   and slots, so keep its interface.
 - `name` is the option's label ("Compact"), up to 60 characters.
+- `from="compact"` when your variant is a take on one existing option, named by its
+  slot or variant value: `<variant set="KPI strip" name="Dense" from="compact" />`.
 - No `<style>` block: use Tailwind classes. Import from `frappe-ui` and from your own
   folder. You may import the owner's components to reuse them, never change them.
 - A file without a `<variant>` tag is a helper your variants can import.

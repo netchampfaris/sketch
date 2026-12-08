@@ -63,6 +63,8 @@ FOLDER = re.compile(r"src/variants/@([a-z0-9-]+)/")
 VARIANT_TAG = re.compile(r"<variant\b([^>]*?)/?>", re.IGNORECASE)
 ATTR = re.compile(r"""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 MAX_NAME = 60
+#: An option's value: a slot's name, or a variant file under src/variants/ without .vue.
+OPTION_VALUE = re.compile(r"(?:@[a-z0-9-]+/|adopted/)?[A-Za-z0-9_][A-Za-z0-9._/-]*")
 
 
 # ---------------------------------------------------------------------- access
@@ -285,8 +287,10 @@ def variant_meta(source: str) -> dict | None:
 	`<variant set="KPI strip" name="Compact" />` adds an option to the owner's
 	`<Variants name="KPI strip">`. `<variant component="src/components/KpiStrip.vue"
 	name="Compact" />` starts a set around that component, the original being
-	option 1. Raises frappe.ValidationError for a tag that cannot work, so the
-	editor's agent hears about it when it writes the file.
+	option 1. `from="compact"` says which option of the set this one is a take
+	on, so the canvas draws it as that option's branch. Raises
+	frappe.ValidationError for a tag that cannot work, so the editor's agent
+	hears about it when it writes the file.
 	"""
 	match = VARIANT_TAG.search(source or "")
 	if not match:
@@ -314,7 +318,16 @@ def variant_meta(source: str) -> dict | None:
 			frappe.ValidationError,
 		)
 
-	return {"name": name, "set": target_set, "component": component}
+	parent = attrs.get("from", "")
+	if "from" in attrs and not OPTION_VALUE.fullmatch(parent):
+		frappe.throw(
+			frappe._(
+				'<variant from="…"> names the option this one is a take on: a slot such as compact, or a variant such as @arohi/compact.'
+			),
+			frappe.ValidationError,
+		)
+
+	return {"name": name, "set": target_set, "component": component, "from": parent}
 
 
 def check_sources(entries: list[dict]) -> None:
