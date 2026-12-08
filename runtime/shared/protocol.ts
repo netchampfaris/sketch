@@ -387,6 +387,8 @@ export type CanvasTile = {
 	setName: string
 	setFile: string
 	setCount: number
+	// How many options of the set are drawn as this one's branches.
+	branches: number
 }
 // What the canvas found on a page, enough to tell whether a pinned tile still exists (sets by key with their option
 // values, states by key with their options, and the set options a component state can name, as slugs).
@@ -466,6 +468,7 @@ const canvasTile = (v: unknown): CanvasTile | null =>
 				setName: str(v.setName ?? ''),
 				setFile: str(v.setFile ?? '', CAPS.route),
 				setCount: num(v.setCount ?? 0),
+				branches: num(v.branches ?? 0),
 			})
 		: null
 const keyed = (v: unknown) => (isObj(v) ? all<{ key: string; options: string[] }>({ key: str(v.key), options: strings(v.options, CAPS.options) }) : null)

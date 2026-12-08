@@ -113,6 +113,7 @@ export function tilesOf(tiles: TileBox[], view: string): CanvasTile[] {
         setName: set ? (t.setName ?? '') : '',
         setFile: set ? (t.setFile ?? '') : '',
         setCount: set ? (t.setOptions?.length ?? 0) : 0,
+        branches: t.branches ?? 0,
       },
     ]
   })

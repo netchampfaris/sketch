@@ -62,6 +62,13 @@ export type TileBox = {
   isDefault?: boolean
   // Set tiles: the set's box when the page was first drawn.
   meta?: Crop
+  // The option it is a take on, as written (Opt `from`). In a set drawn as a tree: the parent's tile and name, how many
+  // branches hang from it, and `tree` on every tile.
+  from?: string
+  parent?: string
+  parentLabel?: string
+  branches?: number
+  tree?: boolean
   // The set draws its own card (lift.ts `ownCard`): its corner radius. The tile drops its frame and shows it as it is.
   card?: string
   x: number
@@ -74,7 +81,10 @@ export type Fit = { x: number; y: number; z: number }
 export type Head = { text: string; x: number; y: number; small?: boolean }
 // `all`: the zoom that fits the whole layout on screen, width and height. `fit` is where the view opens, which for a
 // set fits the width only; `all` is how far out the view may go (Canvas.vue).
-export type Layout = { tiles: TileBox[]; heads: Head[]; bounds: { w: number; h: number }; fit: Fit; all: number; invFit: number; sig: string }
+// One connector, parent to branch (their tile ids), in canvas units: the parent's bottom centre (and whether a "by …" row shows under it),
+// the branch's top centre, the across between them and the corner radius. `linePath` sets the ends for the zoom.
+export type Line = { child: string; parent: string; x0: number; bottom: number; author: boolean; x1: number; top: number; mid: number; r: number }
+export type Layout = { tiles: TileBox[]; heads: Head[]; lines: Line[]; bounds: { w: number; h: number }; fit: Fit; all: number; invFit: number; sig: string }
 export type LayoutCtx = {
   win: { w: number; h: number }
   // The room the grid has on screen.
@@ -91,7 +101,7 @@ export const fullOptionId = (path: string, setKey: string, value: string) => `${
 
 type Desc = Omit<TileBox, 'x' | 'y' | 'w' | 'h'>
 
-const empty: Layout = { tiles: [], heads: [], bounds: { w: 0, h: 0 }, fit: { x: 0, y: 0, z: 1 }, all: 1, invFit: 1, sig: '' }
+const empty: Layout = { tiles: [], heads: [], lines: [], bounds: { w: 0, h: 0 }, fit: { x: 0, y: 0, z: 1 }, all: 1, invFit: 1, sig: '' }
 
 // The tiles of some state switches, in sections: one per switch, or per group of a grouped switch. A switch's first option
 // is the default, so it has no tile of its own. A state that belongs to a set nobody has any more is headed by that
@@ -131,6 +141,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
       setFile: set.file,
       setOptions: set.options,
       option: o.value,
+      from: o.from,
       isDefault: o.value === defaultOf(set.options),
       meta: set.meta ?? undefined,
     }))
@@ -270,7 +281,124 @@ function layoutRows(descs: Desc[], ctx: LayoutCtx): Layout {
     y += Math.max(...row.map((i) => dims[i].h)) + AUTHOR * inv
   })
   const sig = `rows|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d) => d.id).join(',')}`
-  return { tiles, heads, bounds: { w, h: y }, fit, all: fitOf({ w, h: y }, ctx, false).z, invFit: inv, sig }
+  return { tiles, heads, lines: [], bounds: { w, h: y }, fit, all: fitOf({ w, h: y }, ctx, false).z, invFit: inv, sig }
+}
+
+// ---- A set whose options record which option each is a take on: a tree, in rounds.
+// Room between one round's author rows and the next round's label rows, for the connectors, in on-screen px at the fit
+// zoom. A line ends 4px above the label row, and its across sits 16px above that: 12px under the round above.
+const CONN = 32
+const LAST_LEG = 16
+// Line ends, in on-screen px at any zoom: the gap a line keeps to what it joins, and how far down the "by …" row's ink
+// reaches under the tile (8px in, then centred in its 24px row: 8 + 12 + 19.5 / 2), in label px. Corners, at the fit zoom.
+export const LINE_GAP = 4
+export const AUTHOR_INK = 29.75
+const RADIUS = 8
+
+// Each option's parent, by index: the option its `from` names, when the set has it. One naming itself, or in a cycle,
+// stands at the top; so does one whose parent is missing.
+export function parentsOf(descs: { option?: string; from?: string }[]): (number | undefined)[] {
+  const at = new Map(descs.map((d, i) => [d.option, i]))
+  const up = descs.map((d, i) => {
+    const p = d.from ? at.get(d.from) : undefined
+    return p === i ? undefined : p
+  })
+  const cyclic = (i: number) => {
+    let p = up[i]
+    for (let k = 0; p !== undefined && k < up.length; k++, p = up[p]) if (p === i) return true
+    return false
+  }
+  return up.map((p, i) => (cyclic(i) ? undefined : p))
+}
+
+// Rounds: the top-level options in a row, as they were made. Each later round is a row: the branches of the round above,
+// grouped by parent in their parents' order, each group centred under its parent where there is room.
+function rounds(descs: Desc[], dims: Dim[], up: (number | undefined)[], inv: number) {
+  const kids = descs.map(() => [] as number[])
+  const roots: number[] = []
+  up.forEach((p, i) => (p === undefined ? roots : kids[p]).push(i))
+  const at: { x: number; y: number }[] = []
+  let row = roots
+  let top = LABEL * inv
+  let x = 0
+  for (const i of row) {
+    at[i] = { x, y: top }
+    x += dims[i].w + GAP
+  }
+  while (row.length) {
+    const nextTop = top + Math.max(...row.map((i) => dims[i].h)) + (AUTHOR + CONN + LABEL) * inv
+    const next: number[] = []
+    let right = -Infinity
+    for (const p of row) {
+      if (!kids[p].length) continue
+      const gw = kids[p].reduce((a, k) => a + dims[k].w, 0) + GAP * (kids[p].length - 1)
+      let gx = Math.max(at[p].x + dims[p].w / 2 - gw / 2, right + GAP * 2)
+      for (const k of kids[p]) {
+        at[k] = { x: gx, y: nextTop }
+        gx += dims[k].w + GAP
+      }
+      right = gx - GAP
+      next.push(...kids[p])
+    }
+    row = next
+    if (next.length) top = nextTop
+  }
+  const minX = Math.min(...at.map((a) => a.x))
+  const tiles: TileBox[] = descs.map((d, i) => {
+    const p = up[i]
+    return { ...d, x: at[i].x - minX, y: at[i].y, ...dims[i], tree: true, branches: kids[i].length, parent: p === undefined ? undefined : descs[p].id, parentLabel: p === undefined ? undefined : descs[p].caption }
+  })
+  const lines: Line[] = tiles.flatMap((t, i) => {
+    const p = up[i] === undefined ? undefined : tiles[up[i]!]
+    if (!p) return []
+    return [{ child: t.id, parent: p.id, x0: p.x + p.w / 2, bottom: p.y + p.h, author: !!p.author, x1: t.x + t.w / 2, top: t.y, mid: t.y - (LABEL + LINE_GAP + LAST_LEG) * inv, r: RADIUS * inv }]
+  })
+  const w = Math.max(...tiles.map((t) => t.x + t.w))
+  const h = Math.max(...tiles.map((t) => t.y + t.h)) + AUTHOR * inv
+  return { tiles, heads: [] as Head[], lines, bounds: { w, h } }
+}
+
+function layoutTree(descs: Desc[], dims: Dim[], up: (number | undefined)[], ctx: LayoutCtx): Layout {
+  // Labels keep their on-screen size at the fit zoom, so the room for them is sized for it. The whole tree fits.
+  let inv = 1
+  let out = rounds(descs, dims, up, inv)
+  for (let i = 0; i < 4; i++) {
+    inv = Math.max(1, 1 / fitOf(out.bounds, ctx, false).z)
+    out = rounds(descs, dims, up, inv)
+  }
+  const fit = fitOf(out.bounds, ctx, false)
+  inv = Math.max(inv, 1 / fit.z)
+  const sig = `tree|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d, i) => `${d.id}<${up[i] ?? ''}`).join(',')}`
+  return { ...out, fit, all: fit.z, invFit: inv, sig }
+}
+
+// A path through the given corners, rounded at each by up to r.
+export function elbow(pts: [number, number][], r: number) {
+  let d = `M${pts[0][0]} ${pts[0][1]}`
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1]
+    const [cx, cy] = pts[i]
+    const [nx, ny] = pts[i + 1]
+    const l1 = Math.hypot(cx - px, cy - py)
+    const l2 = Math.hypot(nx - cx, ny - cy)
+    const k = Math.min(r, l1 / 2, l2 / 2)
+    if (k < 0.5) {
+      d += ` L${cx} ${cy}`
+      continue
+    }
+    d += ` L${cx - ((cx - px) / l1) * k} ${cy - ((cy - py) / l1) * k} Q${cx} ${cy} ${cx + ((nx - cx) / l2) * k} ${cy + ((ny - cy) / l2) * k}`
+  }
+  const last = pts[pts.length - 1]
+  return `${d} L${last[0]} ${last[1]}`
+}
+
+// A connector at zoom `z` with labels at scale `ls`: down from 4px under the parent (or its "by …" row), across, and down
+// to 4px above the branch's label row. The across and the corners stay where the layout put them.
+export function linePath(l: Line, z: number, ls: number) {
+  const gap = LINE_GAP / z
+  const y0 = l.bottom + (l.author ? AUTHOR_INK * ls : 0) + gap
+  const y1 = l.top - LABEL * ls - gap
+  return elbow([[l.x0, y0], [l.x0, l.mid], [l.x1, l.mid], [l.x1, y1]], l.r)
 }
 
 export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
@@ -280,6 +408,11 @@ export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
   const isSet = !!descs[0].setKey
   const dims = dimsOf(descs, ctx)
   const n = descs.length
+  // A set with no recorded branches is the grid below, as it always was.
+  if (pick?.kind === 'set') {
+    const up = parentsOf(descs)
+    if (up.some((p) => p !== undefined)) return layoutTree(descs, dims, up, ctx)
+  }
 
   let cols = 1
   if (!ctx.phone) {
@@ -307,5 +440,5 @@ export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
   }
   const fit = fitOf(out.bounds, ctx, isSet)
   inv = Math.max(inv, 1 / fit.z)
-  return { ...out, fit, all: fitOf(out.bounds, ctx, false).z, invFit: inv, sig: `${cols}|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${n}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d) => d.id).join(',')}` }
+  return { ...out, lines: [], fit, all: fitOf(out.bounds, ctx, false).z, invFit: inv, sig: `${cols}|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${n}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d) => d.id).join(',')}` }
 }

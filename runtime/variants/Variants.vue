@@ -59,6 +59,9 @@ export default defineComponent({
     name: { type: String, required: true },
     // The slot shown when nothing is picked. Sketch writes it when the owner picks Make default.
     default: { type: String, default: '' },
+    // Which option each option is a take on, "child: parent, …": the canvas draws them as branches. The agent writes it;
+    // Sketch keeps it tidy when an option is deleted or adopted (sketch/variant_branches.py).
+    branches: { type: String, default: '' },
     // A set Sketch wraps around a component that has no `<Variants>` of its own: `file` is that component, and
     // `forward` carries the props and slots a variant receives in its place.
     wrapper: { type: Boolean, default: false },
@@ -87,7 +90,7 @@ export default defineComponent({
     }
 
     const own = () => Object.keys(slots).filter((k) => k !== 'default').map((value) => ({ value, label: humanise(value) }))
-    const options = () => mergeOptions(own(), { name: props.name, wrapper: props.wrapper, file, default: props.default })
+    const options = () => mergeOptions(own(), { name: props.name, wrapper: props.wrapper, file, default: props.default, branches: props.branches })
     // This copy's elements sit between the Fragment's start and end anchors. A slot that renders only a dialog has none
     // there: its elements are the open dialog's panel, wherever it was portalled.
     const mine = () => {

@@ -12,7 +12,7 @@ import { heldOpen } from './dialogs'
 import { tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick } from './layout'
+import { fullOptionId, layoutPick, linePath } from './layout'
 import type { PageModel, StateInfo, TileBox } from './layout'
 import { fallbackPick, foldRoutes, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
@@ -308,6 +308,25 @@ watch(
   { immediate: true },
 )
 watch([lensStr, () => pickValue.value], () => (liveId.value = null))
+
+// ---- A set drawn as a tree: its connectors. The path from the focused tile (else the live one) up to its top-level
+// option is lit, drawn last so it sits on top; the rest stay quiet. 1.5px on screen at any zoom, ends that follow it.
+const focusId = ref<string | null>(null)
+function onFocusIn(e: FocusEvent) {
+  const el = e.target as HTMLElement
+  focusId.value = el.matches?.('[data-tile]:focus-visible') ? (el.closest<HTMLElement>('[data-tile-id]')?.dataset.tileId ?? null) : null
+}
+const litIds = computed(() => {
+  const byId = new Map(layout.value.tiles.map((t) => [t.id, t]))
+  const out = new Set<string>()
+  const start = focusId.value ?? liveId.value
+  for (let t = start ? byId.get(start) : undefined; t && !out.has(t.id); t = t.parent ? byId.get(t.parent) : undefined) out.add(t.id)
+  return out
+})
+const lines = computed(() => {
+  const drawn = layout.value.lines.map((l) => ({ child: l.child, parent: l.parent, d: linePath(l, view.z, ls.value), lit: litIds.value.has(l.child) }))
+  return [...drawn.filter((l) => !l.lit), ...drawn.filter((l) => l.lit)]
+})
 // The shell hears which tile is live: Delete on the keyboard acts on it.
 watch(liveId, (id) => (bridge.live = id ?? ''), { immediate: true })
 // A write that reloaded the page (Make default, Keep only this, Undo) leaves the option it landed on ringed once it is drawn.
@@ -640,7 +659,34 @@ watch(
         }"
         @click="onViewportClick"
       >
-        <div class="absolute left-0 top-0 origin-top-left" :style="{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }">
+        <div
+          class="absolute left-0 top-0 origin-top-left"
+          :style="{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }"
+          @focusin="onFocusIn"
+          @focusout="focusId = null"
+        >
+          <svg
+            v-if="lines.length"
+            data-canvas-lines
+            aria-hidden="true"
+            class="pointer-events-none absolute left-0 top-0 overflow-visible"
+            :width="layout.bounds.w"
+            :height="layout.bounds.h"
+            fill="none"
+          >
+            <path
+              v-for="l in lines"
+              :key="l.child"
+              :d="l.d"
+              :data-child="l.child"
+              :data-parent="l.parent"
+              :data-lit="l.lit ? '' : undefined"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              vector-effect="non-scaling-stroke"
+              :style="{ stroke: l.lit ? 'var(--outline-gray-9)' : 'var(--outline-gray-3)' }"
+            />
+          </svg>
           <Tile
             v-for="t in layout.tiles"
             :key="t.id"

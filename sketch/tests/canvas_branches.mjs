@@ -1,0 +1,248 @@
+// Branches on the canvas, in a real browser. `test_canvas_branches.py` writes the Prototype, reads the JSON this prints
+// on stdout and makes the assertions.
+//
+//   node canvas_branches.mjs <playwright entry> <host> <port> <viewer path> <slug> <owner sid> <reader sid> <shots dir>
+//
+// Each view is measured on screen: the connectors, what they might cross, the gaps at their ends, their stroke, and
+// whether a label runs into the next tile's number. The owner then asks to delete parents, deletes one and undoes it.
+import { pathToFileURL } from 'node:url'
+
+const [, , playwrightEntry, host, port, viewerPath, slug, ownerSid, readerSid, shots] = process.argv
+const { chromium } = await import(pathToFileURL(playwrightEntry).href)
+
+const ORIGIN = `http://${host}:${port}`
+const BOOT_MS = 60000
+const SETTLE_MS = 700
+const HOME = 'src/pages/Home.vue'
+
+const answer = { errors: [] }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${host} 127.0.0.1`] })
+
+async function open(sid, viewport = { width: 1280, height: 800 }) {
+	const context = await browser.newContext({ viewport })
+	if (sid) await context.addCookies([{ name: 'sid', value: sid, url: ORIGIN }])
+	const page = await context.newPage()
+	page.on('console', (m) => m.type() === 'error' && answer.errors.push(m.text().slice(0, 300)))
+	page.on('pageerror', (e) => answer.errors.push(String(e).slice(0, 300)))
+	return { context, page }
+}
+
+async function frameOf(page) {
+	const deadline = Date.now() + BOOT_MS
+	while (Date.now() < deadline) {
+		const f = page.frames().find((x) => x.url().includes('frame=1') && !x.isDetached())
+		if (f && (await f.evaluate(() => document.readyState).catch(() => ''))) return f
+		await sleep(200)
+	}
+	throw new Error('the shell never framed the Prototype')
+}
+
+// The frame once every tile is laid out and drawn, and the view has settled on its fit.
+async function tiles(page, n) {
+	const frame = await frameOf(page)
+	await frame.waitForFunction(
+		(n) => document.querySelectorAll('[data-tile-id]').length >= n && document.querySelectorAll('[data-tile-id] [data-tile-drawing]').length >= n,
+		n,
+		{ timeout: BOOT_MS },
+	)
+	await sleep(SETTLE_MS)
+	return frame
+}
+async function goto(page, view, n) {
+	const url = `${ORIGIN}${viewerPath}#/?canvas=${view}`
+	if (page.url() === url) await page.reload({ waitUntil: 'load', timeout: BOOT_MS })
+	else await page.goto(url, { waitUntil: 'load', timeout: BOOT_MS })
+	return tiles(page, n)
+}
+
+// Everything measured on screen, in CSS px of the frame.
+const measure = (frame) =>
+	frame.evaluate(() => {
+		const caption = (el) => el.querySelector('[data-tile-row="1"] span.truncate')?.textContent.trim() ?? ''
+		const tiles = [...document.querySelectorAll('[data-tile-id]')].map((el) => {
+			const author = el.querySelector('[data-tile-row="2"] > span')
+			const row = el.querySelector('[data-tile-row="1"]')
+			return {
+				id: el.dataset.tileId,
+				caption: caption(el),
+				n: Number(row.querySelector('span.tabular-nums')?.textContent ?? 0),
+				card: el.querySelector('[data-tile]').getBoundingClientRect(),
+				row: row.getBoundingClientRect(),
+				// What the row shows: the number, the name and the badges, not the ⋯ (absolute, at the tile's edge).
+				ink: [...row.children].filter((c) => getComputedStyle(c).position !== 'absolute').map((c) => c.getBoundingClientRect()),
+				author: author?.getBoundingClientRect() ?? null,
+			}
+		})
+		const byId = new Map(tiles.map((t) => [t.id, t]))
+		const paths = [...document.querySelectorAll('[data-canvas-lines] path')]
+		const inside = (p, r) => p.x > r.left + 0.5 && p.x < r.right - 0.5 && p.y > r.top + 0.5 && p.y < r.bottom - 0.5
+		const crossings = []
+		const gaps = []
+		for (const path of paths) {
+			const m = path.getScreenCTM()
+			const at = (t) => new DOMPoint(path.getPointAtLength(t).x, path.getPointAtLength(t).y).matrixTransform(m)
+			const len = path.getTotalLength()
+			for (let t = 0; t <= len; t += Math.max(1, len / 400)) {
+				const p = at(t)
+				for (const tile of tiles) {
+					for (const [what, r] of [['tile', tile.card], ['label', tile.row], ['author', tile.author]])
+						if (r && inside(p, r)) crossings.push({ line: path.dataset.child, [what]: tile.caption })
+				}
+			}
+			const parent = byId.get(path.dataset.parent)
+			const child = byId.get(path.dataset.child)
+			const start = at(0)
+			const end = at(len)
+			gaps.push({
+				child: child.caption,
+				start: Math.round((start.y - (parent.author?.bottom ?? parent.card.bottom)) * 10) / 10,
+				end: Math.round((child.row.top - end.y) * 10) / 10,
+			})
+		}
+		// A label must end before the next tile's number on its row.
+		const labelClashes = []
+		const rows = new Map()
+		for (const t of tiles) rows.set(Math.round(t.row.top), [...(rows.get(Math.round(t.row.top)) ?? []), t])
+		for (const row of rows.values()) {
+			row.sort((a, b) => a.card.left - b.card.left)
+			for (let i = 1; i < row.length; i++) {
+				const right = Math.max(...row[i - 1].ink.map((r) => r.right))
+				const next = row[i].ink[0]?.left ?? row[i].card.left
+				if (right > next) labelClashes.push([row[i - 1].caption, row[i].caption])
+			}
+		}
+		const first = paths[0]
+		return {
+			svg: !!document.querySelector('[data-canvas-lines]'),
+			lines: paths.length,
+			pairs: paths.map((p) => [byId.get(p.dataset.child).caption, byId.get(p.dataset.parent).caption]),
+			lit: paths.filter((p) => p.hasAttribute('data-lit')).map((p) => [byId.get(p.dataset.child).caption, byId.get(p.dataset.parent).caption]),
+			numbers: tiles.map((t) => t.n).sort((a, b) => a - b),
+			crossings: crossings.slice(0, 20),
+			gaps,
+			labelClashes,
+			stroke: first ? [first.getAttribute('stroke-width'), first.getAttribute('vector-effect')] : [],
+		}
+	})
+
+async function makeLive(frame, caption) {
+	const tile = frame.locator('[data-tile-id]').filter({ has: frame.locator('[data-tile-row="1"] span.truncate', { hasText: new RegExp(`^${caption}$`) }) })
+	await tile.locator('[data-tile]').click()
+	await frame.locator('[data-live]').waitFor({ state: 'attached', timeout: BOOT_MS })
+	await sleep(SETTLE_MS)
+}
+
+const dialog = (page) => page.locator('[role="dialog"]')
+// Delete variant from the live tile's ⋯ menu: what the confirm says.
+async function askDelete(page, frame, caption) {
+	await makeLive(frame, caption)
+	await frame.locator('[aria-label="Actions for this variant"]').click()
+	await page.locator('[role="menu"]').waitFor({ timeout: 10000 })
+	await sleep(400)
+	await page.locator('[role="menuitem"]', { hasText: 'Delete variant' }).click()
+	await dialog(page).waitFor({ timeout: 10000 })
+	await sleep(300)
+	return dialog(page).evaluate((el) => ({
+		message: el.querySelector('p')?.textContent.trim() ?? '',
+		branchLine: el.querySelector('[data-branch-line]')?.textContent.trim() ?? '',
+	}))
+}
+async function cancel(page) {
+	await page.keyboard.press('Escape')
+	await dialog(page).waitFor({ state: 'detached', timeout: 10000 })
+}
+
+async function source(page, path = HOME) {
+	const r = await page.request.get(`${ORIGIN}/api/method/sketch.api.read_prototype_file?slug=${slug}&path=${encodeURIComponent(path)}`)
+	return (await r.json()).message?.content ?? ''
+}
+async function afterWrite(page, n, said) {
+	await page.locator('[data-sonner-toast]', { hasText: said }).first().waitFor({ timeout: 20000 })
+	await sleep(1500)
+	return tiles(page, n)
+}
+
+let current = null
+try {
+	// ---------------------------------------------------------------- the owner, desktop
+	const { context, page } = await open(ownerSid)
+	current = page
+	let frame = await goto(page, 'set:home/deal-card', 10)
+	answer.desktop = await measure(frame)
+	await page.screenshot({ path: `${shots}/desktop-tree.png` })
+
+	// Zoom in and out: the ends follow the zoom, the strokes stay thin.
+	await frame.locator('body').press('+')
+	await frame.locator('body').press('+')
+	await sleep(SETTLE_MS)
+	answer.zoomedIn = await measure(frame)
+	await page.screenshot({ path: `${shots}/desktop-zoomed-in.png` })
+	for (let i = 0; i < 4; i++) await frame.locator('body').press('-')
+	await sleep(SETTLE_MS)
+	answer.zoomedOut = await measure(frame)
+	await page.screenshot({ path: `${shots}/desktop-zoomed-out.png` })
+
+	// The live tile lights its path to the top.
+	frame = await goto(page, 'set:home/deal-card', 10)
+	await makeLive(frame, 'Stage colour')
+	answer.lit = (await measure(frame)).lit
+	await page.screenshot({ path: `${shots}/desktop-lit.png` })
+
+	// Delete asks, and says where the branches go.
+	answer.askParent = await askDelete(page, frame, 'With avatars')
+	await page.screenshot({ path: `${shots}/confirm-branches.png` })
+	await cancel(page)
+	answer.askOne = await askDelete(page, frame, 'Timeline')
+	await cancel(page)
+	answer.askLeaf = await askDelete(page, frame, 'Detailed')
+	await cancel(page)
+
+	// Delete the parent: its branches move up, and Undo puts the file back.
+	await askDelete(page, frame, 'With avatars')
+	await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click()
+	frame = await afterWrite(page, 9, 'Deleted With avatars')
+	answer.deleted = { ...(await measure(frame)), source: await source(page) }
+	await page.screenshot({ path: `${shots}/deleted.png` })
+	await page.locator('[data-sonner-toast]', { hasText: 'Deleted With avatars' }).locator('button', { hasText: 'Undo' }).click()
+	frame = await afterWrite(page, 10, 'Restored With avatars')
+	answer.undone = { ...(await measure(frame)), source: await source(page) }
+
+	// Many items, and a set with no branches.
+	frame = await goto(page, 'set:many/grid', 20)
+	answer.many = await measure(frame)
+	await page.screenshot({ path: `${shots}/many.png` })
+	frame = await goto(page, 'set:flat/layout', 3)
+	answer.flat = await measure(frame)
+	await page.screenshot({ path: `${shots}/flat.png` })
+	await context.close()
+
+	// ---------------------------------------------------------------- phone width
+	{
+		const { context, page } = await open(ownerSid, { width: 390, height: 844 })
+		current = page
+		let frame = await goto(page, 'set:home/deal-card', 10)
+		answer.phone = await measure(frame)
+		await page.screenshot({ path: `${shots}/phone-tree.png` })
+		frame = await goto(page, 'set:many/grid', 20)
+		answer.phoneMany = await measure(frame)
+		await page.screenshot({ path: `${shots}/phone-many.png` })
+		await context.close()
+	}
+
+	// ---------------------------------------------------------------- a reader
+	{
+		const { context, page } = await open(readerSid)
+		current = page
+		const frame = await goto(page, 'set:home/deal-card', 10)
+		answer.reader = await measure(frame)
+		await context.close()
+	}
+} catch (e) {
+	answer.fatal = String(e.stack ?? e).slice(0, 3000)
+	await current?.screenshot({ path: `${shots}/failed.png` }).catch(() => {})
+} finally {
+	await browser.close()
+}
+
+process.stdout.write(JSON.stringify(answer))

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Asked before options of a set go (deleting.ts):
-// - "Delete “Compact”?" from the tile menu's Delete variant, or Delete (or Backspace) on the live tile.
+// - "Delete “Compact”?" from the tile menu's Delete variant, or Delete (or Backspace) on the live tile. An option the
+//   canvas draws with branches says where they go, on a line of its own.
 // - "Keep only “Compact”?" from the tile menu's Keep only this. No key asks it.
 // Cancel has the focus; Escape and a click outside cancel, except while it saves. The red button saves, and the toast
 // offers Undo (actions.ts). The Delete key's listeners live with the asking (deleting.ts listenForDelete).
@@ -53,6 +54,11 @@ const message = computed(() => {
 	}
 	return `This removes it from ${a.setLabel}. You can undo right after.${resolving(a.comments)}`
 })
+const branchLine = computed(() => {
+	const n = now.value?.kind === 'delete' ? now.value.branches : 0
+	if (!n) return ''
+	return n === 1 ? 'Its branch stays and moves up a level.' : `Its ${n} branches stay and move up a level.`
+})
 
 const run = (a: Asking) => (a.kind === 'keep' ? keepOnly({ name: a.set, file: a.file }, a.option, a.tileId) : deleteVariant(a, a.tileId))
 const failure = (a: Asking, e: Error) => (a.kind === 'keep' ? keepFailure(e) : deleteFailure(e))
@@ -85,6 +91,12 @@ listenForDelete()
 			<!-- Contained inline size: a long name must not widen the header, so it truncates instead. No whitespace
 			     between the parts, so a short title reads exactly as one string. -->
 			<h3 class="flex pr-3 text-2xl-semibold leading-6 text-ink-gray-8" style="contain: inline-size"><span class="shrink-0 whitespace-pre">{{ lead }}</span><span data-title-name class="min-w-0 truncate" :title="cut ? now?.label : undefined" @pointerenter="measure">{{ now?.label }}</span><span class="shrink-0">”?</span></h3>
+		</template>
+		<template v-if="branchLine" #default>
+			<div class="flex flex-col gap-2">
+				<p class="text-p-base text-ink-gray-7">{{ message }}</p>
+				<p data-branch-line class="text-p-base text-ink-gray-7">{{ branchLine }}</p>
+			</div>
 		</template>
 	</Dialog>
 </template>

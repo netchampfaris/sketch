@@ -27,6 +27,7 @@ export type ShellTile = {
 	setName: string
 	setFile: string
 	setCount: number
+	branches: number
 }
 
 // The panel on the right of the canvas (runtime/variants/Canvas.vue PANEL_W): 12px off the edge, 300px wide.

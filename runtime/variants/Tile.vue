@@ -33,8 +33,10 @@ const emit = defineEmits<{
 
 
 // The labels are as wide as the tile on screen, but never under 160px: a long name on a narrow tile runs on into the gap
-// rather than clip to a few letters.
-const LABEL_WIDTH = 'max(calc(100% / var(--ls)), 160px)'
+// rather than clip to a few letters. In a tree, zoomed far out, they stop 40px into the gap, short of the next tile's name.
+const LABEL_WIDTH = computed(() =>
+  props.tile.tree ? 'max(calc(100% / var(--ls)), min(160px, calc((100% + 40px) / var(--ls))))' : 'max(calc(100% / var(--ls)), 160px)',
+)
 // The tile's width as the labels see it, and the live tile's ⋯ at its right edge. The name stops short of the ⋯ (never under
 // 80px), so only a name that is long runs on past the card.
 const edge = computed(() => `calc(${props.tile.w}px / var(--ls))`)
@@ -131,10 +133,13 @@ watch(
       :style="{ width: LABEL_WIDTH, transform: 'scale(var(--ls))', paddingBottom: '8px', lineHeight: '1.3' }"
     >
       <div data-tile-row="1" data-ui class="relative flex h-6 min-w-0 items-center gap-1.5 text-ink-gray-5" :style="{ paddingRight: nameRoom }">
-        <span v-if="tile.n" class="shrink-0 tabular-nums text-ink-gray-4">{{ tile.n }}</span>
-        <span class="truncate" :title="tile.caption">{{ tile.caption }}</span>
-        <Badge v-if="tile.isDefault" class="shrink-0" label="Default" theme="gray" variant="subtle" size="sm" />
-        <Badge v-if="tile.author && tile.option && isNew(tile.option)" class="shrink-0" label="New" theme="blue" variant="subtle" size="sm" />
+        <!-- In a tree, a row with no room for its badges is cut at its own edge, short of the next tile's number. -->
+        <span class="flex min-w-0 items-center gap-1.5" :class="tile.tree ? 'overflow-hidden' : ''">
+          <span v-if="tile.n" class="shrink-0 tabular-nums text-ink-gray-4">{{ tile.n }}</span>
+          <span class="truncate" :title="tile.caption">{{ tile.caption }}</span>
+          <Badge v-if="tile.isDefault" class="shrink-0" label="Default" theme="gray" variant="subtle" size="sm" />
+          <Badge v-if="tile.author && tile.option && isNew(tile.option)" class="shrink-0" label="New" theme="blue" variant="subtle" size="sm" />
+        </span>
         <Button
           v-if="live"
           class="absolute top-1/2 shrink-0"
@@ -168,7 +173,7 @@ watch(
       data-tile
       role="button"
       tabindex="0"
-      :aria-label="`${tile.pageTitle} · ${tile.opt ?? tile.caption}${tile.isDefault ? ' (default)' : ''}, ${bridge.tool === 'comment' ? 'add a comment' : bridge.tool === 'note' ? 'add a note' : 'open live'}`"
+      :aria-label="`${tile.pageTitle} · ${tile.opt ?? tile.caption}${tile.isDefault ? ' (default)' : ''}${tile.parentLabel ? `, branch of ${tile.parentLabel}` : ''}, ${bridge.tool === 'comment' ? 'add a comment' : bridge.tool === 'note' ? 'add a note' : 'open live'}`"
       :data-tile-card="bare ? '' : undefined"
       class="group relative h-full w-full"
       :class="[bridge.tool ? 'cursor-crosshair' : 'cursor-pointer', bare ? '' : 'overflow-hidden rounded-4 bg-surface-base']"
