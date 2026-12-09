@@ -19,6 +19,8 @@
 // note on Delete's Cancel. Phase `twins`: the pins with Rename open, then with Delete open again, its Cancel moved, and
 // what the note's saved path (<twin path>, empty in other phases) finds there. Phase `field`, on the same page: words
 // typed into its password field around a press of Show and of Copy, which prevent their press to keep focus there.
+// Phase `typed`, on the same page: a note in Delete's dialog, words typed into the password field, then the note's
+// pin pressed to open the dialog again, a second note left there and the dialog closed: the pins and the notes list.
 // Phase `follow-make`, on the same page: a note on Follow. Phase `follow`: its pins as Follow's words change and back.
 // Each pin is reported with the words of the element under its tip, in the frame.
 import { existsSync } from 'node:fs'
@@ -337,6 +339,28 @@ try {
 		await frame.getByRole('button', { name: 'Copy', exact: true }).click()
 		await page.keyboard.type('ef')
 		answer.field = { value: await field.inputValue(), focused: await frame.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName) }
+	} else if (phase === 'typed') {
+		// The field still holds focus when the shell presses Delete through the note's pin.
+		await boot(plainPath)
+		await openTwin('Delete', 'This cannot be undone')
+		await leave(dialog().getByText('This cannot be undone'), 'first delete')
+		await cancel()
+		await frame.getByLabel('Password').click()
+		await page.keyboard.type('ab')
+		await tool()
+		await page.getByLabel(/^Note \d+: first delete$/).first().click()
+		await dialog().getByText('This cannot be undone').waitFor({ timeout: 5000 })
+		await sleep(400)
+		// The pin's press opened its note too: a click beside it only closes that.
+		const r = await dialog().getByText('You opened this before').boundingBox()
+		await page.mouse.click(r.x + r.width + 40, r.y + r.height / 2)
+		await sleep(800)
+		await leave(dialog().getByRole('button', { name: 'Keep a copy' }), 'second delete')
+		await cancel()
+		await tool()
+		answer.marker = await pins()
+		answer.list = await listText()
+		await shot(`typed-${browserName}`)
 	} else if (phase === 'follow-make') {
 		await boot(plainPath)
 		await leave(frame.getByRole('button', { name: 'Follow', exact: true }), 'follow note')

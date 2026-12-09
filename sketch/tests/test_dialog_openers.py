@@ -15,6 +15,8 @@ where the pin's element was last seen. Delete's Cancel, moved by a line above it
 
 A button that keeps focus in a field by preventing its press (a password's Show, an editor's Copy) keeps it there: the
 frame focuses a pressed control only when the page let the press through, and never away from a field being typed in.
+A note's pin that opens its dialog again does focus the control it presses, even from a field typed in earlier, so a
+note left in the dialog it opened keeps that control too.
 
 `dialog_pins.mjs` drives the page. Skips when node, Playwright, the web server or the built shell is absent, and the
 WebKit case when Playwright's WebKit is not installed. A skip is not a pass.
@@ -214,6 +216,47 @@ class FieldCase:
 		self.assertEqual(self.answer["errors"], [], json.dumps(self.answer, indent=1))
 
 
+class TypedCase:
+	"""A dialog opened again by a note's pin while a field typed in earlier still holds focus, in `browser`."""
+
+	browser = ""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		if why := reason():
+			raise unittest.SkipTest(why)
+
+		cls.owner = utils.make_user(f"dlgtyped{cls.browser[:3]}", f"d2tdlgtyped{cls.browser[:3]}")
+		cls.addClassCleanup(utils.drop_user, cls.owner)
+		cls.doc = utils.make_prototype(cls.owner, f"d2t-dialog-typed-{cls.browser}", files=twins())
+		cls.addClassCleanup(utils.drop_prototype, cls.doc.name)
+		frappe.db.commit()
+
+		sid, _ = open_session(cls.owner)
+		cls.addClassCleanup(delete_session, sid)
+		cls.answer = run_phase(cls.owner, sid, cls.doc, "typed", cls.browser)
+		if "skip" in cls.answer:
+			raise unittest.SkipTest(cls.answer["skip"])
+
+	def say(self) -> str:
+		return json.dumps(self.answer, indent=1)[:4000]
+
+	def test_both_notes_are_one_pill_on_delete(self):
+		"""The pin's press focuses Delete, so the dialog hands focus back to it and the second note keeps it too."""
+		self.assertEqual(
+			[(p["label"], p["pile"], p["on"]) for p in self.answer["marker"]],
+			[("2 notes", True, "Delete")],
+			self.say(),
+		)
+
+	def test_no_note_is_listed_as_not_on_screen(self):
+		self.assertNotIn("Not on screen now", self.answer["list"], self.say())
+
+	def test_the_page_threw_nothing(self):
+		self.assertEqual(self.answer["errors"], [], self.say())
+
+
 class TestRelabelledButton(IntegrationTestCase):
 	"""A note on Follow: its pin goes while the button says Following, and comes back when it says Follow again."""
 
@@ -248,4 +291,12 @@ class TestFieldInChromium(FieldCase, IntegrationTestCase):
 
 
 class TestFieldInWebKit(FieldCase, IntegrationTestCase):
+	browser = "webkit"
+
+
+class TestTypedInChromium(TypedCase, IntegrationTestCase):
+	browser = "chromium"
+
+
+class TestTypedInWebKit(TypedCase, IntegrationTestCase):
 	browser = "webkit"
