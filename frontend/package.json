@@ -10,6 +10,7 @@
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@vueuse/core": "^14.1.0",
     "frappe-ui": "1.0.0-rc.2",
     "highlight.js": "^11.11.1",
     "reka-ui": "^2.9.9",
