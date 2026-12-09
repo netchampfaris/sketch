@@ -227,7 +227,7 @@ async function discover() {
     const snap = await runJob(r.path, makeSandbox(null))
     cache[keyOf(`${r.path}|default`)] = snap
     const sets = snap.reg.sets
-      .filter((s) => s.path === r.path && (isChoice(s.options) || here === `set:${slugOfRoute(r)}/${s.key}`))
+      .filter((s) => s.path === r.path && (isChoice(s.options) || (here.startsWith('set:') && here.endsWith(`/${s.key}`))))
       .map((s) => ({ key: s.key, label: s.label, name: s.name, file: s.file, options: s.options, meta: snap.sets.find((m) => m.key === s.key) ?? null }))
     // A component state belongs to its set option, and shows there. One whose option is no longer in a set (after Keep only
     // this) shows on its page.
@@ -248,6 +248,10 @@ async function discover() {
   }
   // One page per page component, however many routes render it.
   pages = foldRoutes(pages, (p) => records.find((r) => r.path === p.path))
+  // A lone set stays only while the pick names it, by the slug its page ended with or one it kept.
+  const picked = parsePick(here, pages)
+  const named = (p: PageModel, key: string) => picked?.kind === 'set' && picked.page.path === p.path && picked.key === key
+  pages = pages.map((p) => ({ ...p, sets: p.sets.filter((s) => !isLone(s) || named(p, s.key)) }))
   session.model = pages
   session.modelKey = key
   pagesModel.value = pages
