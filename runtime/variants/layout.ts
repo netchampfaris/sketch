@@ -311,65 +311,127 @@ export function parentsOf(descs: { option?: string; from?: string }[]): (number 
   return up.map((p, i) => (cyclic(i) ? undefined : p))
 }
 
-// Rounds: the top-level options in a row, as they were made. Each later round is a row: the branches of the round above,
-// grouped by parent in their parents' order, each group centred under its parent where there is room.
-function rounds(descs: Desc[], dims: Dim[], up: (number | undefined)[], inv: number) {
-  const kids = descs.map(() => [] as number[])
-  const roots: number[] = []
-  up.forEach((p, i) => (p === undefined ? roots : kids[p]).push(i))
-  const at: { x: number; y: number }[] = []
-  let row = roots
-  let top = LABEL * inv
-  let x = 0
-  for (const i of row) {
-    at[i] = { x, y: top }
-    x += dims[i].w + GAP
+// Each option's branches, by index, in the order they were made; and the top-level options split in two: `parents`, the
+// ones with branches, in the order each got its first (so the newest family is last and a family never moves when
+// another option gets its first branch), and `rest`, the ones with none, in the order they were made.
+function familiesOf(up: (number | undefined)[]) {
+  const kids = up.map(() => [] as number[])
+  up.forEach((p, i) => p !== undefined && kids[p].push(i))
+  const roots = up.flatMap((p, i) => (p === undefined ? [i] : []))
+  const parents = roots.filter((i) => kids[i].length).sort((a, b) => kids[a][0] - kids[b][0])
+  const rest = roots.filter((i) => !kids[i].length)
+  return { kids, parents, rest }
+}
+
+// Rounds: the parents in a row, and each later round a row of the branches of the round above. Every option owns a
+// band as wide as it or its branches, whichever is wider; its branches share its band in the order they were made, and
+// it stands centred over them. Bands never overlap, so no family's lines touch another's. Families sit 2 gaps apart,
+// leaves of one parent 1 gap. Starts at x 0.
+function rounds(descs: Desc[], dims: Dim[], up: (number | undefined)[], kids: number[][], parents: number[], inv: number) {
+  const sep = (a: number, b: number) => (kids[a].length || kids[b].length ? GAP * 2 : GAP)
+  const band = new Map<number, number>()
+  const inner = (i: number) => kids[i].reduce((w, k, j) => w + (j ? sep(kids[i][j - 1], k) : 0) + bandOf(k), 0)
+  const bandOf = (i: number): number => {
+    if (!band.has(i)) band.set(i, Math.max(dims[i].w, inner(i)))
+    return band.get(i)!
   }
-  while (row.length) {
-    const nextTop = top + Math.max(...row.map((i) => dims[i].h)) + (AUTHOR + CONN + LABEL) * inv
-    const next: number[] = []
-    let right = -Infinity
-    for (const p of row) {
-      if (!kids[p].length) continue
-      const gw = kids[p].reduce((a, k) => a + dims[k].w, 0) + GAP * (kids[p].length - 1)
-      let gx = Math.max(at[p].x + dims[p].w / 2 - gw / 2, right + GAP * 2)
-      for (const k of kids[p]) {
-        at[k] = { x: gx, y: nextTop }
-        gx += dims[k].w + GAP
-      }
-      right = gx - GAP
-      next.push(...kids[p])
-    }
-    row = next
-    if (next.length) top = nextTop
+  // The rows, and each row's top: the tallest tile of the row above, then its author row, the lines and the labels.
+  const rows: number[][] = []
+  for (let row = parents; row.length; row = row.flatMap((i) => kids[i])) rows.push(row)
+  const tops = [LABEL * inv]
+  rows.forEach((row, d) => tops.push(tops[d] + Math.max(...row.map((i) => dims[i].h)) + (AUTHOR + CONN + LABEL) * inv))
+  const at = new Map<number, { x: number; y: number }>()
+  const place = (i: number, left: number, d: number) => {
+    at.set(i, { x: left + (bandOf(i) - dims[i].w) / 2, y: tops[d] })
+    let x = left + (bandOf(i) - inner(i)) / 2
+    kids[i].forEach((k, j) => {
+      if (j) x += sep(kids[i][j - 1], k)
+      place(k, x, d + 1)
+      x += bandOf(k)
+    })
   }
-  const minX = Math.min(...at.map((a) => a.x))
-  const tiles: TileBox[] = descs.map((d, i) => {
-    const p = up[i]
-    return { ...d, x: at[i].x - minX, y: at[i].y, ...dims[i], tree: true, branches: kids[i].length, parent: p === undefined ? undefined : descs[p].id, parentLabel: p === undefined ? undefined : descs[p].caption }
+  let left = 0
+  parents.forEach((p, j) => {
+    if (j) left += GAP * 2
+    place(p, left, 0)
+    left += bandOf(p)
   })
-  const lines: Line[] = tiles.flatMap((t, i) => {
-    const p = up[i] === undefined ? undefined : tiles[up[i]!]
+  const tiles: TileBox[] = [...at].map(([i, a]) => {
+    const p = up[i]
+    return { ...descs[i], x: a.x, y: a.y, ...dims[i], tree: true, branches: kids[i].length, parent: p === undefined ? undefined : descs[p].id, parentLabel: p === undefined ? undefined : descs[p].caption }
+  })
+  const w = Math.max(0, ...tiles.map((t) => t.x + t.w))
+  const h = Math.max(0, ...tiles.map((t) => t.y + t.h)) + AUTHOR * inv
+  return { tiles, bounds: { w, h } }
+}
+
+// The two zones side by side: on the left the options nobody branched from, wrapped in `cols` columns exactly as the
+// grid draws a set; on the right, 2 gaps further, the parents with their trees in rounds. Top edges level.
+const ZONE_GAP = GAP * 2
+function zones(descs: Desc[], dims: Dim[], up: (number | undefined)[], cols: number, inv: number) {
+  const { kids, parents, rest } = familiesOf(up)
+  const left = rest.length ? build(rest.map((i) => descs[i]), rest.map((i) => dims[i]), cols, inv) : null
+  const right = rounds(descs, dims, up, kids, parents, inv)
+  const dx = left ? left.bounds.w + ZONE_GAP : 0
+  const restTiles: TileBox[] = (left?.tiles ?? []).map((t) => ({ ...t, tree: true, branches: 0 }))
+  // In the set's order, as every other layout keeps them: the shell walks them for the next tile.
+  const order = new Map(descs.map((d, i) => [d.id, i]))
+  const tiles = [...restTiles, ...right.tiles.map((t) => ({ ...t, x: t.x + dx }))].sort((a, b) => order.get(a.id)! - order.get(b.id)!)
+  const byId = new Map(tiles.map((t) => [t.id, t]))
+  const lines: Line[] = tiles.flatMap((t) => {
+    const p = t.parent ? byId.get(t.parent) : undefined
     if (!p) return []
     return [{ child: t.id, parent: p.id, x0: p.x + p.w / 2, bottom: p.y + p.h, author: !!p.author, x1: t.x + t.w / 2, top: t.y, mid: t.y - (LABEL + LINE_GAP + LAST_LEG) * inv, r: RADIUS * inv }]
   })
-  const w = Math.max(...tiles.map((t) => t.x + t.w))
-  const h = Math.max(...tiles.map((t) => t.y + t.h)) + AUTHOR * inv
-  return { tiles, heads: [] as Head[], lines, bounds: { w, h } }
+  const bounds = { w: dx + right.bounds.w, h: Math.max(left?.bounds.h ?? 0, right.bounds.h) }
+  return { tiles, heads: [] as Head[], lines, bounds, rest: rest.length }
+}
+
+// Where a tree too big to read whole opens: at the readable zoom, on the newest option with as much around it as fits,
+// the top row in view when it can be. Clear of the title pill (TOP) and of the toolbar and zoom pill at the bottom.
+const BOTTOM = 64
+function openOn(t: TileBox, b: { w: number; h: number }, ctx: LayoutCtx, z: number, inv: number): Fit {
+  const side = ctx.phone ? 16 : PAD
+  const right = ctx.vp.w - side
+  const bottom = ctx.vp.h - BOTTOM
+  let x: number
+  if (b.w * z <= right - side) x = ctx.phone ? side : (ctx.vp.w - b.w * z) / 2
+  else x = Math.min(side, Math.max(right - b.w * z, (side + right) / 2 - (t.x + t.w / 2) * z))
+  let y = TOP
+  if (b.h * z <= bottom - TOP) y = TOP + (bottom - TOP - b.h * z) / 2
+  else {
+    const below = t.y + t.h + AUTHOR * inv
+    if (y + below * z > bottom) y = bottom - below * z
+    y = Math.min(TOP, Math.max(y, TOP - (t.y - LABEL * inv) * z))
+  }
+  return { x, y, z }
 }
 
 function layoutTree(descs: Desc[], dims: Dim[], up: (number | undefined)[], ctx: LayoutCtx): Layout {
-  // Labels keep their on-screen size at the fit zoom, so the room for them is sized for it. The whole tree fits.
-  let inv = 1
-  let out = rounds(descs, dims, up, inv)
-  for (let i = 0; i < 4; i++) {
-    inv = Math.max(1, 1 / fitOf(out.bounds, ctx, false).z)
-    out = rounds(descs, dims, up, inv)
+  // The rest's column count: the one that lets the whole canvas fit at the largest zoom.
+  const { rest } = familiesOf(up)
+  let cols = 1
+  let bestZ = -1
+  for (let c = 1; c <= Math.max(1, rest.length); c++) {
+    const z = fitOf(zones(descs, dims, up, c, 1).bounds, ctx, false).z
+    if (z >= bestZ - 0.005) {
+      bestZ = Math.max(bestZ, z)
+      cols = c
+    }
   }
-  const fit = fitOf(out.bounds, ctx, false)
+  // Labels keep their on-screen size at the zoom the view opens at: the whole fit, never under the readable zoom.
+  let inv = 1
+  let out = zones(descs, dims, up, cols, inv)
+  for (let i = 0; i < 4; i++) {
+    inv = Math.max(1, 1 / Math.max(READABLE, fitOf(out.bounds, ctx, false).z))
+    out = zones(descs, dims, up, cols, inv)
+  }
+  const whole = fitOf(out.bounds, ctx, false)
+  const newest = out.tiles.reduce((a, t) => ((t.n ?? 0) > (a.n ?? 0) ? t : a), out.tiles[0])
+  const fit = whole.z >= READABLE ? whole : openOn(newest, out.bounds, ctx, READABLE, inv)
   inv = Math.max(inv, 1 / fit.z)
-  const sig = `tree|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d, i) => `${d.id}<${up[i] ?? ''}`).join(',')}`
-  return { ...out, fit, all: fit.z, invFit: inv, sig }
+  const sig = `tree|${cols}|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d, i) => `${d.id}<${up[i] ?? ''}`).join(',')}`
+  return { tiles: out.tiles, heads: out.heads, lines: out.lines, bounds: out.bounds, fit, all: whole.z, invFit: inv, sig }
 }
 
 // A path through the given corners, rounded at each by up to r.

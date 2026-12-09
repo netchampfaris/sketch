@@ -82,12 +82,50 @@ MANY = page(
 	size=lambda k: "w-56 h-20",
 )
 
-ROUTES = [("/", "Home"), ("/many", "Many"), ("/flat", "Flat")]
+# A set's story: ten options and no branches; then three takes on option 3; then two takes on option 8 and, between
+# them in time, an unrelated option 14. Option 3 is the first parent, option 8 the second, and 14 ends the rest.
+STORY_SIZES = ["w-64 h-24", "w-56 h-32", "w-72 h-24"]
+STORY_KEYS = [f"s{i}" for i in range(1, 11)]
+STORY_TAKES_ON_3 = ["s11", "s12", "s13"]
+STORY_3_KEYS = [*STORY_KEYS, *STORY_TAKES_ON_3, "s14", "s15", "s16"]
+
+
+def story_size(key: str) -> str:
+	return STORY_SIZES[int(key[1:]) % 3]
+
+
+def story(name: str, keys: list[str], branches: str | None) -> str:
+	return page(name, keys, branches, size=story_size)
+
+
+STORY_1 = story("Story 1", STORY_KEYS, None)
+STORY_2 = story("Story 2", [*STORY_KEYS, *STORY_TAKES_ON_3], "s11: s3, s12: s3, s13: s3")
+STORY_3 = story("Story 3", STORY_3_KEYS, "s11: s3, s12: s3, s13: s3, s15: s8, s16: s8")
+
+# A teammate's two takes on the flat set: both New to the owner until their tile is clicked.
+FLAT_TAKES = {
+	name: f'<variant set="Layout" name="{name}" />\n<template>\n  <div class=\'w-64 h-24 rounded border p-3\'>{name}</div>\n</template>\n'
+	for name in ("Tight", "Airy")
+}
+
+ROUTES = [
+	("/", "Home"),
+	("/many", "Many"),
+	("/flat", "Flat"),
+	("/story-1", "Story1"),
+	("/story-2", "Story2"),
+	("/story-3", "Story3"),
+	("/small", "Small"),
+]
 TREE = {
 	"src/App.vue": "<script setup>\nimport { RouterView } from 'vue-router'\n</script>\n\n<template>\n  <RouterView />\n</template>\n",
 	"src/pages/Home.vue": HOME_BEFORE,
 	"src/pages/Many.vue": MANY,
 	"src/pages/Flat.vue": page("Layout", ["compact", "detailed", "timeline"]),
+	"src/pages/Story1.vue": STORY_1,
+	"src/pages/Story2.vue": STORY_2,
+	"src/pages/Story3.vue": STORY_3,
+	"src/pages/Small.vue": page("Pair", ["one", "two", "three"], "two: one", size=lambda k: "w-64 h-24"),
 	"src/router.ts": (
 		"import type { RouteRecordRaw } from 'vue-router'\n"
 		+ "".join(f"import {t} from './pages/{t}.vue'\n" for _, t in ROUTES)
@@ -99,6 +137,16 @@ TREE = {
 		+ "]\n\nexport default routes\n"
 	),
 }
+
+
+def in_room(b: dict, room: dict) -> bool:
+	"""A card wholly in the room the view leaves on screen (1px of rounding either way)."""
+	return (
+		b["x"] >= room["x"] - 1
+		and b["r"] <= room["r"] + 1
+		and b["top"] >= room["y"] - 1
+		and b["b"] <= room["b"] + 1
+	)
 
 
 class TestBranchesOnTheCanvas(IntegrationTestCase):
@@ -129,7 +177,15 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 			for tool, args in (
 				(
 					"write_files",
-					{"files": [{"path": "src/variants/@d2tbred/value-first.vue", "content": VALUE_FIRST}]},
+					{
+						"files": [
+							{"path": "src/variants/@d2tbred/value-first.vue", "content": VALUE_FIRST},
+							*(
+								{"path": f"src/variants/@d2tbred/{name.lower()}.vue", "content": body}
+								for name, body in FLAT_TAKES.items()
+							),
+						]
+					},
 				),
 				("commit", {"prompt": "Add value first"}),
 			):
@@ -216,6 +272,11 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 				with self.subTest(view=key):
 					self.assertEqual(view["stroke"], ["1.5", "non-scaling-stroke"], self.say())
 
+	def test_lines_of_different_families_never_touch(self):
+		for key, view in self.views():
+			with self.subTest(view=key):
+				self.assertEqual(view["lineTouches"], [], self.say())
+
 	def test_labels_stop_short_of_the_next_tiles_number(self):
 		for key, view in self.views():
 			with self.subTest(view=key):
@@ -245,6 +306,100 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 				self.assertEqual(
 					labels["Value first"]["badges"], [{"label": "New", "shown": True}], self.say()
 				)
+
+	# ---- Two zones: the rest on the left, parents and their trees on the right.
+
+	def zones(self, view):
+		"""(rest, tree) captions of a view: the tree is every tile a line touches."""
+		tree = {c for pair in view["pairs"] for c in pair}
+		return [c for c in view["boxes"] if c not in tree], tree
+
+	def test_the_rest_stands_left_of_the_trees_with_a_clear_gap(self):
+		for key in ("desktop", "story2", "story3", "phone", "phoneStory3", "deletedTop"):
+			view = self.answer[key]
+			rest, tree = self.zones(view)
+			if not rest:
+				continue
+			with self.subTest(view=key):
+				boxes = view["boxes"]
+				gap = min(boxes[t]["x"] for t in tree) - max(boxes[c]["r"] for c in rest)
+				# Two tile gaps between the zones, less what the cards' own margin takes off on screen.
+				self.assertGreaterEqual(gap, 2 * 48 * view["zoom"] / 100 - 1, self.say())
+
+	def test_the_rest_reads_in_the_order_it_was_made_and_wraps_like_the_grid(self):
+		for key in ("story3", "phoneStory3"):
+			view = self.answer[key]
+			rest, _ = self.zones(view)
+			boxes = view["boxes"]
+			with self.subTest(view=key):
+				reading = sorted(rest, key=lambda c: (round(boxes[c]["y"]), boxes[c]["x"]))
+				self.assertEqual(reading, sorted(rest, key=lambda c: boxes[c]["n"]), self.say())
+				self.assertEqual(reading[-1], "S14", self.say())
+		story1 = self.answer["story1"]
+		self.assertEqual(story1["lines"], 0, self.say())
+
+	def test_parents_stand_in_the_order_each_got_its_first_branch(self):
+		for key in ("story3", "phoneStory3"):
+			view = self.answer[key]
+			boxes = view["boxes"]
+			with self.subTest(view=key):
+				self.assertLess(boxes["S3"]["x"], boxes["S8"]["x"], self.say())
+				self.assertEqual(round(boxes["S3"]["top"]), round(boxes["S8"]["top"]), self.say())
+				rest, _ = self.zones(view)
+				# Top edges level with the rest's first row.
+				self.assertEqual(
+					round(boxes["S3"]["top"]), round(min(boxes[c]["top"] for c in rest)), self.say()
+				)
+
+	def test_an_option_that_gets_its_first_branch_leaves_the_rest(self):
+		rest2, tree2 = self.zones(self.answer["story2"])
+		self.assertIn("S3", tree2, self.say())
+		self.assertEqual(rest2, ["S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9", "S10"], self.say())
+		rest3, tree3 = self.zones(self.answer["story3"])
+		self.assertIn("S8", tree3, self.say())
+		self.assertNotIn("S8", rest3, self.say())
+
+	def test_deleting_a_top_level_parent_sends_each_branch_where_it_belongs(self):
+		view = self.answer["deletedTop"]
+		rest, _ = self.zones(view)
+		# With avatars and Value first keep their own branches: parents now. The long one has none: it joins the rest.
+		self.assertIn(["Stage colour", "With avatars"], view["pairs"], self.say())
+		self.assertIn(["Value tight", "Value first"], view["pairs"], self.say())
+		self.assertNotIn("Compact", view["boxes"], self.say())
+		self.assertIn("Squeezed into one line for dense boards with every field kept", rest, self.say())
+		self.assertEqual(self.answer["undoneTop"]["source"], HOME, self.say())
+
+	# ---- Opening zoom: the whole canvas when it reads at 50% or more, else 50% on the newest option.
+
+	def test_a_tree_opens_whole_or_at_half_on_its_newest_option(self):
+		for key in ("desktop", "story2", "story3", "small", "phone", "phoneStory3", "many", "phoneMany"):
+			view = self.answer[key]
+			boxes = view["boxes"]
+			panel = 0 if view["window"]["w"] < 640 else 312
+			room = {"x": 0, "y": 60, "r": view["window"]["w"] - panel, "b": view["window"]["h"] - 60}
+			with self.subTest(view=key):
+				self.assertGreaterEqual(view["zoom"], 50, self.say())
+				newest = max(boxes.values(), key=lambda b: b["n"])
+				self.assertTrue(in_room(newest, room), self.say())
+				if view["zoom"] > 50:
+					self.assertTrue(all(in_room(b, room) for b in boxes.values()), self.say())
+
+	def test_a_tree_that_reads_whole_opens_whole(self):
+		small = self.answer["small"]
+		self.assertGreater(small["zoom"], 50, self.say())
+		self.assertEqual(small["pairs"], [["Two", "One"]], self.say())
+
+	def test_numbers_on_the_lit_path_keep_their_colour(self):
+		colors = {b["color"] for b in self.answer["litView"]["boxes"].values()}
+		self.assertEqual(len(colors), 1, self.say())
+
+	# ---- New goes when its tile is clicked, on a tree and on a flat set.
+
+	def test_clicking_a_tile_takes_its_new_badge_away(self):
+		self.assertEqual(self.answer["clickedNew"], [], self.say())
+		flat = self.answer["flatClicked"]
+		self.assertEqual(flat["Tight"]["badges"], [], self.say())
+		self.assertEqual(flat["Airy"]["badges"], [{"label": "New", "shown": True}], self.say())
 
 	def test_the_live_tiles_path_to_the_top_is_lit(self):
 		self.assertEqual(

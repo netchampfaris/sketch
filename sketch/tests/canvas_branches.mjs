@@ -38,14 +38,23 @@ async function frameOf(page) {
 	throw new Error('the shell never framed the Prototype')
 }
 
-// The frame once every tile is laid out and drawn, and the view has settled on its fit.
+// The frame once every tile is laid out and the drawing has settled. Tiles far out of view are drawn only as the view
+// comes near them (a tree opened at half size, a tall flat set), so it waits until no more are being drawn.
 async function tiles(page, n) {
 	const frame = await frameOf(page)
 	await frame.waitForFunction(
-		(n) => document.querySelectorAll('[data-tile-id]').length >= n && document.querySelectorAll('[data-tile-id] [data-tile-drawing]').length >= n,
+		(n) => document.querySelectorAll('[data-tile-id]').length >= n && document.querySelectorAll('[data-tile-id] [data-tile-drawing]').length >= 1,
 		n,
 		{ timeout: BOOT_MS },
 	)
+	const drawn = () => frame.evaluate(() => document.querySelectorAll('[data-tile-id] [data-tile-drawing]').length)
+	let last = -1
+	for (let still = 0, t = Date.now(); still < 4 && Date.now() - t < 30000; ) {
+		await sleep(400)
+		const now = await drawn()
+		still = now === last ? still + 1 : 0
+		last = now
+	}
 	await sleep(SETTLE_MS)
 	return frame
 }
@@ -95,6 +104,7 @@ const measure = (frame) =>
 				badges: badgesOf(row),
 				fourLetters: fourLetters(row),
 				author: author?.getBoundingClientRect() ?? null,
+				numColor: row.querySelector('span.tabular-nums') ? getComputedStyle(row.querySelector('span.tabular-nums')).color : '',
 			}
 		})
 		const byId = new Map(tiles.map((t) => [t.id, t]))
@@ -123,6 +133,21 @@ const measure = (frame) =>
 				end: Math.round((child.row.top - end.y) * 10) / 10,
 			})
 		}
+		// Lines of different families never touch: one family's across never meets another's drop or across.
+		const samples = paths.map((path) => {
+			const m = path.getScreenCTM()
+			const len = path.getTotalLength()
+			const pts = []
+			for (let t = 0; t <= len; t += 2) pts.push(new DOMPoint(path.getPointAtLength(t).x, path.getPointAtLength(t).y).matrixTransform(m))
+			return pts
+		})
+		const lineTouches = []
+		for (let a = 0; a < paths.length; a++)
+			for (let b = a + 1; b < paths.length; b++) {
+				if (paths[a].dataset.parent === paths[b].dataset.parent) continue
+				const hit = samples[a].some((p) => samples[b].some((q) => Math.abs(p.x - q.x) < 2 && Math.abs(p.y - q.y) < 2))
+				if (hit) lineTouches.push([byId.get(paths[a].dataset.child).caption, byId.get(paths[b].dataset.child).caption])
+			}
 		// A label must end before the next tile's number on its row.
 		const labelClashes = []
 		const rows = new Map()
@@ -145,13 +170,31 @@ const measure = (frame) =>
 			crossings: crossings.slice(0, 20),
 			gaps,
 			labelClashes,
+			lineTouches,
 			labels: Object.fromEntries(tiles.map((t) => [t.caption, { fourLetters: t.fourLetters, badges: t.badges }])),
+			// Where each card is on screen, its number, and its number's colour.
+			boxes: Object.fromEntries(
+				tiles.map((t) => [
+					t.caption,
+					{ x: t.card.left, y: t.card.top, r: t.card.right, b: t.card.bottom, top: t.row.top, n: t.n, color: t.numColor },
+				]),
+			),
+			zoom: Number.parseFloat([...document.querySelectorAll('button.tabular-nums')].map((b) => b.textContent.trim()).find((t) => /^\d+%$/.test(t)) ?? 'NaN'),
+			window: { w: innerWidth, h: innerHeight },
 			stroke: first ? [first.getAttribute('stroke-width'), first.getAttribute('vector-effect')] : [],
 		}
 	})
 
 async function makeLive(frame, caption) {
 	const tile = frame.locator('[data-tile-id]').filter({ has: frame.locator('[data-tile-row="1"] span.truncate', { hasText: new RegExp(`^${caption}$`) }) })
+	// A tree opened at half size can leave the tile out of view: zoom out (as far as the whole canvas) until it is in.
+	for (let i = 0; i < 8; i++) {
+		const box = await tile.locator('[data-tile]').boundingBox()
+		const size = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight }))
+		if (box && box.x >= 0 && box.y >= 60 && box.x + box.width <= size.w - (size.w < 640 ? 0 : 312) && box.y + box.height <= size.h - 64) break
+		await frame.locator('body').press('-')
+		await sleep(300)
+	}
 	await tile.locator('[data-tile]').click()
 	await frame.locator('[data-live]').waitFor({ state: 'attached', timeout: BOOT_MS })
 	await sleep(SETTLE_MS)
@@ -210,8 +253,13 @@ try {
 	// The live tile lights its path to the top.
 	frame = await goto(page, 'set:home/deal-card', 10)
 	await makeLive(frame, 'Stage colour')
-	answer.lit = (await measure(frame)).lit
+	answer.litView = await measure(frame)
+	answer.lit = answer.litView.lit
 	await page.screenshot({ path: `${shots}/desktop-lit.png` })
+
+	// Clicking a tile with New takes its badge away at once.
+	await makeLive(frame, 'Value first')
+	answer.clickedNew = (await measure(frame)).labels['Value first'].badges
 
 	// Delete asks, and says where the branches go.
 	answer.askParent = await askDelete(page, frame, 'With avatars')
@@ -232,13 +280,33 @@ try {
 	frame = await afterWrite(page, 10, 'Restored With avatars')
 	answer.undone = { ...(await measure(frame)), source: await source(page) }
 
+	// Delete a top-level parent: a branch with branches of its own becomes a parent, one with none joins the rest.
+	await askDelete(page, frame, 'Compact')
+	await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click()
+	frame = await afterWrite(page, 9, 'Deleted Compact')
+	answer.deletedTop = await measure(frame)
+	await page.screenshot({ path: `${shots}/deleted-top.png` })
+	await page.locator('[data-sonner-toast]', { hasText: 'Deleted Compact' }).locator('button', { hasText: 'Undo' }).click()
+	frame = await afterWrite(page, 10, 'Restored Compact')
+	answer.undoneTop = { ...(await measure(frame)), source: await source(page) }
+
+	// The story: no branches, then option 3's takes, then option 8's and an unrelated 14.
+	for (const [key, n] of [['story1', 10], ['story2', 13], ['story3', 16], ['small', 3]]) {
+		frame = await goto(page, key === 'small' ? 'set:small/pair' : `set:${key}/${key.replace('story', 'story-')}`, n)
+		answer[key] = await measure(frame)
+		await page.screenshot({ path: `${shots}/${key}.png` })
+	}
+
 	// Many items, and a set with no branches.
 	frame = await goto(page, 'set:many/grid', 20)
 	answer.many = await measure(frame)
 	await page.screenshot({ path: `${shots}/many.png` })
-	frame = await goto(page, 'set:flat/layout', 3)
+	frame = await goto(page, 'set:flat/layout', 5)
 	answer.flat = await measure(frame)
 	await page.screenshot({ path: `${shots}/flat.png` })
+	// A flat set too: the clicked tile's New goes, the other keeps its own.
+	await makeLive(frame, 'Tight')
+	answer.flatClicked = (await measure(frame)).labels
 	await context.close()
 
 	// ---------------------------------------------------------------- phone width
@@ -257,6 +325,9 @@ try {
 		await sleep(SETTLE_MS)
 		answer.phoneZoomedIn = await measure(frame)
 		await page.screenshot({ path: `${shots}/phone-zoomed-in.png` })
+		frame = await goto(page, 'set:story3/story-3', 16)
+		answer.phoneStory3 = await measure(frame)
+		await page.screenshot({ path: `${shots}/phone-story3.png` })
 		frame = await goto(page, 'set:many/grid', 20)
 		answer.phoneMany = await measure(frame)
 		await page.screenshot({ path: `${shots}/phone-many.png` })
