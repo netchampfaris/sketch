@@ -40,7 +40,7 @@ import {
   useCall,
 } from 'frappe-ui'
 import { avatarTheme } from '../../../runtime/shared/avatarTheme'
-import { copyText, errorText, method, signedOut } from '../store'
+import { UNDO_TOAST_MS, copyText, errorText, method, signedOut } from '../store'
 import type { Prototype, SharePerson, ShareState } from '../types'
 
 const props = defineProps<{ prototype: Prototype }>()
@@ -179,6 +179,7 @@ async function takeOff(person: SharePerson): Promise<void> {
     return
   }
   toast.success(`Removed ${person.full_name}`, {
+    duration: UNDO_TOAST_MS,
     action: { label: 'Undo', onClick: () => bringBack(person) },
   })
 }

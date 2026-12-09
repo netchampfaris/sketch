@@ -14,6 +14,12 @@ import type {
   SketchSession,
 } from './types'
 
+/**
+ * How long a toast with Undo stays up. Longer than frappe-ui's 4 seconds: the person reads what happened, looks for the
+ * change, then reaches for Undo.
+ */
+export const UNDO_TOAST_MS = 8000
+
 /** A whitelisted method in `sketch/api.py`. */
 export function method(name: string): string {
   return `/api/v2/method/sketch.api.${name}`
