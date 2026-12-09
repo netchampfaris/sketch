@@ -360,25 +360,27 @@ export function isOpen(trigger: Element, kind: RevealStep['kind']): boolean {
 }
 // A press as a pointer makes it: reka's tabs change on mousedown, its popovers, menus and sections on click. Focus before
 // the click, as a click in Chrome gives it, so a dialog it opens hands focus back to it on close (openers.ts) in every
-// browser.
+// browser. Even from a field typed in earlier: this press is the shell's, never the person's mid-typing.
 export function press(el: Element) {
   const at = { bubbles: true, cancelable: true, composed: true, button: 0 }
   const down = new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true })
   const mouse = new MouseEvent('mousedown', at)
   el.dispatchEvent(down)
   el.dispatchEvent(mouse)
-  focusPressed(el, [down, mouse])
+  if (!down.defaultPrevented && !mouse.defaultPrevented) takeFocus(el)
   el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
   el.dispatchEvent(new MouseEvent('mouseup', at))
   el.dispatchEvent(new MouseEvent('click', at))
 }
-// Safari never focuses a button it clicks: focus a pressed control that takes focus, without scrolling to it. Not when
-// the page kept focus where it was by preventing the press (a password's eye, an editor's Copy), and never away from a
-// field being typed in.
+// Safari never focuses a button it clicks: focus a pressed control that takes focus. Not when the page kept focus where
+// it was by preventing the press (a password's eye, an editor's Copy), and never away from a field being typed in.
 export function focusPressed(el: Element, downs: (Event | null)[]) {
-  if (!(el instanceof HTMLElement) || el.tabIndex < 0 || document.activeElement === el) return
   if (downs.some((e) => e?.defaultPrevented) || typing(document.activeElement)) return
-  el.focus({ preventScroll: true })
+  takeFocus(el)
+}
+// Without scrolling to it.
+function takeFocus(el: Element) {
+  if (el instanceof HTMLElement && el.tabIndex >= 0 && document.activeElement !== el) el.focus({ preventScroll: true })
 }
 
 // The Prototype's own components, by name: the runtime compiler names a <script setup> component
