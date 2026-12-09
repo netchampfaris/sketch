@@ -276,14 +276,24 @@ export function vnodeOf(el: Element): Hit | null {
   for (let e: Element | null = el; e && !found; e = e.parentElement) found = trail(root, e, [])
   return found
 }
-const instancesOf = (el: Element): any[] => vnodeOf(el)?.stack ?? []
 export const nameOfType = (t: any): string | undefined => t?.__name || t?.name
+// The components that wrote the element, nearest first: the one whose own template holds it, then the one whose
+// template holds that component's tag, and on up. Slot content is written by the component that passed it, so a
+// wrapper that only renders its slot (a Section, a Card) is not among them. Vue records the writer on each vnode
+// (`ctx`); where it kept none, the components the element renders inside stand in, nearest first.
+function authorsOf(el: Element): any[] {
+  const hit = vnodeOf(el)
+  if (!hit) return []
+  const out: any[] = []
+  for (let i = hit.vn.ctx; i && !out.includes(i); i = i.vnode?.ctx ?? i.parent) out.push(i)
+  return out.length ? out : [...hit.stack].reverse()
+}
 
 export type ComponentInfo = { component: string; chain: string[]; file?: string }
 
 export function componentOf(el: Element): ComponentInfo {
   const names: string[] = []
-  for (const inst of instancesOf(el).reverse()) {
+  for (const inst of authorsOf(el)) {
     const name = nameOfType(inst.type)
     // Frappe-ui internals have no file of ours, so they drop out here.
     if (name && FILE_OF.has(name) && !names.includes(name)) names.push(name)
@@ -292,11 +302,9 @@ export function componentOf(el: Element): ComponentInfo {
   return { component, chain: names.slice(0, 3).reverse(), file: FILE_OF.get(component) }
 }
 
-// Primitive props of the nearest component of ours: what the element was showing when it was picked.
+// Primitive props of the nearest component of ours that wrote it: what the element was showing when it was picked.
 export function stateOf(el: Element): string {
-  const inst = instancesOf(el)
-    .reverse()
-    .find((i) => FILE_OF.has(nameOfType(i.type) ?? ''))
+  const inst = authorsOf(el).find((i) => FILE_OF.has(nameOfType(i.type) ?? ''))
   const parts: string[] = []
   for (const [k, v] of Object.entries(inst?.props ?? {})) {
     if (parts.length >= 6) break
@@ -323,16 +331,25 @@ const LIB = new Set('Button Badge Avatar Dialog Dropdown Tabs TabButtons FormCon
 // What an element is called in the UI: our component, else a frappe-ui one, else its tag. Never a selector.
 export function labelOf(el: Element): string {
   // The nearest one wins, so a Button inside an InboxRow is a Button.
-  for (const inst of instancesOf(el).reverse()) {
+  for (const inst of authorsOf(el)) {
     const name = nameOfType(inst.type)
     if (name && (FILE_OF.has(name) || LIB.has(name))) return name
   }
   return el.tagName.toLowerCase()
 }
 
-// The tag over the hover outline: the component name only.
+// The tag over the hover outline: the component a note on the element is named after (componentOf), then, when the
+// element is a frappe-ui component written there, its kind: "Cases · Button". A plain element is the component alone.
 export function tagOf(el: Element): string {
-  return labelOf(el)
+  const owner = componentOf(el).component
+  let kind = ''
+  for (const inst of authorsOf(el)) {
+    const name = nameOfType(inst.type)
+    if (!name || FILE_OF.has(name)) break
+    if (LIB.has(name)) kind = name
+  }
+  if (!owner) return kind || el.tagName.toLowerCase()
+  return kind ? `${owner} · ${kind}` : owner
 }
 
 export function textOf(el: Element, max = 80): string {

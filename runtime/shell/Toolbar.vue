@@ -206,16 +206,17 @@ function reopenDraft(id: string, x: number, y: number) {
 const canRetarget = () => !draft.value || (!draft.value.editing && !text.value.trim())
 
 const elOf = (p: Pick): El => ({ sel: p.el.selector, ref: p.ref, info: p.el })
-// `first` is the pick of the first element: what the box names and where it is.
+// `first` is the pick of the first element: what the box names and where it is. The box is headed by the component the
+// note will be named after, as its row and the hover tag are; a frappe-ui control's kind only where none of ours wrote it.
 function show(els: El[], x: number, y: number, first: Pick, box?: BoxInfo) {
 	const fresh = !draft.value
-	draft.value = { x, y, els, comp: first.component, rect: first.rect, picks: first.picks, box, reveal: first.reveal, component: first.label, extra: els.length - 1 }
+	draft.value = { x, y, els, comp: first.component, rect: first.rect, picks: first.picks, box, reveal: first.reveal, component: first.component.component || first.label, extra: els.length - 1 }
 	if (fresh) {
 		text.value = ''
 		draftKey.value++
 	}
 	const r = first.rect
-	followPin({ sel: first.el.selector, ref: first.ref, fx: r.w ? (x - r.x) / r.w : 0, fy: r.h ? (y - r.y) / r.h : 0 }, x, y)
+	followPin({ sel: first.el.selector, ref: first.ref, seek: seekOf(first.el), fx: r.w ? (x - r.x) / r.w : 0, fy: r.h ? (y - r.y) / r.h : 0 }, x, y)
 }
 // What a draft's first element was picked as, when it is opened again from its parts.
 const firstOf = (d: Draft): Pick | null =>
@@ -1255,6 +1256,7 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 			<span class="absolute inset-0 bg-surface-blue-7 opacity-[0.06]" />
 			<span
 				v-if="hoverLabel"
+				data-hover-tag
 				class="absolute left-0 max-w-xs truncate whitespace-pre rounded-[4px] bg-surface-blue-7 px-1.5 py-0.5 text-xs font-medium text-white"
 				:class="hoverBox && hoverBox.y < 30 ? 'top-full mt-1' : 'bottom-full mb-1'"
 			>{{ hoverLabel }}</span>
