@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /** The same soft style as ScreenDrawing, one for each situation a screen should handle. `kind` is the state's name. */
-defineProps<{ kind: string; bare?: boolean }>()
+defineProps<{ kind: string }>()
 
 const bar = 'rounded-full bg-surface-gray-4'
 const block = 'rounded-4 border border-outline-gray-2 bg-surface-gray-2'
 </script>
 
 <template>
-  <span aria-hidden="true" class="flex aspect-[16/10] w-full flex-col gap-1.5 overflow-hidden bg-surface-elevation-2 p-2.5" :class="bare ? '' : 'rounded-4 shadow-sm'">
+  <span aria-hidden="true" class="flex aspect-[16/10] w-full flex-col gap-1.5 overflow-hidden bg-surface-elevation-2 p-2.5">
     <span v-if="kind === 'First use'" class="m-auto flex flex-col items-center gap-1.5">
       <span class="grid size-6 place-items-center rounded-4 border border-dashed border-outline-gray-3">
         <span class="lucide-plus size-3.5 text-ink-gray-4" />

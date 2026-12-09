@@ -59,5 +59,5 @@ export function useNewPrompt(open: Ref<boolean>, begin: () => void, pasted: stri
     window.clearTimeout(focusTimer)
   })
 
-  return { brief, root, ready, text, hint, justCopied, copy, focusFirst }
+  return { brief, root, ready, hint, justCopied, copy, focusFirst }
 }

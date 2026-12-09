@@ -1,16 +1,15 @@
 <script setup lang="ts">
 /**
- * A soft little wireframe of one kind of screen, in the style of StarterThumb: light lines and fills, nothing dark.
- * `bare` leaves the edge to whatever holds it.
+ * A soft little wireframe of one kind of screen: light lines and fills, nothing dark.
  */
-defineProps<{ kind: string; bare?: boolean }>()
+defineProps<{ kind: string }>()
 
 const bar = 'rounded-full bg-surface-gray-4'
 const block = 'rounded-4 border border-outline-gray-2 bg-surface-gray-2'
 </script>
 
 <template>
-  <span aria-hidden="true" class="flex aspect-[16/10] w-full flex-col gap-1.5 overflow-hidden bg-surface-elevation-2 p-2.5" :class="bare ? '' : 'rounded-4 shadow-sm'">
+  <span aria-hidden="true" class="flex aspect-[16/10] w-full flex-col gap-1.5 overflow-hidden bg-surface-elevation-2 p-2.5">
     <template v-if="kind === 'list'">
       <span class="h-1.5 w-1/3 shrink-0" :class="bar" />
       <span v-for="n in 4" :key="n" class="flex flex-1 items-center gap-1.5 border-t border-outline-gray-2">

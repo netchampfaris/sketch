@@ -34,7 +34,7 @@ defineEmits<{ toggle: [id: string] }>()
         class="block overflow-hidden rounded-5 border-[1.5px] bg-surface-base transition-colors group-focus-visible:focus-ring"
         :class="picked.includes(kind.id) ? 'border-outline-gray-8' : 'border-outline-gray-2 group-hover:border-outline-gray-4'"
       >
-        <component :is="art ?? ScreenDrawing" bare :kind="kind.id" />
+        <component :is="art ?? ScreenDrawing" :kind="kind.id" />
       </span>
       <span class="mt-1.5 flex items-start justify-between gap-1 px-1">
         <span class="min-w-0 text-sm leading-4 text-ink-gray-8">{{ kind.name }}</span>
