@@ -133,7 +133,7 @@ export function answerLines(b: Brief): { step: Step; label: string; value: strin
 
 /** Whether Next has something to keep. The last step starts with sensible picks, so it always does. */
 export function isAnswered(step: Step, b: Brief): boolean {
-  if (step === 'what') return Boolean(b.idea.trim())
+  if (step === 'what') return hasContent(b)
   if (step === 'who') return Boolean(b.who.trim() || b.job.trim())
   if (step === 'screens') return b.kinds.length > 0
   return true
