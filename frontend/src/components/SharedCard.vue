@@ -9,7 +9,9 @@
  * person adds variants through their own agent, and the owner decides
  * everything else. An editor's menu also has "Copy prompt", the words to hand
  * their agent. A prototype the user only talked on (`conversation`) is not
- * theirs to edit, so it has no prompt.
+ * theirs to edit, so it has no prompt. Last is "Remove from Shared", on every
+ * card here: it takes the card off this person's list until something new is
+ * for them (`sketch/shared_list.py`), and changes nothing for anybody else.
  *
  * Row one is the name, a gray "Private" Badge when it is private, and ⋯; the
  * preview and the name are the links in. Row two is "Updated 2 hours ago", and
@@ -21,7 +23,7 @@ import { Badge, Button, Dropdown, toast } from 'frappe-ui'
 import PrototypeFilesDialog from './PrototypeFilesDialog.vue'
 import PrototypeMarker from './PrototypeMarker.vue'
 import PrototypePreview from './PrototypePreview.vue'
-import { copyText, downloadPrototypeZip, session } from '../store'
+import { copyText, downloadPrototypeZip, removeFromShared, session } from '../store'
 import type { SharedPrototype } from '../types'
 
 const props = defineProps<{ prototype: SharedPrototype; conversation?: boolean }>()
@@ -85,6 +87,7 @@ const menuOptions = computed(() => [
     onClick: exportZip,
   },
   { label: 'Copy link', icon: 'lucide-link', onClick: copyLink },
+  { label: 'Remove from Shared', icon: 'lucide-eye-off', onClick: () => removeFromShared(props.prototype.name) },
 ])
 </script>
 

@@ -2,9 +2,11 @@
  * The reads every screen shares.
  *
  * Writes are not here. A card owns its own rename, delete and public toggle,
- * so one card's spinner never disables the others.
+ * so one card's spinner never disables the others. `removeFromShared` is the
+ * exception: SharedCard starts it, and PrototypesScreen's list and tab counts
+ * read the set it hides, so neither of them can own it.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { call, toast, useCall } from 'frappe-ui'
 import type {
   AgentToken,
@@ -13,6 +15,12 @@ import type {
   SharedPrototype,
   SketchSession,
 } from './types'
+
+/**
+ * How long a toast with Undo stays up. Longer than frappe-ui's 4 seconds: the person reads what happened, looks for the
+ * change, then reaches for Undo.
+ */
+export const UNDO_TOAST_MS = 8000
 
 /** A whitelisted method in `sketch/api.py`. */
 export function method(name: string): string {
@@ -49,6 +57,68 @@ export const conversationPrototypes = useCall<SharedPrototype[]>({
   immediate: false,
   initialData: [],
 })
+
+/**
+ * Shared cards this person just removed, by prototype id, so the card and the tab counts drop at once instead of
+ * after the server's answer. The server keeps the removal (`sketch/shared_list.py`). A name stays here until a read of
+ * both lists no longer has it, so a failed or late read never flashes the card back; once it has left, a card that
+ * something new brings back later shows again.
+ */
+export const removingShared = ref(new Set<string>())
+
+function listedAsShared(name: string): boolean {
+  return [...(sharedPrototypes.data ?? []), ...(conversationPrototypes.data ?? [])].some((row) => row.name === name)
+}
+
+// `data` only changes on a read that succeeded, so this never forgets a name on a failed one.
+watch([() => sharedPrototypes.data, () => conversationPrototypes.data], () => {
+  for (const name of removingShared.value) if (!listedAsShared(name)) removingShared.value.delete(name)
+})
+
+function reloadShared(): Promise<unknown> {
+  return Promise.all([sharedPrototypes.reload(), conversationPrototypes.reload()])
+}
+
+/**
+ * "Remove from Shared": hide this card from the person's All and Shared lists, with Undo on the toast. Access, comments
+ * and the owner are untouched.
+ */
+export function removeFromShared(name: string): void {
+  removingShared.value.add(name)
+  const removed = sendRemoval(name)
+  const toastId = toast.success('Removed from Shared', {
+    duration: UNDO_TOAST_MS,
+    action: { label: 'Undo', onClick: () => undoRemoval(name, removed) },
+  })
+  // A failed removal takes its success toast, and the Undo on it, away.
+  void removed.then((ok) => ok || toast.dismiss(toastId))
+}
+
+/** True once the server kept the removal. On failure the card comes back. */
+async function sendRemoval(name: string): Promise<boolean> {
+  try {
+    await call('sketch.api.remove_from_shared', { name })
+  } catch (error) {
+    removingShared.value.delete(name)
+    toast.error(errorText(error))
+    return false
+  }
+  void reloadShared()
+  return true
+}
+
+async function undoRemoval(name: string, removed: Promise<boolean>): Promise<void> {
+  // Restoring before the removal lands would let the removal win.
+  if (!(await removed)) return
+  try {
+    await call('sketch.api.restore_to_shared', { name })
+  } catch (error) {
+    toast.error(`Couldn't undo. ${errorText(error)}`)
+    return
+  }
+  await reloadShared()
+  removingShared.value.delete(name)
+}
 
 /**
  * The /feed listing: every public Prototype on the site, newest first.
@@ -189,6 +259,9 @@ export function watchSession(): void {
 /** What to say when a call fails: "You're signed out." once the session is gone, else the server's message without its exception name. */
 export function errorText(error: unknown): string {
   if (signedOut.value) return SIGNED_OUT
+  // `call()` puts the URL and exception class in `.message`; the server's own words are in `.messages`.
+  const messages = (error as { messages?: unknown })?.messages
+  if (Array.isArray(messages) && typeof messages[0] === 'string' && messages[0]) return messages[0]
   return ((error as Error)?.message ?? '').replace(/^\w*(Error|Exception):\s*/, '') || 'Something went wrong. Try again.'
 }
 

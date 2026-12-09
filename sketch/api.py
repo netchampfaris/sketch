@@ -24,6 +24,7 @@ from sketch import (
 	prototype,
 	prototype_files,
 	prototype_theme,
+	shared_list,
 	sharing,
 	snapshots,
 	thumbnail,
@@ -1019,7 +1020,8 @@ def shared_prototypes() -> list[dict]:
 	address is the owner's. `modified` orders nothing here: an invitation is
 	the order a person thinks in.
 	"""
-	rows = (_shared_row(name, frappe.session.user) for name in sharing.shared_with(frappe.session.user))
+	user = frappe.session.user
+	rows = (_shared_row(name, user) for name in shared_list.visible(sharing.shared_with(user), user))
 	return [row for row in rows if row]
 
 
@@ -1031,8 +1033,25 @@ def conversations() -> list[dict]:
 	editor still reaches them (decision 43). A Prototype made private since is not listed: they can no longer open it.
 	"""
 	user = frappe.session.user
-	rows = (_shared_row(name, user) for name in comments.conversations(_username(), user))
+	rows = (
+		_shared_row(name, user)
+		for name in shared_list.visible(comments.conversations(_username(), user), user)
+	)
 	return [row for row in rows if row]
+
+
+@frappe.whitelist(methods=["POST"])
+def remove_from_shared(name: str) -> dict:
+	"""Take a Prototype somebody else owns off the caller's Shared list (`sketch.shared_list`). Access stays as it was."""
+	shared_list.remove(name, frappe.session.user)
+	return {"name": name}
+
+
+@frappe.whitelist(methods=["POST"])
+def restore_to_shared(name: str) -> dict:
+	"""Undo "Remove from Shared"."""
+	shared_list.restore(name, frappe.session.user)
+	return {"name": name}
 
 
 @frappe.whitelist(methods=["POST"])

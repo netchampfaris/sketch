@@ -9,7 +9,7 @@ gallery card, the Browse dot, the "New" badge on a tile, the Demo pill's dot, th
 mark on a thread.
 
 What a person has seen is kept on the server, per Prototype (`Sketch Seen`, written by
-`mark`):
+`mark`; its "Removed" kind is written by `sketch.shared_list`):
 
 - **A variant** is seen once the person has opened its set, or its row in the Demo card.
   When it was made comes from `Sketch Variant Stamp`, written when an agent adds a file
@@ -47,6 +47,8 @@ PROTOTYPE = "Sketch Prototype"
 COMMENT = "Sketch Comment"
 SEEN = "Sketch Seen"
 OPENED = ("Opened", "prototype")
+#: A Shared card this person took off their list (`sketch.shared_list`).
+REMOVED = ("Removed", "prototype")
 STAMP = "Sketch Variant Stamp"
 
 #: How many things one call may mark seen. A page marks a set or a thread at a time.
@@ -108,17 +110,17 @@ def standing(name: str, user: str, rows: list | None = None) -> Standing | None:
 		since = frappe.db.get_value(sharing.EDITOR, {"prototype": name, "user": user}, "creation")
 		return Standing(user, username, role, since or LONG_AGO)
 
-	rows = rows if rows is not None else _rows(name)
+	rows = rows if rows is not None else comment_rows(name)
 	own = [r.creation for r in rows if r.author == username]
 	if own:
 		return Standing(user, username, role, min(own))
 
 	# Named in a comment but never wrote one (they took it back, or were mentioned first): the mention is where they start.
-	named = [r.creation for r in rows if username in _mentions(r)]
+	named = [r.creation for r in rows if username in mentions(r)]
 	return Standing(user, username, role, min(named) - timedelta(microseconds=1)) if named else None
 
 
-def _rows(name: str) -> list:
+def comment_rows(name: str) -> list:
 	return frappe.get_all(
 		COMMENT,
 		filters={"prototype": name},
@@ -131,7 +133,10 @@ def _rows(name: str) -> list:
 def _seen(name: str, user: str) -> dict:
 	"""When this person last looked at each thing: {(kind, item): datetime}."""
 	rows = frappe.get_all(
-		SEEN, filters={"prototype": name, "user": user}, fields=["kind", "item", "seen_at"], limit_page_length=0
+		SEEN,
+		filters={"prototype": name, "user": user},
+		fields=["kind", "item", "seen_at"],
+		limit_page_length=0,
 	)
 	return {(r.kind, r.item): r.seen_at for r in rows}
 
@@ -139,7 +144,7 @@ def _seen(name: str, user: str) -> dict:
 def opened(name: str, user: str) -> None:
 	"""This invited editor has now opened the Prototype: the invitation and any default made of their variant are no longer news."""
 	if sharing.is_editor(name, user):
-		_record(name, user, *OPENED, frappe.utils.now_datetime())
+		record(name, user, *OPENED, frappe.utils.now_datetime())
 
 
 def _invited(name: str, who: Standing, seen: dict, owner: dict | None) -> dict | None:
@@ -176,7 +181,7 @@ def _adopted(name: str, who: Standing, seen: dict, owner: dict | None) -> dict |
 	return {"label": editor_variants.label_at(name, path), "by": owner, "at": when}
 
 
-def _mentions(row) -> list[str]:
+def mentions(row) -> list[str]:
 	try:
 		data = json.loads(row.mentions or "[]")
 	except ValueError:
@@ -192,7 +197,9 @@ def new_variants(name: str, who: Standing, seen: dict, files: list | None = None
 	if not who.sees_variants:
 		return []
 
-	stamps = frappe.get_all(STAMP, filters={"prototype": name}, fields=["path", "creation"], limit_page_length=0)
+	stamps = frappe.get_all(
+		STAMP, filters={"prototype": name}, fields=["path", "creation"], limit_page_length=0
+	)
 	fresh = []
 	for row in stamps:
 		author = sharing.author_of_path(row.path)
@@ -250,14 +257,18 @@ def threads_state(rows: list, who: Standing, seen: dict) -> dict:
 			continue
 
 		floor = max(
-			[who.since, seen.get(("Thread", thread)) or LONG_AGO, *(r.creation for r in items if r.author == who.username)]
+			[
+				who.since,
+				seen.get(("Thread", thread)) or LONG_AGO,
+				*(r.creation for r in items if r.author == who.username),
+			]
 		)
 		others = [r for r in items if r.author != who.username]
 		fresh = [r for r in others if r.creation > floor]
-		hits = [r for r in fresh if who.username in _mentions(r)]
+		hits = [r for r in fresh if who.username in mentions(r)]
 		state[thread] = {
 			"unread": len(fresh),
-			"mentioned": any(who.username in _mentions(r) for r in others),
+			"mentioned": any(who.username in mentions(r) for r in others),
 			"fresh": fresh,
 			"mention": hits[-1] if hits else None,
 		}
@@ -267,7 +278,7 @@ def threads_state(rows: list, who: Standing, seen: dict) -> dict:
 
 def decorate(name: str, user: str, threads: list[dict]) -> list[dict]:
 	"""Put `unread` (a count) and `mentioned` on each thread, for the person asking."""
-	rows = _rows(name)
+	rows = comment_rows(name)
 	who = standing(name, user, rows)
 	state = threads_state(rows, who, _seen(name, user)) if who else {}
 	for thread in threads:
@@ -288,7 +299,7 @@ def card(name: str, user: str, files: list | None = None) -> dict | None:
 	others, "mention": {"by": person, "thread": id} or None, "invited": {"by": person} or None,
 	"adopted": {"label": option, "by": person} or None}.
 	"""
-	rows = _rows(name)
+	rows = comment_rows(name)
 	who = standing(name, user, rows)
 	if not who:
 		return None
@@ -308,7 +319,9 @@ def card(name: str, user: str, files: list | None = None) -> dict | None:
 		return None
 
 	# Newest first, one entry per person.
-	activity = sorted([(v["at"], v["author"]) for v in variants] + [(r.creation, r.author) for r in fresh], reverse=True)
+	activity = sorted(
+		[(v["at"], v["author"]) for v in variants] + [(r.creation, r.author) for r in fresh], reverse=True
+	)
 	order = list(dict.fromkeys(author for _at, author in activity))
 	known = sharing.people(order)
 	people = [known[u] for u in order if u in known]
@@ -343,7 +356,7 @@ def page(name: str, user: str) -> dict | None:
 	`sets` says which set each new option joins, so opening a set marks only the options the server
 	put in it, whatever the page reports the set holds. None for a person who gets no badges.
 	"""
-	rows = _rows(name)
+	rows = comment_rows(name)
 	who = standing(name, user, rows)
 	if not who:
 		return None
@@ -399,7 +412,7 @@ def mark(name: str, user: str, variants=(), threads=()) -> int:
 	now = frappe.utils.now_datetime()
 	for kind, keys in (("Variant", options), ("Thread", ids)):
 		for item in keys:
-			_record(name, user, kind, item, now)
+			record(name, user, kind, item, now)
 
 	return len(options) + len(ids)
 
@@ -411,7 +424,7 @@ def _strings(value) -> list[str]:
 	return list(dict.fromkeys(v for v in value if isinstance(v, str) and 0 < len(v) <= 300))[:MAX_MARKS]
 
 
-def _record(name: str, user: str, kind: str, item: str, when) -> None:
+def record(name: str, user: str, kind: str, item: str, when) -> None:
 	filters = {"prototype": name, "user": user, "kind": kind, "item": item}
 	row = frappe.db.get_value(SEEN, filters, "name")
 	if row:

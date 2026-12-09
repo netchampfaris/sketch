@@ -26,7 +26,7 @@ import NewPrototypeDialog from '../components/NewPrototypeDialog.vue'
 import PrototypeCard from '../components/PrototypeCard.vue'
 import SharedCard from '../components/SharedCard.vue'
 import { usePoll } from '../poll'
-import { agentToken, conversationPrototypes, method, prototypes, session, sharedPrototypes } from '../store'
+import { agentToken, conversationPrototypes, method, prototypes, removingShared, session, sharedPrototypes } from '../store'
 import type { Prototype, SharedPrototype } from '../types'
 
 const showPicker = ref(false)
@@ -35,12 +35,14 @@ const items = computed(() => prototypes.data ?? [])
 
 /**
  * Prototypes somebody invited this user to, then the ones this user commented on or was mentioned in and neither
- * owns nor edits. A prototype in both reads once, as the invitation.
+ * owns nor edits. A prototype in both reads once, as the invitation. A card the person just removed from Shared is gone
+ * at once (`removeFromShared`), so the counts move with the click.
  */
 const shared = computed(() => {
-  const invited = sharedPrototypes.data ?? []
+  const gone = removingShared.value
+  const invited = (sharedPrototypes.data ?? []).filter((row) => !gone.has(row.name))
   const named = new Set(invited.map((row) => row.name))
-  const talked = (conversationPrototypes.data ?? []).filter((row) => !named.has(row.name))
+  const talked = (conversationPrototypes.data ?? []).filter((row) => !named.has(row.name) && !gone.has(row.name))
   return [
     ...invited.map((row) => ({ row, conversation: false })),
     ...talked.map((row) => ({ row, conversation: true })),
