@@ -31,19 +31,13 @@ import {
   type DropdownOptions,
   type TabButton,
 } from 'frappe-ui'
+import { vPointerFocus } from '../pointerFocus'
 import { goToLogin, logout, session, sessionSettled, signedIn } from '../store'
 import { openWhatsNew } from '../whatsnew'
+import SketchLogo from './SketchLogo.vue'
 
 const { colorScheme, setColorScheme } = useColorScheme()
 const route = useRoute()
-
-/**
- * The mark that `sketch/install.py` already puts on the pages before the SPA.
- * It lives in `sketch/public/images/`, which Frappe serves, so it is not a
- * bundled asset. A bound `:src` keeps Vite from trying to resolve the path at
- * build time.
- */
-const logo = '/assets/sketch/images/sketch-logo.svg'
 
 const fullName = computed(() => session.data?.full_name ?? '')
 const username = computed(() => session.data?.username ?? '')
@@ -183,12 +177,7 @@ const menu = computed<DropdownOptions>(() => [
           class="-mx-1 flex items-center gap-2 rounded-4 px-1 py-1 transition hover:bg-surface-gray-2 focus-visible:ring-0 focus-visible:focus-ring"
           :to="home"
         >
-          <img
-            alt=""
-            aria-hidden="true"
-            class="size-6 shrink-0 dark:invert"
-            :src="logo"
-          />
+          <SketchLogo class="size-6 shrink-0" />
           <!--
             The wordmark hides under 640px, for a Guest too. It repeats a name
             the tab title already gives, and it costs the width the About /
@@ -251,14 +240,15 @@ const menu = computed<DropdownOptions>(() => [
           control is still named to a screen reader.
         -->
         <Tooltip v-if="account" text="Settings">
-          <Button icon="lucide-settings" label="Settings" route="/settings" theme="gray" variant="ghost" />
+          <Button v-pointer-focus icon="lucide-settings" label="Settings" route="/settings" theme="gray" variant="ghost" />
         </Tooltip>
 
         <Dropdown v-if="account" align="end" :options="menu">
           <template #default="{ open }">
-            <!-- Only the surface changes on hover and on open, so the bar
-                 never moves. The Avatar holds its size with no label and no
-                 image.
+            <!-- Only the Avatar's opacity changes on hover and on open (a
+                 slight dim, no grey circle), so the bar never moves. The
+                 Avatar holds its size with no label and no image. A mouse
+                 click leaves no ring (`v-pointer-focus`); Tab still does.
 
                  The 32px target is 4px wider than the 24px `md` Avatar inside
                  it (frappe-ui Avatar.vue:109, `w-6 h-6`), so centring the
@@ -267,9 +257,10 @@ const menu = computed<DropdownOptions>(() => [
                  hangs that 4px past the gutter and puts the Avatar back on
                  the rail. -->
             <button
+              v-pointer-focus
               aria-label="Account"
               class="-mr-1 flex size-8 shrink-0 items-center justify-center rounded-full transition focus-visible:ring-0 focus-visible:focus-ring"
-              :class="open ? 'bg-surface-gray-3' : 'hover:bg-surface-gray-2'"
+              :class="open ? 'opacity-80' : 'hover:opacity-80'"
               type="button"
             >
               <Avatar :image="session.data?.user_image" :label="fullName" size="md" />
@@ -292,3 +283,11 @@ const menu = computed<DropdownOptions>(() => [
     </div>
   </header>
 </template>
+
+<style>
+/* A mouse click leaves no ring, even when focus returns to the button after a menu or dialog closes. Keyboard focus keeps its ring. */
+[data-pointer]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+</style>
