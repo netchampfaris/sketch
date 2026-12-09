@@ -3,7 +3,7 @@
  * The front door on /feed, for a signed-out visitor only: what Sketch is, the one way in, and what is new.
  *
  * Centred, short, and over the grid, so the prototypes stay the point of the page. "Continue with GitHub" is the only
- * way in, so it covers sign-up too (`continueWithProvider`). On a phone the two buttons stack, full width.
+ * way in, so it covers sign-up too (`goToLogin`). On a phone the two buttons stack, full width.
  *
  * The agent apps' logos drift beside the text from 768px, so the hero says "your agent" with the agents a visitor
  * knows. Under 768px there is no room beside it, so the same logos sit in a still row under the buttons. They are
@@ -14,7 +14,7 @@ import AgentLogo from './AgentLogo.vue'
 import GithubMark from './GithubMark.vue'
 import SketchLogo from './SketchLogo.vue'
 import { agentApps, agents } from '../agents'
-import { continueWithProvider } from '../store'
+import { goToLogin } from '../store'
 import { openWhatsNew } from '../whatsnew'
 
 // The title font, loaded once from Google Fonts. Only the 500 weight is asked for. Georgia stands in until it lands,
@@ -65,7 +65,7 @@ const floating = [
       comparing, commenting and collaborating.
     </p>
     <div class="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-      <Button theme="gray" variant="solid" @click="continueWithProvider">
+      <Button theme="gray" variant="solid" @click="goToLogin">
         <template #prefix><GithubMark class="size-4" /></template>
         Continue with GitHub
       </Button>

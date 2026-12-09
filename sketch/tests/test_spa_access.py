@@ -11,7 +11,8 @@ Two of the SPA's routes are public now, /feed and /about, and a Guest is
 served the bundle on those. That is the trade: the feed was a server-rendered
 template and is a frappe-ui screen, so the page a signed-out visitor lands on
 costs a bundle. Every other path keeps the guard, and the destination is
-/login, with the wanted path in a cookie (`test_after_login.py`).
+the provider, or /login when the site has no single provider, with the wanted
+path in a cookie (`test_after_login.py`).
 
 The site root still sends a Guest to /feed, because a visitor met a login form
 for a product they had never read a sentence about (problem 8.1).
@@ -22,6 +23,7 @@ belongs to whoever holds the link, signed in or not (spec 6.3).
 
 from frappe.tests import IntegrationTestCase
 
+from sketch import api as sketch_api
 from sketch.tests import utils
 from sketch.www import sketch as sketch_page
 
@@ -55,14 +57,26 @@ class TestSpaAccess(IntegrationTestCase):
 		self.assertEqual(response.headers["Location"], "/feed")
 
 	def test_a_guest_on_a_private_path_goes_to_a_bare_login(self):
-		"""No query on the URL. `sketch/tests/test_after_login.py` says why:
-		core resolves a `redirect-to` against the Host header, and the tunnel
-		rewrites that Host, so the visitor comes back on a name no browser can
-		reach."""
+		"""On a site with no provider set up. No query on the URL.
+		`sketch/tests/test_after_login.py` says why: core resolves a
+		`redirect-to` against the Host header, and the tunnel rewrites that
+		Host, so the visitor comes back on a name no browser can reach.
+		`test_login_page.py` covers a site with GitHub set up."""
+		if sketch_api._social_logins():
+			self.skipTest("this site has a provider, so a Guest goes straight to it")
+
 		response = utils.request("GET", "/settings")
 
-		self.assertEqual(response.status_code, 301)
+		self.assertEqual(response.status_code, 302)
 		self.assertEqual(response.headers["Location"], "/login")
+
+	def test_desk_keeps_frappes_own_login(self):
+		"""Admins sign in to Desk the way Frappe does it. Sketch's guard is
+		for its own pages only."""
+		response = utils.request("GET", "/desk/user")
+
+		self.assertIn(response.status_code, (301, 302, 303, 307))
+		self.assertEqual(response.headers["Location"], "/login?redirect-to=%2Fdesk%2Fuser")
 
 	def test_a_guest_keeps_the_page_they_asked_for(self):
 		"""The bounce carries the path back in a cookie, so the SPA returns
