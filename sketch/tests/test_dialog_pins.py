@@ -184,7 +184,7 @@ class TestDialogPins(IntegrationTestCase):
 
 	def test_notes_with_no_way_are_listed_as_not_on_screen(self):
 		"""No group heading of "On this page" with none on it; each row its number, what it was on (the component, the
-		element's words and kind), its words, and the layer when known."""
+		element's words and kind), and its words."""
 		self.assertEqual(
 			self.answer["list"],
 			"Not on screen now · 5"
@@ -192,7 +192,7 @@ class TestDialogPins(IntegrationTestCase):
 			" | 2 | Projects · “From a template” button | old option"
 			" | 3 | Projects · “Projects are private until you share the…” | old hint"
 			" | 4 | Projects · “New project” heading | old heading"
-			" | 5 | Projects · “Pick how you want to start. You can chan…” | layered · in a dialog"
+			" | 5 | Projects · “Pick how you want to start. You can chan…” | layered"
 			" | Saved | Clear all",
 		)
 		self.assertTrue(

@@ -1540,7 +1540,7 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 									<span class="truncate text-base font-medium text-ink-gray-8">{{ rowTitle(row.note, row.gone) }}</span>
 									<span v-if="row.note.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
 								</p>
-								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}<span v-if="row.gone && row.note.layer" class="text-ink-gray-5"> · in a dialog</span></p>
+								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}</p>
 							</div>
 							<span class="hidden shrink-0 items-start group-hover:flex group-focus-within:flex">
 								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
