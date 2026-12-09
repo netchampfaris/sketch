@@ -158,12 +158,24 @@ const elInfo = (v: unknown): ElInfo | null => {
 
 // What finds a pinned element again besides its selector (runtime/agent/dom.ts findOn): its tag, its words and its
 // aria-label must agree, it must be drawn by the same component of ours (`comp`, '' when none), and with `layer` known
-// it must sit in a floating layer exactly when the pin's did. An empty `tag` asks for the selector alone.
-export type Seek = { tag: string; text: string; label: string; comp: string; layer?: boolean }
+// it must sit in a floating layer exactly when the pin's did. An empty `tag` asks for the selector alone; a pin saved
+// before `layer` was kept is found by its selector and tag (its component was named otherwise then).
+// `way`: the selector of the control that opens what the element sits in (the last step of its reveal path): an
+// element inside something another control opened is not the pin's. `at`: the middle of the element's box when it was
+// last seen, which a look-alike found when the selector misses must be near.
+export type Seek = { tag: string; text: string; label: string; comp: string; layer?: boolean; way?: string; at?: { x: number; y: number } }
 const seek = (v: unknown): Seek | null => {
 	if (!isObj(v)) return null
 	const base = all<Seek>({ tag: str(v.tag, 40), text: str(v.text, CAPS.text), label: str(v.label ?? ''), comp: str(v.comp ?? '') })
-	return base && some<Seek>({ ...base, layer: v.layer === undefined ? null : bool(v.layer) })
+	return (
+		base &&
+		some<Seek>({
+			...base,
+			layer: v.layer === undefined ? null : bool(v.layer),
+			way: v.way === undefined ? null : str(v.way, CAPS.selector),
+			at: v.at === undefined ? null : point(v.at),
+		})
+	)
 }
 
 // One step of the way back to an element inside something that closes (runtime/agent/dom.ts revealOf): the control

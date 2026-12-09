@@ -85,12 +85,17 @@ export function nearOf(a: { reveal?: RevealStep[] }): RevealStep[] {
 	return (a.reveal ?? []).map(({ sel, kind, text }) => (text === undefined ? { sel, kind } : { sel, kind, text })).reverse().slice(0, NEAR)
 }
 // What else must agree for an element to be an anchor's own: what was saved of it when it was picked. `element` is
-// dom.ts summaryOf: the tag first, the aria-label last.
-export type Findable = { selector: string; component: string; element: string; text: string; layer?: boolean }
+// dom.ts summaryOf: the tag first, the aria-label last. Its box then is where a look-alike must be near, and the last
+// step of its way the control that must have opened what holds it.
+export type Findable = { selector: string; component: string; element: string; text: string; layer?: boolean; rect?: Rect; reveal?: RevealStep[] }
 export function seekOf(a: Findable): Seek {
 	const label = /aria-label="(.*)"$/.exec(a.element)?.[1] ?? ''
 	const s: Seek = { tag: a.element.split(/[.\s]/)[0] ?? '', text: a.text ?? '', label, comp: a.component ?? '' }
-	return a.layer === undefined ? s : { ...s, layer: a.layer }
+	if (a.layer !== undefined) s.layer = a.layer
+	const way = a.reveal?.[a.reveal.length - 1]?.sel
+	if (way) s.way = way
+	if (a.rect?.w || a.rect?.h) s.at = { x: a.rect.x + a.rect.w / 2, y: a.rect.y + a.rect.h / 2 }
+	return s
 }
 // The tracked target of an anchor: its selector, what must agree, and the way to it.
 export const targetOf = (a: Findable & { reveal?: RevealStep[] }, ref?: string): Target => ({ sel: a.selector, ref, seek: seekOf(a), near: nearOf(a) })

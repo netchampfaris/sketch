@@ -239,10 +239,12 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	// ---- Tracking: the rects of what the shell draws on, kept fresh ------------------------------
 	// Finding an element again reads its words and walks the component tree, so it is done when the page changed, not
 	// on every scroll: until then each id keeps the element it found. Once the page changed, an element still drawn
-	// that still agrees with its pin is kept, and an id with none looks again only when elements came or went.
+	// that still agrees with its pin is kept, and an id with none looks again only when elements came or went. `seen`:
+	// the middle of each id's element where it was last drawn, which a look-alike must be near (dom.ts findOn).
 	let tracked: ToFrame['track'] = { map: {}, refs: {}, near: {} }
 	let lastTrack = ''
 	let found = new Map<string, Element | null>()
+	const seen = new Map<string, { x: number; y: number }>()
 	let stale = true
 	let added = true
 	const labels = new WeakMap<Element, string>()
@@ -252,7 +254,8 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 			if (!stale && (!el || drawn(el))) return el
 			if (el ? drawn(el) && stillIts(id, el) : !added) return el
 		}
-		const el = elOf(tracked.refs[id]) ?? findOn(tracked.map[id], tracked.seek?.[id])
+		const s = tracked.seek?.[id]
+		const el = elOf(tracked.refs[id]) ?? findOn(tracked.map[id], s, seen.get(id) ?? s?.at)
 		const at = drawn(el) ? el : null
 		found.set(id, at)
 		return at
@@ -262,7 +265,8 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		const r = elOf(tracked.refs[id])
 		if (r) return r === el
 		const s = tracked.seek?.[id]
-		return s?.tag ? agrees(el, s) : resolve(tracked.map[id]) === el
+		const at = resolve(tracked.map[id])
+		return s?.tag ? agrees(el, s, at === el, seen.get(id) ?? s.at) : at === el
 	}
 	function measure() {
 		const map: Record<string, Rect | null> = {}
@@ -271,9 +275,12 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		const behind: string[] = []
 		const modal = topModal()
 		for (const id of found.keys()) if (!(id in tracked.map)) found.delete(id)
+		for (const id of seen.keys()) if (!(id in tracked.map)) seen.delete(id)
 		for (const id of Object.keys(tracked.map)) {
 			const el = elementOf(id)
 			map[id] = el ? toRect(el.getBoundingClientRect()) : null
+			const r = map[id]
+			if (r) seen.set(id, { x: r.x + r.w / 2, y: r.y + r.h / 2 })
 			const stand = el ? null : standIn(tracked.near[id] ?? [])
 			if (el) {
 				let l = labels.get(el)

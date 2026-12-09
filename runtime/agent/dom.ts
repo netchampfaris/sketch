@@ -193,42 +193,78 @@ export function isBehind(el: Element, modal: Element): boolean {
 // ---- Finding a pinned element again -----------------------------------------------------
 // What a pin keeps of its element, besides the selector (protocol.ts Seek).
 export const seekOf = (el: Element): Seek => ({ ...traitsOf(el), comp: componentOf(el).component, layer: !!layerOf(el) })
-// An element counts as the pin's only when everything the pin kept of it agrees: the tag, the words and the aria-label,
-// the floating layer (when the pin knows whether it was in one), and, last because it walks the component tree, the
-// component of ours that drew it.
-export function agrees(el: Element, s: Seek): boolean {
-  if (isOurs(el) || !alike(el, s)) return false
-  if (s.layer !== undefined && !!layerOf(el) !== s.layer) return false
+// How far a look-alike may be from where the pin's element was last seen: a line added or taken away above it.
+const NEAR_PX = 64
+type Point = { x: number; y: number }
+// An element counts as the pin's only when what the pin kept of it agrees: the tag, the words and the aria-label, the
+// floating layer, and, last because it walks the component tree, the component of ours that drew it. A pin saved before
+// the layer was kept (`layer` unknown) named its component otherwise (the wrapper its element sat in) and read its words
+// with the pointer on it: its selector's element needs the tag and, when its words changed, to be where it was
+// (`bySelector`, `near`); a look-alike needs the tag and the words. Either way, an element inside something that a
+// control other than the pin's way opened is never its own.
+export function agrees(el: Element, s: Seek, bySelector = false, near = s.at): boolean {
+  if (isOurs(el) || el.tagName.toLowerCase() !== s.tag || !onItsWay(el, s)) return false
+  if (s.layer === undefined) return alike(el, s) || (bySelector && isNear(el, near))
+  if (!alike(el, s) || !!layerOf(el) !== s.layer) return false
   return !s.comp || componentOf(el).component === s.comp
 }
 // The pin's element on the page now, or null: the selector's element when it agrees; else, its places having shifted,
-// the drawn element of that tag that agrees, nearest to `near` (where the pin's element was). Never a guess: a selector
-// that now finds some other element finds nothing, and an element with no words and no label is found by its selector
-// alone. Without a tag (a pin from before any of this was kept) the selector is all there is.
-export function findOn(selector: string, s: Seek | undefined, near?: { x: number; y: number }): Element | null {
+// the drawn element of that tag that agrees, inside what the selector's last stable handle finds (scopeOf), within
+// NEAR_PX of `near` (where the pin's element was last seen), the nearest one. Never a guess: a selector that now finds
+// some other element finds nothing, and with no words and no label, or no place it was seen, the selector is all there
+// is. Without a tag (a pin from before any of this was kept) the selector is all there is too.
+export function findOn(selector: string, s: Seek | undefined, near = s?.at): Element | null {
   const at = resolve(selector)
   if (!s?.tag) return at
-  if (at && agrees(at, s)) return at
-  if (!s.text && !s.label) return null
+  if (at && agrees(at, s, true, near)) return at
+  if ((!s.text && !s.label) || !near) return null
+  const scope = scopeOf(selector)
+  if (!scope) return null
   // Most elements of a tag share no words with the pin's: their raw text rules them out before any layout is read.
   const squash = (t: string) => t.replace(/\s+/g, '').toLowerCase()
   const needle = squash(s.text).slice(0, 24)
   let all: NodeListOf<Element>
   try {
-    all = document.body.querySelectorAll(s.text ? s.tag : `${s.tag}[aria-label="${CSS.escape(s.label)}"]`)
+    all = scope.querySelectorAll(s.text ? s.tag : `${s.tag}[aria-label="${CSS.escape(s.label)}"]`)
   } catch {
     return null
   }
   let best: Element | null = null
-  let far = Infinity
+  let far = NEAR_PX
   for (const el of all) {
     if (needle && !squash(el.textContent ?? '').includes(needle)) continue
     if (!drawn(el) || !alike(el, s)) continue
-    const r = el.getBoundingClientRect()
-    const d = near ? Math.hypot(r.left + r.width / 2 - near.x, r.top + r.height / 2 - near.y) : 0
-    if (d < far && agrees(el, s)) [best, far] = [el, d]
+    const d = distance(el, near)
+    if (d <= far && agrees(el, s)) [best, far] = [el, d]
   }
   return best
+}
+const distance = (el: Element, p: Point) => {
+  const r = el.getBoundingClientRect()
+  return Math.hypot(r.left + r.width / 2 - p.x, r.top + r.height / 2 - p.y)
+}
+const isNear = (el: Element, p: Point | undefined) => !!p && drawn(el) && distance(el, p) <= NEAR_PX
+// Where a look-alike must sit: what the selector's deepest stable handle (an id or an attribute) finds, its places
+// above the element being all that may have shifted; the whole page when it has none; null when that handle finds
+// nothing, so the element is not on the page.
+function scopeOf(selector: string): Element | null {
+  const parts = selector.split(' > ')
+  for (let i = parts.length - 1; i > 0; i--) {
+    if (!/^#|\[/.test(parts[i - 1])) continue
+    try {
+      return document.querySelector(parts.slice(0, i).join(' > '))
+    } catch {
+      break
+    }
+  }
+  return document.body
+}
+// The element is not inside something opened by a control other than the pin's way (protocol.ts Seek `way`). Only a
+// control the page knows opened it counts: a layer that opened by itself has none.
+function onItsWay(el: Element, s: Seek): boolean {
+  if (!s.way) return true
+  const o = openerAbove(el)
+  return !o || o === resolve(s.way)
 }
 
 // A handle for a control that survives a reload: the aria-label (under the nearest stable id, when it has one),
@@ -270,6 +306,16 @@ export function revealOf(el: Element): RevealStep[] {
     cur = step.el
   }
   return steps
+}
+// The control that opened the nearest thing the element sits in (the last step of revealOf), or null.
+function openerAbove(el: Element): Element | null {
+  let from: Element = el
+  for (let cur: Element | null = el.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+    const step = openerOf(cur, from)
+    if (step) return step.el
+    from = cur
+  }
+  return null
 }
 function openerOf(panel: Element, child: Element): { el: Element; kind: RevealStep['kind']; layer?: string } | null {
   if (panel instanceof HTMLDetailsElement && panel.open) {
