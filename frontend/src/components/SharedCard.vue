@@ -95,7 +95,7 @@ const menuOptions = computed(() => [
       <PrototypeMarker :news="prototype.new" :href="prototype.viewer_path" />
     </div>
 
-    <div class="mt-3 flex h-7 items-center gap-2">
+    <div class="mt-2 flex h-7 items-center gap-2">
       <h2 class="min-w-0 flex-1 truncate text-base-medium text-ink-gray-8">
         <a
           class="hover:underline"
