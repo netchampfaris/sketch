@@ -21,6 +21,8 @@ Nothing else brings it back: comments by others in other threads, new variants, 
 Undo deletes the row, and so does the first list read that finds the card back.
 """
 
+from datetime import datetime
+
 import frappe
 
 from sketch import badges, sharing
@@ -71,7 +73,7 @@ def visible(names: list[str], user: str) -> list[str]:
 	return [name for name in names if name not in removed or name in back]
 
 
-def _forget_returned(rows: dict, user: str) -> None:
+def _forget_returned(rows: dict[str, datetime], user: str) -> None:
 	"""Drop the rows of cards that came back, so later reads skip the check. One statement, in a fixed order, so the
 	page's two list reads cannot deadlock. Only rows as old as the ones read: a removal made since stays."""
 	kind, item = badges.REMOVED
@@ -87,7 +89,7 @@ def _forget_returned(rows: dict, user: str) -> None:
 	)
 	# The lists are GET requests, which Frappe rolls back unless told to commit. Only a read that brought a card back
 	# writes.
-	frappe.local.flags.commit = True
+	frappe.flags.commit = True
 
 
 def _forget(name: str, user: str) -> None:
