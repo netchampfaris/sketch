@@ -45,6 +45,7 @@ from sketch import (
 	thumbnails,
 	variant_order,
 )
+from sketch.install import ICON_LINK
 
 #: The literal build.sh stamps into each per-Pin viewer.html (contract 4).
 SLOT = "SKETCH_DATA"
@@ -332,7 +333,7 @@ class SketchViewerRenderer(BaseRenderer):
 		return self.build_response(body, 200, dict(SHELL_HEADERS))
 
 	def head_html(self) -> str:
-		"""The <title> and the Open Graph tags a link preview reads.
+		"""The <title>, the tab icon, and the Open Graph tags a link preview reads.
 
 		A crawler runs no script, so boot.js setting the title is too late for
 		it. The image is the light Thumbnail, and only on a public Prototype:
@@ -360,6 +361,7 @@ class SketchViewerRenderer(BaseRenderer):
 
 		tags = [
 			f"<title>{escape_html(self.doc.title)}</title>",
+			ICON_LINK,
 			meta_tag("name", "description", properties["og:description"]),
 			meta_tag("name", "twitter:card", "summary_large_image" if image else "summary"),
 		]
@@ -571,7 +573,7 @@ def _error_html(title: str, detail: str, action: str = "") -> str:
 	return (
 		"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
 		"<meta name='viewport' content='width=device-width, initial-scale=1'>"
-		f"<title>{title}</title></head>"
+		f"<title>{title}</title>{ICON_LINK}</head>"
 		'<body style="margin:0;padding:2rem;font:14px/1.6 ui-sans-serif,system-ui,sans-serif">'
 		f"<h1 style='font-size:1rem;margin:0 0 .5rem'>{title}</h1>"
 		f"<p style='margin:0 0 .5rem'>{detail}</p>"

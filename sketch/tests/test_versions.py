@@ -22,6 +22,9 @@ argument dicts. That is the path an agent takes, and the fold rules only run on
 that path.
 """
 
+import datetime
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
@@ -163,6 +166,32 @@ class TestVersions(IntegrationTestCase):
 			],
 		)
 		self.assertEqual((row["files_added"], row["files_modified"], row["files_deleted"]), (1, 1, 1))
+
+	def test_the_gallery_row_says_the_agent_is_still_writing_until_the_commit(self):
+		def row():
+			return next(item for item in api.list_prototypes() if item["slug"] == SLUG)
+
+		# The seed went straight to disk: nothing pending and no version yet, which is a Prototype an agent made
+		# over MCP and has not committed.
+		self.assertEqual((row()["writing"], row()["committed"]), ([], False))
+
+		self.write({f"src/{n}.txt": f"{n}\n" for n in ("a", "b", "c", "d")})
+		self.assertEqual(row()["writing"], ["src/b.txt", "src/c.txt", "src/d.txt"])
+		self.assertFalse(row()["committed"])
+
+		self.assertTrue(row()["building"])
+
+		self.commit("build it")
+		self.assertEqual((row()["writing"], row()["committed"], row()["building"]), ([], True, False))
+
+	def test_an_uncommitted_prototype_stops_reading_as_building_once_the_agent_goes_quiet(self):
+		def building():
+			return next(item for item in api.list_prototypes() if item["slug"] == SLUG)["building"]
+
+		self.assertTrue(building())
+		later = frappe.utils.now_datetime() + api.BUILDING_FOR + datetime.timedelta(minutes=1)
+		with patch.object(api, "now_datetime", return_value=later):
+			self.assertFalse(building())
 
 	def test_the_write_tools_record_nothing_on_their_own(self):
 		self.write({"src/hero.vue": "<template><b/></template>\n"})

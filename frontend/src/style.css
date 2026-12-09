@@ -7,3 +7,10 @@
 [data-sonner-toast] {
   pointer-events: auto;
 }
+
+/* `v-pointer-focus` (pointerFocus.ts): a mouse click leaves no ring, even when focus returns to the button after a
+   menu or dialog closes. Keyboard focus keeps its ring. */
+[data-pointer]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}

@@ -12,10 +12,10 @@ is set in hooks.py.
 """
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import frappe
-from frappe.utils import cint, convert_utc_to_system_timezone, pretty_date
+from frappe.utils import cint, convert_utc_to_system_timezone, get_datetime, now_datetime, pretty_date
 
 from sketch import (
 	badges,
@@ -386,15 +386,56 @@ def list_prototypes() -> list[dict]:
 	rows = frappe.get_list(
 		"Sketch Prototype",
 		filters={"owner": frappe.session.user},
-		fields=["name", "title", "slug", "pin", "is_public", "creation", "owner"],
+		fields=["name", "title", "slug", "pin", "is_public", "creation", "owner", "pending_changes"],
 		order_by="creation desc",
 		limit_page_length=0,
 	)
-	items = [_row(row, new_for=frappe.session.user) for row in rows]
+	committed = _committed({row.name for row in rows})
+	items = [
+		_with_progress(_row(row, new_for=frappe.session.user), row, row.name in committed) for row in rows
+	]
 	# Python's sort is stable, so the SQL order above survives as the tiebreak
 	# between two Prototypes whose newest file carries the same second.
 	items.sort(key=lambda item: item["modified"], reverse=True)
 	return items
+
+
+#: How many of the newest pending paths a gallery row carries, for the first-use "Building" list.
+WRITING_SHOWN = 3
+
+#: How long after its last write a Prototype still reads as being built. Past it, an agent that never
+#: committed has stopped, and the gallery must not say "Building" forever.
+BUILDING_FOR = timedelta(minutes=30)
+
+
+def _committed(names: set[str]) -> set[str]:
+	"""The Prototypes among `names` that hold at least one version. One query for the whole list."""
+	if not names:
+		return set()
+	return set(
+		frappe.get_all(
+			versions.VERSION, filters={"prototype": ["in", list(names)]}, pluck="prototype", distinct=True
+		)
+	)
+
+
+def _with_progress(item: dict, row, committed: bool) -> dict:
+	"""Add whether the agent is still at work on an owned Prototype, for the gallery's first use.
+
+	`writing` is the newest paths written since the last commit, newest last. `committed` is false
+	for a Prototype the agent created over MCP and has not committed yet: `create_prototype` over
+	MCP records no version, while the app's own create and fork record "Created". `building` is
+	true while it is uncommitted or has pending writes, and its tree changed in the last
+	`BUILDING_FOR`.
+	"""
+	pending = [change.get("path") for change in versions._parse(row.get("pending_changes"))]
+	recent = bool(item["modified"]) and get_datetime(item["modified"]) > now_datetime() - BUILDING_FOR
+	return {
+		**item,
+		"writing": [path for path in pending if path][-WRITING_SHOWN:],
+		"committed": committed,
+		"building": recent and (not committed or bool(pending)),
+	}
 
 
 @frappe.whitelist(allow_guest=True)

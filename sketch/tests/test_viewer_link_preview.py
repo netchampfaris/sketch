@@ -11,8 +11,9 @@ image. A private Prototype names no image, because a Guest cannot read it.
 from frappe.tests import IntegrationTestCase, set_user
 
 from sketch import prototype, prototype_files, thumbnails
+from sketch.install import ICON_LINK
 from sketch.tests import utils
-from sketch.viewer import SketchViewerRenderer
+from sketch.viewer import SketchViewerRenderer, missing_runtime_html
 
 FILES = {"src/App.vue": "<template><h1>hello</h1></template>\n"}
 
@@ -74,3 +75,13 @@ class TestViewerLinkPreview(IntegrationTestCase):
 
 		self.assertIn("<title>Q&amp;A &quot;draft&quot;</title>", head)
 		self.assertIn('<meta property="og:title" content="Q&amp;A &quot;draft&quot;" />', head)
+
+	def test_the_viewer_and_its_error_pages_carry_the_tab_icon(self):
+		for doc in (
+			self.make("d2t-preview-icon-public", is_public=True),
+			self.make("d2t-preview-icon-private", is_public=False),
+		):
+			self.assertEqual(self.head(doc).count(ICON_LINK), 1)
+
+		error = missing_runtime_html("0.0.0")
+		self.assertIn(ICON_LINK, error.split("</head>", 1)[0])
