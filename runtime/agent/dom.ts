@@ -301,14 +301,20 @@ export function isOpen(trigger: Element, kind: RevealStep['kind']): boolean {
   if (kind === 'press') return false
   return trigger.getAttribute('aria-expanded') === 'true'
 }
-// A press as a pointer makes it: reka's tabs change on mousedown, its popovers, menus and sections on click.
+// A press as a pointer makes it: reka's tabs change on mousedown, its popovers, menus and sections on click. Focus first,
+// as a click in Chrome gives it, so a dialog it opens hands focus back to it on close (openers.ts) in every browser.
 export function press(el: Element) {
+  focusPressed(el)
   const at = { bubbles: true, cancelable: true, composed: true, button: 0 }
   el.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true }))
   el.dispatchEvent(new MouseEvent('mousedown', at))
   el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
   el.dispatchEvent(new MouseEvent('mouseup', at))
   el.dispatchEvent(new MouseEvent('click', at))
+}
+// Safari never focuses a button it clicks: focus a pressed control that takes focus, without scrolling to it.
+export function focusPressed(el: Element) {
+  if (el instanceof HTMLElement && el.tabIndex >= 0 && document.activeElement !== el) el.focus({ preventScroll: true })
 }
 
 // The Prototype's own components, by name: the runtime compiler names a <script setup> component

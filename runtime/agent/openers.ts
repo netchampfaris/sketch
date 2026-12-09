@@ -1,11 +1,12 @@
 // Which control opened a floating layer that nothing on the page ties to one: a dialog a button opens by setting
 // state, with no aria-controls or aria-expanded on it. The control pressed just before the layer appeared is taken
 // as its opener while it is open (revealOf then walks on from it), and the shell is told when it closes whether focus
-// went back to that control, which a dialog does for the control that opened it. Only then is it kept.
+// went back to that control, which a dialog does for the control that opened it. Only then is it kept. Safari never
+// focuses a button it clicks, so the press focuses it, as Chrome does: otherwise the dialog has nothing to hand back.
 //
 // No opener: a layer already open when the page loaded, one that appeared with no press just before it (a timer), one
 // a link opened, or one whose control is gone. A press while a tool picks is a pick, which the page never sees.
-import { LAYER, isOurs, setOpeners } from './dom'
+import { LAYER, focusPressed, isOurs, setOpeners } from './dom'
 import type { FromFrame } from '../shared/protocol'
 
 type Post = <K extends keyof FromFrame>(type: K, data: FromFrame[K]) => void
@@ -27,7 +28,10 @@ export function watchOpeners(post: Post, quiet: () => boolean) {
 	function pressed(e: Event) {
 		if (quiet()) return
 		const c = e.target instanceof Element ? e.target.closest(CONTROL) : null
-		if (c && !isOurs(c)) last = { el: c, at: performance.now() }
+		if (!c || isOurs(c)) return
+		last = { el: c, at: performance.now() }
+		// Before the page's own click handler opens anything, so the dialog it opens takes this control as its trigger.
+		if (e.type === 'click') focusPressed(c)
 	}
 	window.addEventListener('pointerdown', pressed, true)
 	window.addEventListener('click', pressed, true)
