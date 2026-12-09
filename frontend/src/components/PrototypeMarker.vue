@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * What is new on a prototype since this person last looked: a small blue pill on the corner of its preview
- * (decision 70). An icon and a count, or "New" for an invitation they have not opened. Nothing new, no pill.
+ * What is new on a prototype since this person last looked: frappe-ui's own subtle blue Badge on the corner of its
+ * preview (decision 70). Subtle, not solid: news, not an alarm. An icon and a count, or "New" for an invitation they
+ * have not opened. Nothing new, no badge.
  *
  * The icon is the most personal news: @ when someone mentioned them, a speech bubble for new comments, layers for new
  * variants. The count is new comments plus new variants, "99+" past 99. The tooltip spells it out, "Arohi mentioned
@@ -10,10 +11,12 @@
  * A mention opens the prototype on that thread. Opening the prototype does not clear it: what has been looked at does,
  * on the server (`sketch/badges.py`).
  *
- * It sits over the preview's own link, so it is a link too: the same prototype, a new tab.
+ * It sits over the preview's own link, so it is a link too: the same prototype, a new tab. The pale badge melts into a
+ * busy picture's white or pale-blue patches, so it floats on frappe-ui's smallest elevation (`shadow-sm`), whose
+ * hairline keeps its edge on any picture.
  */
 import { computed } from 'vue'
-import { Tooltip } from 'frappe-ui'
+import { Badge, Tooltip } from 'frappe-ui'
 import type { NewPerson, PrototypeNew } from '../types'
 
 const props = defineProps<{ news?: PrototypeNew | null; href: string }>()
@@ -59,18 +62,11 @@ const link = computed(() =>
 <template>
   <div v-if="news && text" class="absolute right-2 top-2 z-10">
     <Tooltip :text="text">
-      <a
-        :href="link"
-        target="_blank"
-        rel="noopener"
-        :aria-label="text"
-        class="flex h-5 items-center gap-1 rounded-full bg-surface-blue-6 px-1.5 text-xs-medium tabular-nums text-ink-white"
-      >
-        <template v-if="icon && total">
-          <span :class="icon" class="size-3" aria-hidden="true" />
-          {{ capped(total) }}
-        </template>
-        <template v-else>New</template>
+      <a :href="link" target="_blank" rel="noopener" :aria-label="text" class="flex rounded-full shadow-sm">
+        <Badge theme="blue" variant="subtle" size="sm" class="tabular-nums">
+          <template v-if="icon && total" #prefix><span :class="icon" class="size-2.5" aria-hidden="true" /></template>
+          {{ icon && total ? capped(total) : 'New' }}
+        </Badge>
       </a>
     </Tooltip>
   </div>
