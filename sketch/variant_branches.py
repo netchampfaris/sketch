@@ -58,16 +58,6 @@ def relink_tags(source: str, set_name: str, fix) -> str:
 # ---------------------------------------------------------- a variant's tag
 
 
-def from_of(source: str) -> str:
-	"""The `from` of a variant file's `<variant>` tag, or ""."""
-	tag = sharing.VARIANT_TAG.search(source or "")
-	attr = tag and FROM_ATTR.search(tag.group(1))
-	if not attr:
-		return ""
-
-	return (attr.group(2) if attr.group(2) is not None else attr.group(3)).strip()
-
-
 def with_from(source: str, parent: str | None) -> str:
 	"""`source` with its `<variant>` tag's `from` naming `parent`, or with no `from` when `parent` is None."""
 	tag = sharing.VARIANT_TAG.search(source)
@@ -115,7 +105,7 @@ def _read(prototype: str, path: str) -> str:
 
 
 def _variant_files(prototype: str, target: dict) -> dict:
-	"""{path: source} of every variant file, an editor's or an adopted one, of the set or component `target`."""
+	"""{path: (source, from)} of every variant file, an editor's or an adopted one, of the set or component `target`."""
 	out = {}
 	for row in prototype_files.list_files(prototype):
 		path = row["path"]
@@ -129,7 +119,7 @@ def _variant_files(prototype: str, target: dict) -> dict:
 			continue
 
 		if meta and editor_variants.targets_same(meta, target):
-			out[path] = source
+			out[path] = (source, meta["from"])
 
 	return out
 
@@ -150,7 +140,7 @@ def _host_files(prototype: str) -> dict:
 def parent_of(option: str, hosts: dict, variants: dict, set_name: str) -> str | None:
 	"""The option `option` is a take on, as the Runtime reads it: a variant's own `from` first, else the tag's entry."""
 	if editor_variants.is_extra(option):
-		own = from_of(variants.get(editor_variants.path_of(option), ""))
+		own = variants.get(editor_variants.path_of(option), ("", ""))[1]
 		if own:
 			return own
 
@@ -172,8 +162,7 @@ def plan(hosts: dict, variants: dict, set_name: str, fix, skip: str = "") -> dic
 		if changed != source:
 			out[path] = changed
 
-	for path, source in variants.items():
-		parent = from_of(source)
+	for path, (source, parent) in variants.items():
 		if path == skip or not parent:
 			continue
 

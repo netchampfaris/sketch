@@ -85,12 +85,10 @@ class TestTheText(unittest.TestCase):
 		)
 		self.assertEqual(variant_branches.relink_tags(home("tall: wide"), "KPI strip", fix), home(None))
 
-	def test_a_variants_from_is_read_and_rewritten_alone(self):
+	def test_a_variants_from_is_rewritten_alone(self):
 		source = variant("Dense", "tall")
-		self.assertEqual(variant_branches.from_of(source), "tall")
 		self.assertEqual(variant_branches.with_from(source, "wide"), variant("Dense", "wide"))
 		self.assertEqual(variant_branches.with_from(source, None), variant("Dense"))
-		self.assertEqual(variant_branches.from_of(variant("Dense")), "")
 
 	def test_variant_meta_reads_from_and_refuses_one_that_names_no_option(self):
 		self.assertEqual(sharing.variant_meta(variant("Dense", "@arohi/compact"))["from"], "@arohi/compact")
