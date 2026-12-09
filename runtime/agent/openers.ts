@@ -25,15 +25,19 @@ export function watchOpeners(post: Post, quiet: () => boolean) {
 	let next = 0
 	const LOAD = Math.random().toString(36).slice(2, 6)
 
+	// The press's pointerdown and mousedown: by the click, they say whether the page prevented them.
+	let downs: Event[] = []
 	function pressed(e: Event) {
-		if (quiet()) return
+		if (e.type !== 'click') downs = e.type === 'pointerdown' ? [e] : [...downs, e]
+		if (quiet() || e.type === 'mousedown') return
 		const c = e.target instanceof Element ? e.target.closest(CONTROL) : null
 		if (!c || isOurs(c)) return
 		last = { el: c, at: performance.now() }
 		// Before the page's own click handler opens anything, so the dialog it opens takes this control as its trigger.
-		if (e.type === 'click') focusPressed(c)
+		if (e.type === 'click') focusPressed(c, downs)
 	}
 	window.addEventListener('pointerdown', pressed, true)
+	window.addEventListener('mousedown', pressed, true)
 	window.addEventListener('click', pressed, true)
 
 	function appeared(layer: Element) {

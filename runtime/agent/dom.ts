@@ -17,6 +17,7 @@ export function setSourceFiles(files: Record<string, string>) {
 // The tree itself, for Tweak's hard-coded copy (tweakDom.ts copySource). Never sent on.
 export const sourceFiles = () => source
 
+import { typing } from '../shared/dom'
 export { clamp, typing } from '../shared/dom'
 // Capture-phase document listeners, all removed by the returned function.
 export function listen(handlers: [string, (e: any) => void][]): () => void {
@@ -357,20 +358,27 @@ export function isOpen(trigger: Element, kind: RevealStep['kind']): boolean {
   if (kind === 'press') return false
   return trigger.getAttribute('aria-expanded') === 'true'
 }
-// A press as a pointer makes it: reka's tabs change on mousedown, its popovers, menus and sections on click. Focus first,
-// as a click in Chrome gives it, so a dialog it opens hands focus back to it on close (openers.ts) in every browser.
+// A press as a pointer makes it: reka's tabs change on mousedown, its popovers, menus and sections on click. Focus before
+// the click, as a click in Chrome gives it, so a dialog it opens hands focus back to it on close (openers.ts) in every
+// browser.
 export function press(el: Element) {
-  focusPressed(el)
   const at = { bubbles: true, cancelable: true, composed: true, button: 0 }
-  el.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true }))
-  el.dispatchEvent(new MouseEvent('mousedown', at))
+  const down = new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true })
+  const mouse = new MouseEvent('mousedown', at)
+  el.dispatchEvent(down)
+  el.dispatchEvent(mouse)
+  focusPressed(el, [down, mouse])
   el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
   el.dispatchEvent(new MouseEvent('mouseup', at))
   el.dispatchEvent(new MouseEvent('click', at))
 }
-// Safari never focuses a button it clicks: focus a pressed control that takes focus, without scrolling to it.
-export function focusPressed(el: Element) {
-  if (el instanceof HTMLElement && el.tabIndex >= 0 && document.activeElement !== el) el.focus({ preventScroll: true })
+// Safari never focuses a button it clicks: focus a pressed control that takes focus, without scrolling to it. Not when
+// the page kept focus where it was by preventing the press (a password's eye, an editor's Copy), and never away from a
+// field being typed in.
+export function focusPressed(el: Element, downs: (Event | null)[]) {
+  if (!(el instanceof HTMLElement) || el.tabIndex < 0 || document.activeElement === el) return
+  if (downs.some((e) => e?.defaultPrevented) || typing(document.activeElement)) return
+  el.focus({ preventScroll: true })
 }
 
 // The Prototype's own components, by name: the runtime compiler names a <script setup> component
