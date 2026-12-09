@@ -575,10 +575,13 @@ function fixOwner(box, data) {
   box.append(actions, errorBox, more)
 }
 
-// The screen for each state, as [the box's width, what goes in it].
-function screenFor(shape, data) {
+// Which screen a status shows: first use, the agent still building, or a fix to make.
+const screenKey = (shape, data) => (shape === 'empty' ? 'first-use' : buildingNow(data) ? 'building' : 'fix')
+
+// The screen for each key, as [the box's width, what goes in it].
+function screenFor(key, data) {
   const owner = ownerCopy()
-  if (shape === 'empty')
+  if (key === 'first-use')
     return [
       'max-w-md',
       (box) => {
@@ -590,7 +593,7 @@ function screenFor(shape, data) {
         )
       },
     ]
-  if (buildingNow(data))
+  if (key === 'building')
     return [
       'max-w-md',
       (box) => {
@@ -626,13 +629,14 @@ function paintStatus(status, data) {
   // worth more than the message.
   if (!root || root.firstElementChild) return
 
-  const [width, fill] = screenFor(shape, data)
+  const key = screenKey(shape, data)
+  const [width, fill] = screenFor(key, data)
   const box = el('div', `sk-status-box flex w-full ${width} flex-col items-center text-center`)
   fill(box)
   // The owner's needs-a-fix block hangs from a fixed top: opening the list must not move the buttons just clicked.
-  const anchored = shape === 'failed' && !buildingNow(data) && ownerCopy()
+  const anchored = key === 'fix' && ownerCopy()
   const screen = el('div', `sk-status flex min-h-full justify-center px-4 sm:px-6 ${anchored ? 'items-start pb-16 pt-24 sm:pt-32' : 'items-center py-16'}`)
-  screen.dataset.screen = shape === 'empty' ? 'first-use' : buildingNow(data) ? 'building' : 'fix'
+  screen.dataset.screen = key
   screen.dataset.reader = ownerCopy() ? 'owner' : 'visitor'
   screen.append(box)
   root.append(screen)
