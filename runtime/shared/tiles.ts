@@ -16,9 +16,10 @@ export const ofOfKey = (key: string) => (key.includes('@') ? key.slice(key.index
 // Whether the canvas still has this tile, by the pages it found: null until they are known.
 export function tileExists(pages: CanvasPage[] | null, spot: TileSpot): boolean | null {
   if (!pages) return null
-  const p = pages.find((x) => x.path === spot.route)
+  const at = spotOn(pages, spot)
+  const p = pages.find((x) => x.path === at.route)
   if (!p) return false
-  const { kind, groupKey, option } = spot.tile
+  const { kind, groupKey, option } = at.tile
   if (kind === 'default') return true
   if (kind === 'set') return !!p.sets.find((s) => s.key === groupKey)?.options.includes(option)
   if (p.states.find((s) => s.key === groupKey)?.options.slice(1).includes(option)) return true
@@ -26,6 +27,19 @@ export function tileExists(pages: CanvasPage[] | null, spot: TileSpot): boolean 
   const of = ofOfKey(groupKey)
   return !!of && p.ofs.includes(of)
 }
+
+// The spot on the route its tile is drawn on now. A route that adds to its component's main page lists only what it
+// adds (runtime/variants/picker.ts foldRoutes), so a pin made there on what the main page lists is on the main page.
+export function spotOn(pages: CanvasPage[], spot: TileSpot): TileSpot {
+  const p = pages.find((x) => x.path === spot.route)
+  if (!p?.main || spot.tile.kind === 'default' || lists(p, spot.tile)) return spot
+  return { ...spot, route: p.main }
+}
+
+const lists = (p: CanvasPage, tile: TileRef) =>
+  tile.kind === 'set'
+    ? p.sets.some((s) => s.key === tile.groupKey)
+    : p.states.some((s) => s.key === tile.groupKey) || p.ofs.includes(ofOfKey(tile.groupKey))
 
 // The tile in plain words, the way the agent reads it: "Canvas · Overview › Spend summary › option Donut".
 // Mirrors sketch/comments.py `where_of`.

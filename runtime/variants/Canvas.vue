@@ -10,7 +10,7 @@ import Tile from './Tile.vue'
 import { bridge, findTile, landed, pagesOf, spotOf } from './bridge'
 import { heldOpen } from './dialogs'
 import { forget } from './badges'
-import { tileExists } from '../shared/tiles'
+import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
 import { fullOptionId, layoutPick } from './layout'
@@ -588,8 +588,9 @@ function pointOf(spot: TileSpot, at: { fx: number; fy: number }) {
   return { x: r.left + at.fx * r.width, y: r.top + at.fy * r.height }
 }
 // The view a tile can be found in: its set, else the view it was pinned in, else its page.
-function viewFor(spot: TileSpot): string {
+function viewFor(pinned: TileSpot): string {
   const pages = model.value ?? []
+  const spot = spotOn(pagesOf(pages) ?? [], pinned)
   const page = pages.find((p) => p.path === spot.route)
   if (spot.tile.kind === 'set' && page) return `set:${page.slug}/${spot.tile.groupKey}`
   if (spot.tile.view && parsePick(spot.tile.view, pages)) return spot.tile.view

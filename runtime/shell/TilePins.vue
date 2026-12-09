@@ -9,8 +9,8 @@
 // While a new comment or note is being written, a draft pin marks the spot clicked; it is not a button. A new comment
 // typed and not sent stays as a Draft pin (`held`), and clicking it reopens the box with the words.
 import { computed, onBeforeUnmount, watchEffect } from 'vue'
-import { canvas, onTile, trackedOf, trackTargets, type ShellTile, type TileAt } from './canvas'
-import { sameTile, type TileSpot } from '../shared/tiles'
+import { canvas, findTile, onTile, trackedOf, trackTargets, type ShellTile, type TileAt } from './canvas'
+import type { TileSpot } from '../shared/tiles'
 import { noteNumber, notes, type Note } from './annotate'
 import { heldDrafts, matching, openThread, plain, spotOfThread, type Thread } from './comments'
 import { host } from './host'
@@ -48,7 +48,7 @@ const items = computed<Item[]>(() => {
 watchEffect(() =>
 	trackTargets(
 		items.value.flatMap((it) => {
-			const t = it.target && props.tiles.find((x) => sameTile(x.spot, it.spot))
+			const t = it.target && findTile(props.tiles, it.spot)
 			return t ? [trackedOf(t.id, it)] : []
 		}),
 	),
@@ -61,7 +61,7 @@ const pins = computed(() => {
 	const placed: { x: number; y: number }[] = []
 	const out: (Item & { x: number; y: number; dx: number })[] = []
 	for (const it of items.value) {
-		const t = props.tiles.find((x) => sameTile(x.spot, it.spot))
+		const t = findTile(props.tiles, it.spot)
 		if (!t) continue
 		const { x, y } = onTile(t, it)
 		// Screen px, so the gap holds at any zoom. The draft sits exactly where the click was, on top of whatever is there.
