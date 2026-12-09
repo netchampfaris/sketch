@@ -6,7 +6,7 @@
 A Prototype that does not open looks the same mid-build and broken, so the
 Viewer asks the server which it is. `building()` is true when the agent touched
 this Prototype in the last `QUIET_SECONDS` and the owner's agent has not committed
-since.
+or restored a version since.
 
 A touch is any MCP tool call that names the Prototype, read or write
 (`sketch.mcp.tools.reachable` is the one seat every such call resolves

@@ -151,7 +151,7 @@ class TestBuildState(IntegrationTestCase):
 		self.call("write_files", files=[{"path": "src/pages/Undo.vue", "content": HOME}])
 		self.call("commit", prompt="Add a page to undo")
 		first = min(row["sequence"] for row in versions.history(self.doc.name))
-		self.call("list_files")
+		self.call("write_files", files=[{"path": "src/pages/Undone.vue", "content": HOME}])
 		self.call("restore_version", sequence=first)
 		self.assertIs(self.polled()["building"], False)
 
