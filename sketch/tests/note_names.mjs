@@ -1,5 +1,6 @@
 // The owner's Viewer on a Cases page whose cards sit in the slot of a plain `Section` wrapper (test_note_names.py).
-// Reads the hover tag on a card's words, its Button and the Section's heading. Then leaves a note on each of the three,
+// Reads the hover tag on the Send button of an open Share dialog (a frappe-ui Dialog's own action), then, the dialog
+// closed, on a card's words, its Button and the Section's heading. Then leaves a note on each of the three,
 // with the heading of each note's box, and prints the notes list and the text Copy prompt puts on the clipboard.
 //
 //   node note_names.mjs <playwright entry> <host> <port> <sid> <viewer path> [evidence dir]
@@ -32,11 +33,6 @@ try {
 	await frame.getByText('Brand refresh').waitFor({ timeout: BOOT_MS })
 	await sleep(400)
 
-	const bar = page.getByRole('toolbar', { name: 'Annotate' })
-	await page.getByRole('button', { name: 'Annotate' }).first().click()
-	await bar.getByText('Note', { exact: true }).first().click()
-	await sleep(700)
-
 	// The hover tag over an element, with Note on.
 	async function tag(loc) {
 		const r = await loc.first().boundingBox()
@@ -44,7 +40,28 @@ try {
 		await sleep(400)
 		return page.locator('[data-hover-tag]').first().innerText()
 	}
+
+	// The dialog opens before any tool is on: with Note on, a press in the page picks instead.
+	await frame.getByRole('button', { name: 'Share' }).click()
+	const send = frame.getByRole('button', { name: 'Send' })
+	await send.waitFor({ timeout: 5000 })
+	await sleep(400)
+	const bar = page.getByRole('toolbar', { name: 'Annotate' })
+	await page.getByRole('button', { name: 'Annotate' }).first().click()
+	await bar.getByText('Note', { exact: true }).first().click()
+	await sleep(700)
+	const dialogButton = await tag(send)
+	// Escape puts the tool down, then closes the dialog; Note goes back on for the rest.
+	for (let i = 0; i < 3 && (await send.isVisible()); i++) {
+		await page.evaluate(() => document.activeElement?.blur?.())
+		await page.keyboard.press('Escape')
+		await sleep(400)
+	}
+	await bar.getByText('Note', { exact: true }).first().click()
+	await sleep(700)
+
 	answer.tags = {
+		dialogButton,
 		words: await tag(frame.getByText('Brand refresh', { exact: true })),
 		heading: await tag(frame.getByRole('heading', { name: 'Cards' })),
 		button: await tag(frame.getByRole('button', { name: 'Open board' })),

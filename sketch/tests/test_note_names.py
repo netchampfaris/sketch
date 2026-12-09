@@ -41,14 +41,18 @@ defineProps<{ title: string }>()
 """
 
 CASES = """<script setup lang="ts">
-import { Button } from 'frappe-ui'
+import { ref } from 'vue'
+import { Button, Dialog } from 'frappe-ui'
 import Section from '../components/Section.vue'
 
 const cards = ['Quarterly plan', 'Brand refresh', 'Support macros']
+const share = ref(false)
 </script>
 
 <template>
   <div class="mx-auto max-w-3xl p-8">
+    <Button class="mb-4" label="Share" @click="share = true" />
+    <Dialog v-model="share" title="Share board" :actions="[{ label: 'Send', variant: 'solid' }]" />
     <Section title="Cards">
       <div class="grid grid-cols-3 gap-3">
         <div v-for="c in cards" :key="c" class="rounded border border-outline-gray-2 p-3">
@@ -137,10 +141,11 @@ class TestNoteNames(IntegrationTestCase):
 		self.assertNotIn("Path: App > Section", prompt, self.say())
 
 	def test_the_hover_tag_leads_with_the_name_the_note_gets(self):
-		"""A frappe-ui component adds its kind after a middle dot; a plain element is the component alone."""
+		"""A frappe-ui component adds its kind after a middle dot, the nearest one (a Dialog's own action is a Button);
+		a plain element is the component alone."""
 		self.assertEqual(
 			self.answer["tags"],
-			{"words": "Cases", "button": "Cases · Button", "heading": "Section"},
+			{"dialogButton": "Cases · Button", "words": "Cases", "button": "Cases · Button", "heading": "Section"},
 			self.say(),
 		)
 

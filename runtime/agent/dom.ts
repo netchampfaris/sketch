@@ -426,7 +426,7 @@ export function tagOf(el: Element): string {
   for (const inst of authorsOf(el)) {
     const name = nameOfType(inst.type)
     if (!name || FILE_OF.has(name)) break
-    if (LIB.has(name)) kind = name
+    if (LIB.has(name) && !kind) kind = name
   }
   if (!owner) return kind || el.tagName.toLowerCase()
   return kind ? `${owner} · ${kind}` : owner
