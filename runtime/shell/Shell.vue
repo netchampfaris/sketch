@@ -29,6 +29,9 @@ const props = defineProps<{ boot: ShellBoot }>()
 
 // The statuses that paint boot.js's status screen instead of the Prototype.
 const STATUS_SCREENS = ['empty', 'compile-failed', 'link-failed', 'boot-failed']
+// `errors` mounted the Prototype, but a first render that threw leaves the page empty and boot.js paints the screen
+// then too. It keeps the toolbar, so it is not in the list above.
+const WORDED = [...STATUS_SCREENS, 'errors']
 
 const frame = shallowRef<HTMLIFrameElement | null>(null)
 initTheme(props.boot.prototype_theme, !!props.boot.me)
@@ -86,6 +89,7 @@ function frameUrl() {
 }
 
 function reloadFrame() {
+	frameStatus = ''
 	frameGone()
 	src.value = frameUrl()
 	generation.value++
@@ -97,10 +101,8 @@ const handlers: { [K in keyof FromFrame]?: (d: FromFrame[K]) => void } = {
 		// The options new to this reader, for the "New" badge on their tiles: option values, nothing about anyone.
 		const fresh = freshOptions()
 		if (fresh.length) post('display', { newOptions: fresh })
-		if (STATUS_SCREENS.includes(status)) {
-			const owner = props.boot.role === 'owner'
-			post('copy', { owner, reloads: owner && !!props.boot.rev })
-		}
+		frameStatus = status
+		if (WORDED.includes(status)) sendCopy()
 	},
 	route: ({ fullPath }) => {
 		if (!fullPath.startsWith('/')) return
@@ -135,6 +137,19 @@ function onHashChange() {
 	post('nav', { path })
 }
 
+// What the frame's status screen says: who reads it, and whether the agent is still building (sketch/build_state.py).
+// The owner's poller keeps `building` current; a visitor keeps the state at load.
+let building = !!props.boot.building
+let frameStatus = ''
+function sendCopy() {
+	const owner = props.boot.role === 'owner'
+	post('copy', { owner, reloads: owner && !!props.boot.rev, building })
+}
+function onBuilding(next: boolean) {
+	building = next
+	if (WORDED.includes(frameStatus)) sendCopy()
+}
+
 let live: LiveReload | null = null
 // The variant writes (Make default, Keep only this, Delete variant) reload the frame and hold the live reload meanwhile.
 initActions({
@@ -151,7 +166,8 @@ onMounted(() => {
 	window.addEventListener('message', onMessage)
 	window.addEventListener('hashchange', onHashChange)
 	// Only the owner has an agent writing to the tree, and only the owner's page carries a baseline.
-	if (props.boot.role === 'owner' && props.boot.rev) live = startLiveReload(props.boot.slug, props.boot.rev, reloadFrame)
+	if (props.boot.role === 'owner' && props.boot.rev)
+		live = startLiveReload(props.boot.slug, props.boot.rev, reloadFrame, building, onBuilding)
 	// Only the owner's boot carries `moved`. It stays until they dismiss it (MovedNotice.vue).
 	if (boot.moved)
 		toast.custom(markRaw(MovedNotice), {

@@ -5,12 +5,21 @@
 // A write from the shell's own chrome (Make default and the rest, actions.ts) reloads the frame itself. It holds
 // the poll while it is in flight, and its release moves the baseline to the revision the write left, so the
 // change is one reload and a poll that was already out when the write began can't add a second.
+//
+// The same answer carries `building`: whether the agent is still at work (sketch/build_state.py). `onBuilding` hears
+// each change of it, so a page that does not open turns from "building" to "needs a fix" without a reload.
 const POLL_MS = 2000 // a stat walk on the server, cheap to answer
 const POLL_MAX_MS = 30000 // the ceiling the backoff climbs to after failures
 
 export type LiveReload = { stop: () => void; hold: () => Promise<() => Promise<void>> }
 
-export function startLiveReload(slug: string, baseline: string, reload: () => void): LiveReload {
+export function startLiveReload(
+	slug: string,
+	baseline: string,
+	reload: () => void,
+	building = false,
+	onBuilding: (building: boolean) => void = () => {},
+): LiveReload {
 	let rev = baseline
 	let wait = POLL_MS
 	let timer: ReturnType<typeof setTimeout> | null = null
@@ -33,9 +42,17 @@ export function startLiveReload(slug: string, baseline: string, reload: () => vo
 		const url = `/api/method/sketch.api.prototype_revision?slug=${encodeURIComponent(slug)}`
 		const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' } })
 		if (!response.ok) throw new Error(String(response.status))
-		const next = (await response.json())?.message?.rev
+		const message = (await response.json())?.message
+		const next = message?.rev
 		if (typeof next !== 'string' || !next) throw new Error('no revision')
+		hearBuilding(message?.building === true)
 		return next
+	}
+
+	function hearBuilding(next: boolean) {
+		if (next === building) return
+		building = next
+		onBuilding(next)
 	}
 
 	async function poll() {
