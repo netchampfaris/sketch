@@ -5,6 +5,7 @@ import FlowHeading from './FlowHeading.vue'
 import FlowScreens from './FlowScreens.vue'
 import ScreenTiles from './ScreenTiles.vue'
 import StateDrawing from './StateDrawing.vue'
+import { enter } from './enter'
 import { GROWS, IDEA_EXAMPLE, STATES, type Brief, type Step } from '../../newPrompt'
 
 /** One question, in frappe-ui's own fields. Enter goes on; Shift Enter breaks a line. */
@@ -21,13 +22,6 @@ const ASK: Record<Step, { title: string; help: string }> = {
 const STATE_TILES = STATES.map((one) => ({ id: one.value, name: one.value, hint: one.meaning }))
 const ask = computed(() => ASK[props.step])
 const picked = computed(() => (props.step === 'screens' && props.brief.kinds.length ? `${props.brief.kinds.length} selected` : ''))
-
-function enter(event: KeyboardEvent, then: () => void): void {
-  // Enter that finishes a word being composed is not an answer.
-  if (event.isComposing) return
-  event.preventDefault()
-  then()
-}
 
 function toggle(state: string): void {
   const had = props.brief.states.includes(state)
