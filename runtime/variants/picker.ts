@@ -78,13 +78,18 @@ function uniqueSlugs(pages: PageModel[]): PageModel[] {
   const taken = new Set(pages.map((p) => p.slug))
   return pages.map((p) => {
     if (keeper.get(p.slug) === p) return p
-    const base = `${p.slug}-${slugOf(p.path) || 'home'}`
+    const base = suffixed(p.slug, p.path)
     let slug = base
     for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`
     taken.add(slug)
     return { ...p, slug, aliases: [...p.aliases, { path: p.path, slug: p.slug }] }
   })
 }
+
+const suffixed = (slug: string, path: string) => `${slug}-${slugOf(path) || 'home'}`
+// Whether `slug` may name the page of route `path`, whose title slug is `was`, before uniqueSlugs has run: `was`, or the
+// slug uniqueSlugs would rename it to.
+export const mayName = (slug: string, was: string, path: string) => slug === was || slug.startsWith(suffixed(was, path))
 
 // The page a `set:` or `opt:` link names: by slug, else by an old slug it kept, and of those the one that lists the set.
 function pageWithSet(pages: PageModel[], slug: string, key: string) {

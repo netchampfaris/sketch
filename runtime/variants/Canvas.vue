@@ -16,7 +16,7 @@ import type { TileHit, TileSpot } from './bridge'
 import { fullOptionId, layoutPick } from './layout'
 import { linePath } from './tree'
 import type { PageModel, StateInfo, TileBox } from './layout'
-import { fallbackPick, foldRoutes, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
+import { fallbackPick, foldRoutes, mayName, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, nextFrames, pagesModel, session } from './snapshot'
 import type { Snap } from './snapshot'
@@ -222,12 +222,14 @@ async function discover() {
   const records = (router.options.routes as any[]).filter((r) => r.component && !r.path.includes(':'))
   let pages: PageModel[] = []
   const here = raw.value
+  // A lone set is kept here only on the route the pick may name, so it never adds to an unrelated page's size in foldRoutes.
+  const [hereSlug, hereKey] = here.startsWith('set:') ? here.slice(4).split('/') : []
   for (const r of records) {
     if (!alive) return
     const snap = await runJob(r.path, makeSandbox(null))
     cache[keyOf(`${r.path}|default`)] = snap
     const sets = snap.reg.sets
-      .filter((s) => s.path === r.path && (isChoice(s.options) || (here.startsWith('set:') && here.endsWith(`/${s.key}`))))
+      .filter((s) => s.path === r.path && (isChoice(s.options) || (hereKey === s.key && mayName(hereSlug, slugOfRoute(r), r.path))))
       .map((s) => ({ key: s.key, label: s.label, name: s.name, file: s.file, options: s.options, meta: snap.sets.find((m) => m.key === s.key) ?? null }))
     // A component state belongs to its set option, and shows there. One whose option is no longer in a set (after Keep only
     // this) shows on its page.
