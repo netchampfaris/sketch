@@ -34,7 +34,7 @@ import {
 	topModal,
 	type Redline,
 } from './dom'
-import type { BoxInfo, FromFrame, Pick, Rect, RevealStep, ToFrame } from '../shared/protocol'
+import type { BoxInfo, FromFrame, Pick, Rect, RevealStep, Seek, ToFrame } from '../shared/protocol'
 import { elOf, refOf } from './refs'
 import { watchOpeners } from './openers'
 import type { DemoPick } from '../shared/picks'
@@ -272,6 +272,18 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		if (first) return first === el
 		return !!s?.tag && isLookAlike(el, tracked.map[id], s, near)
 	}
+	// A selector's element for a jump or a scroll: where tracking has it now when it tracks the same pin, else found
+	// near where tracking last saw it, else near where it was saved (`at`, which a scroll since has moved).
+	function liveOf(sel: string, s: Seek | undefined): Element | null {
+		const key = JSON.stringify(s)
+		const ids = Object.keys(tracked.map).filter((id) => tracked.map[id] === sel && JSON.stringify(tracked.seek?.[id]) === key)
+		for (const id of ids) {
+			const el = elementOf(id)
+			if (el) return el
+		}
+		const id = ids.find((k) => seen.has(k))
+		return findOn(sel, s, id ? seen.get(id) : s?.at)
+	}
 	function measure() {
 		const map: Record<string, Rect | null> = {}
 		const named: Record<string, string> = {}
@@ -364,7 +376,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		resolve(d: ToFrame['resolve']) {
 			const map: Record<string, Rect | null> = {}
 			for (const sel of d.selectors) {
-				const el = findOn(sel, d.seek?.[sel])
+				const el = liveOf(sel, d.seek?.[sel])
 				map[sel] = drawn(el) ? toRect(el.getBoundingClientRect()) : null
 			}
 			post('rects', { req: d.req, map })
@@ -381,7 +393,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 			schedule()
 		},
 		scrollTo(d: ToFrame['scrollTo']) {
-			findOn(d.selector, d.seek)?.scrollIntoView({ block: 'center', behavior: d.smooth ? 'smooth' : 'auto' })
+			liveOf(d.selector, d.seek)?.scrollIntoView({ block: 'center', behavior: d.smooth ? 'smooth' : 'auto' })
 		},
 		routed: schedule,
 	}
