@@ -9,9 +9,11 @@
          Pin's asset path. The renderer serves this document from
          /u/<username>/<slug>, so a relative URL asks the wrong directory. -->
 
-    <!-- Layer 1: precompiled frappe-ui CSS. Components are styled at first paint. -->
-    <link rel="stylesheet" href="RUNTIME/frappe-ui.css" />
-    <link rel="stylesheet" href="RUNTIME/frappe-ui-components.css" />
+    <!-- Layer 1: precompiled frappe-ui CSS. Components are styled at first paint. Each name carries its own
+         content hash, stamped by build.sh like boot.js's: the files are cached for a year, so a changed
+         stylesheet has to be a changed URL or a warm client keeps the old one. -->
+    <link rel="stylesheet" href="RUNTIME/frappe-ui.css?v=CSS_VERSION" />
+    <link rel="stylesheet" href="RUNTIME/frappe-ui-components.css?v=COMPONENTS_VERSION" />
 
     <script type="importmap">
       {
