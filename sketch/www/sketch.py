@@ -160,6 +160,8 @@ def _sign_in_location(request) -> str:
 	SIGN_IN_TRIED_MAX_AGE, which breaks a loop, or when the site has no single
 	provider, or when building the URL fails. /login lists what there is.
 	"""
+	# Looked up at call time, not bound at import, so a test that patches
+	# `sketch.api.sign_in_url` reaches this call too.
 	from sketch.api import sign_in_url
 
 	cookies = getattr(request, "cookies", None) or {}

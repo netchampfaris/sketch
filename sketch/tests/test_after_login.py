@@ -64,11 +64,18 @@ class BounceCase(IntegrationTestCase):
 
 	# ------------------------------------------------------------- probes
 
-	def bounce(self, full_path: str, provider_url: str | None = None, cookies: dict | None = None) -> str:
+	def bounce(
+		self,
+		full_path: str,
+		provider_url: str | None = None,
+		cookies: dict | None = None,
+		side_effect: Exception | None = None,
+	) -> str:
 		"""Run the guard for one request path. Returns the redirect target.
 
 		`provider_url` stands in for `sketch.api.sign_in_url`: None is a site
 		with no single provider, which is where these cases start.
+		`side_effect`, when given, is raised by `sign_in_url` instead.
 
 		`_redirect_to_sign_in` always raises, the way a `get_context` leaves a
 		page. Core reads `flags.redirect_location` in its exception handler.
@@ -76,7 +83,7 @@ class BounceCase(IntegrationTestCase):
 		frappe.local.flags.redirect_location = None
 		request = SimpleNamespace(full_path=full_path, cookies=cookies or {})
 		with (
-			mock.patch("sketch.api.sign_in_url", return_value=provider_url),
+			mock.patch("sketch.api.sign_in_url", return_value=provider_url, side_effect=side_effect),
 			self.assertRaises(frappe.Redirect) as raised,
 		):
 			sketch_page._redirect_to_sign_in(request)
@@ -210,13 +217,5 @@ class TestSignInBounce(BounceCase):
 		self.assertIsNone(self.tried())
 
 	def test_a_failing_provider_falls_back_to_login(self):
-		frappe.local.flags.redirect_location = None
-		request = SimpleNamespace(full_path="/settings?", cookies={})
-		with (
-			mock.patch("sketch.api.sign_in_url", side_effect=RuntimeError("no rauth")),
-			self.assertRaises(frappe.Redirect),
-		):
-			sketch_page._redirect_to_sign_in(request)
-
-		self.assertEqual(frappe.local.flags.redirect_location, "/login")
+		self.assertEqual(self.bounce("/settings?", side_effect=RuntimeError("no rauth")), "/login")
 		self.assertIsNone(self.tried())

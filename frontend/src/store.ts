@@ -197,14 +197,27 @@ export function isSafePath(path: string): boolean {
   )
 }
 
+/**
+ * Write a cookie the server reads too, for the whole site. SameSite=Lax lets it ride the top-level GET back from the
+ * provider, and `secure` follows the page's scheme, the same rules as `_set_cookie` in `sketch/www/sketch.py`.
+ */
+function writeCookie(name: string, value: string, maxAge: number): void {
+  const secure = window.location.protocol === 'https:' ? '; secure' : ''
+  document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax${secure}`
+}
+
+/** A cookie's raw value, still encoded, or undefined when the browser has none by that name. */
+function readCookie(name: string): string | undefined {
+  const prefix = `${name}=`
+  const entry = document.cookie.split('; ').find((one) => one.startsWith(prefix))
+  return entry?.slice(prefix.length)
+}
+
 /** Remember where to come back to after login. Stores nothing unsafe. */
 export function rememberAfterLogin(path: string): void {
   if (!isSafePath(path)) return
 
-  const secure = window.location.protocol === 'https:' ? '; secure' : ''
-  document.cookie =
-    `${AFTER_LOGIN_COOKIE}=${encodeURIComponent(path)}` +
-    `; path=/; max-age=${AFTER_LOGIN_MAX_AGE}; samesite=lax${secure}`
+  writeCookie(AFTER_LOGIN_COOKIE, encodeURIComponent(path), AFTER_LOGIN_MAX_AGE)
 }
 
 /**
@@ -215,14 +228,13 @@ export function rememberAfterLogin(path: string): void {
  * second visit.
  */
 export function takeAfterLogin(): string {
-  const prefix = `${AFTER_LOGIN_COOKIE}=`
-  const entry = document.cookie.split('; ').find((one) => one.startsWith(prefix))
+  const raw = readCookie(AFTER_LOGIN_COOKIE)
   document.cookie = `${AFTER_LOGIN_COOKIE}=; path=/; max-age=0`
-  if (!entry) return ''
+  if (raw === undefined) return ''
 
   let path = ''
   try {
-    path = decodeURIComponent(entry.slice(prefix.length))
+    path = decodeURIComponent(raw)
   } catch {
     // A half-written or hand-edited cookie is not a path.
     return ''
@@ -309,13 +321,12 @@ function signInLocation(): Promise<string> {
 }
 
 async function findSignInLocation(): Promise<string> {
-  if (document.cookie.split('; ').some((one) => one.startsWith(`${SIGN_IN_TRIED_COOKIE}=`))) return '/login'
+  if (readCookie(SIGN_IN_TRIED_COOKIE) !== undefined) return '/login'
 
   const url = await signInUrl.reload()
   if (signInUrl.error || typeof url !== 'string' || !url) return '/login'
 
-  const secure = window.location.protocol === 'https:' ? '; secure' : ''
-  document.cookie = `${SIGN_IN_TRIED_COOKIE}=1; path=/; max-age=${SIGN_IN_TRIED_MAX_AGE}; samesite=lax${secure}`
+  writeCookie(SIGN_IN_TRIED_COOKIE, '1', SIGN_IN_TRIED_MAX_AGE)
   return url
 }
 
