@@ -240,20 +240,20 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	// ---- Tracking: the rects of what the shell draws on, kept fresh ------------------------------
 	// Finding an element again reads its words and walks the component tree, so it is done when the page changed, not
 	// on every scroll: until then each id keeps the element it found. Once the page changed, an element still drawn
-	// that still agrees with its pin is kept, and an id with none looks again only when elements came or went. `seen`:
-	// the middle of each id's element where it was last drawn, which a look-alike must be near (dom.ts findOn).
+	// that still agrees with its pin is kept, and an id with none looks again. Changed words count (Vue sets a text
+	// node's data), so a pin lost when its button said "Following" comes back at "Follow". `seen`: the middle of each
+	// id's element where it was last drawn, which a look-alike must be near (dom.ts findOn).
 	let tracked: ToFrame['track'] = { map: {}, refs: {}, near: {} }
 	let lastTrack = ''
 	let found = new Map<string, Element | null>()
 	const seen = new Map<string, { x: number; y: number }>()
 	let stale = true
-	let added = true
 	const labels = new WeakMap<Element, string>()
 	function elementOf(id: string): Element | null {
 		if (found.has(id)) {
 			const el = found.get(id)!
 			if (!stale && (!el || drawn(el))) return el
-			if (el ? drawn(el) && stillIts(id, el) : !added) return el
+			if (el && drawn(el) && stillIts(id, el)) return el
 		}
 		const s = tracked.seek?.[id]
 		const el = elOf(tracked.refs[id]) ?? findOn(tracked.map[id], s, seen.get(id) ?? s?.at)
@@ -294,7 +294,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 			const on = el ?? stand
 			if (modal && on && isBehind(on, modal)) behind.push(id)
 		}
-		stale = added = false
+		stale = false
 		const key = JSON.stringify([map, near, behind])
 		if (key !== lastTrack) {
 			lastTrack = key
@@ -328,7 +328,6 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	new MutationObserver((list) => {
 		if (list.every((m) => isOurs(m.target))) return
 		stale = true
-		if (list.some((m) => m.type === 'childList' && !isOurs(m.target))) added = true
 		if (wait) return
 		wait = window.setTimeout(() => {
 			wait = 0
@@ -359,7 +358,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		track(d: ToFrame['track']) {
 			tracked = d
 			lastTrack = ''
-			stale = added = true
+			stale = true
 			measure()
 		},
 		resolve(d: ToFrame['resolve']) {
