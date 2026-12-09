@@ -97,11 +97,12 @@ function pageWithSet(pages: PageModel[], slug: string, key: string) {
   return named.find((p) => p.sets.some((s) => s.key === key)) ?? named[0]
 }
 const byPath = (pages: PageModel[], path: string) => pages.find((p) => p.path === path) ?? pages.find((p) => p.aliases.some((a) => a.path === path))
+const mainOf = (pages: PageModel[], p: PageModel | undefined) => (p?.main ? pages.find((x) => x.path === p.main) : undefined)
 
 // The view that shows a set of a route: its page's, or the main page's when the set is listed there.
 export function setView(pages: PageModel[], path: string, key: string): string | null {
   const here = byPath(pages, path)
-  const page = here?.sets.some((s) => s.key === key) ? here : pages.find((p) => p.path === here?.main)
+  const page = here?.sets.some((s) => s.key === key) ? here : mainOf(pages, here)
   return page ? `set:${page.slug}/${key}` : null
 }
 
@@ -132,8 +133,8 @@ export function parsePick(raw: string, pages: PageModel[]): Pick | null {
 // none), else the current page, else the first item.
 export function fallbackPick(pages: PageModel[], path: string): string | null {
   const here = byPath(pages, path)
-  const withSets = here?.sets.length ? here : pages.find((p) => p.path === here?.main && p.sets.length)
-  if (withSets) return `set:${withSets.slug}/${withSets.sets[0].key}`
+  const withSets = here?.sets.length ? here : mainOf(pages, here)
+  if (withSets?.sets.length) return `set:${withSets.slug}/${withSets.sets[0].key}`
   if (here?.states.length) return `page:${here.path}`
   return pickItems(pages)[0]?.value ?? null
 }
