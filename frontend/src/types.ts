@@ -75,7 +75,16 @@ export interface Prototype {
   editors?: SharePerson[]
   /** Null when nothing is new. Absent on rows the gallery does not draw for a person. */
   new?: PrototypeNew | null
+  /** The newest paths the agent wrote since its last commit, newest last. Owned rows only (`list_prototypes`). */
+  writing?: string[]
+  /** False until the Prototype has a version: one the agent made over MCP and has not committed yet. Owned rows only. */
+  committed?: boolean
+  /** Uncommitted or with pending writes, and written to in the last half hour: the agent is still at it. Owned rows only. */
+  building?: boolean
 }
+
+/** The first-use steps after the prompt is copied (`ConnectStatus.vue`). */
+export type ConnectStep = 'Waiting' | 'Building' | 'Arrival'
 
 /** A person as the Share dialog and the shared cards draw them. */
 export interface SharePerson {

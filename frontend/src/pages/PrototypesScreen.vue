@@ -5,23 +5,28 @@
  * No visible title (decision 79): one toolbar row, then one grid of cards,
  * newest update first: the user's own and the ones shared with them.
  * Shared is what somebody invited them to, plus what they only commented on.
- * Tabs "All · Mine · Shared" show only while there is something shared, and a
- * search sits beside them once the tab holds more than ten. The page opens on
+ * Tabs "All · Mine · Shared" show whenever there is at least one prototype, so
+ * Shared is findable before anything is shared, and a search sits beside them
+ * once the tab holds more than ten. The page opens on
  * Mine, unless the person has nothing of their own yet: then it opens on All, so
  * the shared ones show instead of an empty Mine.
  *
  * The screen also polls, because this is the screen a new user watches while
  * the agent writes its first Prototype. See the polling block below.
+ *
+ * First use takes the place of the grid (`FirstUseConnect.vue`): connect the
+ * agent, wait for it, watch it build, then open what it built. See `firstUse`.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Skeleton, TabButtons, TextInput, useCall } from 'frappe-ui'
+import FirstUseConnect from '../components/FirstUseConnect.vue'
 import NewPrototypeDialog from '../components/NewPrototypeDialog.vue'
 import PrototypeCard from '../components/PrototypeCard.vue'
 import SharedCard from '../components/SharedCard.vue'
 import { usePoll } from '../poll'
-import { conversationPrototypes, method, prototypes, session, sharedPrototypes } from '../store'
-import type { Prototype, SharedPrototype } from '../types'
+import { agentToken, conversationPrototypes, method, prototypes, session, sharedPrototypes } from '../store'
+import type { ConnectStep, Prototype, SharedPrototype } from '../types'
 
 const showPicker = ref(false)
 
@@ -62,9 +67,9 @@ const requested = computed<Tab | null>(() => {
  */
 const landing = ref<Tab>('mine')
 
-/** There is no Shared tab to land on while nothing is shared, so a stale `?tab=shared` reads as Mine. */
+/** There is no Shared tab to land on while there are no tabs, so a stale `?tab=shared` reads as Mine. */
 const tab = computed<Tab>(() => {
-  if (requested.value === 'shared' && !shared.value.length) return 'mine'
+  if (requested.value === 'shared' && !showTabs.value) return 'mine'
   return requested.value ?? landing.value
 })
 
@@ -77,7 +82,11 @@ const tabModel = computed<Tab>({
   },
 })
 
-const showTabs = computed(() => shared.value.length > 0)
+/** Nothing of the person's own and nothing shared: the gallery's first use. */
+const setup = computed(() => !items.value.length && !shared.value.length)
+
+/** At least one prototype, of their own or shared. An empty gallery has nothing to switch between. */
+const showTabs = computed(() => !setup.value)
 
 const counts = computed<Record<Tab, number>>(() => ({
   all: items.value.length + shared.value.length,
@@ -110,13 +119,6 @@ const visible = computed(() =>
     : tabItems.value,
 )
 
-/**
- * The empty state's title. A user with prototypes shared to them but none of their own sees it on Mine only, so the
- * sentence is about them and not about the product.
- */
-const emptyTitle = computed(() =>
-  tab.value === 'mine' && shared.value.length ? 'No prototypes of your own yet' : 'No prototypes yet',
-)
 
 /**
  * True until the first list lands. It latches, and it is not a computed over
@@ -147,25 +149,113 @@ watch(
 /**
  * True once an agent has called /mcp with a good token (plan v2, step 1.5).
  *
- * Read from `session`, never from `get_agent_token`: that call mints a token
- * as a side effect, and rendering a screen must never mint one. `has_token`
- * is the wrong signal for the same reason.
+ * Read from `session`, and from `agentToken` once the connect card has loaded it, never by calling `get_agent_token`
+ * to find out: that call mints a token as a side effect, and rendering a screen must never mint one. `has_token` is the
+ * wrong signal for the same reason. A prototype of their own also says an agent got in.
  */
-const connected = computed(() => Boolean(session.data?.last_used))
+const connected = computed(() =>
+  Boolean(agentToken.data?.last_used || session.data?.last_used || items.value.length),
+)
+
+/** True from "Copy prompt" until the agent arrives. The poll reads the token while it is set. */
+const waiting = ref(false)
 
 /**
- * The empty state says the one thing a new user must do next, and only that.
- *
- * Sketch has no editor, so an empty gallery is normal, not an error. Which
- * sentence shows depends on whether an agent has ever reached /mcp: before
- * that, creating a Prototype gives the user an empty page and nothing to do
- * with it.
+ * The empty state says the one thing a person must do next, and only that. Sketch has no editor, so an empty gallery
+ * is normal, not an error. Connected with nothing yet, it carries the one create action itself (`emptyHere`).
  */
-const emptyBody = computed(() =>
-  connected.value
-    ? 'Sketch has no editor. Your own agent writes the prototypes over MCP.'
-    : 'Sketch has no editor. Connect an agent first, then ask it to build something.',
+const emptyTitle = computed(() => {
+  if (setup.value && connected.value) return 'Create your first prototype'
+  if (tab.value === 'shared') return 'No shared prototypes yet'
+  return tab.value === 'mine' && shared.value.length ? 'No prototypes of your own yet' : 'No prototypes yet'
+})
+const emptyBody = computed(() => {
+  if (tab.value === 'shared') return 'Prototypes other people share with you show up here.'
+  if (!connected.value) return 'Sketch has no editor. Connect an agent first, then ask it to build something.'
+  return setup.value
+    ? 'Describe it and your agent builds it.'
+    : 'Sketch has no editor. Your own agent writes the prototypes over MCP.'
+})
+
+/** The empty state carries its own New prototype button, so the toolbar's steps aside. */
+const emptyHere = computed(() => connected.value && !tabItems.value.length && tab.value !== 'shared')
+
+// ------------------------------------------------------------------ first use
+// Until the first prototype is open, the gallery is a short guided column instead of a grid:
+//
+// - Not connected: no agent has reached /mcp. The connect card.
+// - Waiting: "Copy prompt" was clicked and still no agent. The card, and a waiting line under it.
+// - Connected, nothing built: the ordinary empty state, "Create your first prototype".
+// - Building: the only prototype is still being written. Either the agent made it over MCP and has not committed yet
+//   (`committed` false), or this person is watching their first one and the agent has written since its last commit.
+//   Either only while the agent wrote in the last half hour (`building`), so a build it abandoned does not spin forever.
+// - Arrival: the first prototype is committed. Its card with Open, until it is opened or removed.
+//
+// Arrival needs to know that this person was in first use, and that they have not opened it yet. The server keeps
+// neither, so the browser does, per user: "watching" from the first time this screen showed first use, "done" once
+// Open was clicked. Without the mark a person who has had one prototype for weeks would be greeted as new.
+
+type FirstUseMark = 'watching' | 'done'
+
+const markKey = computed(() => `sketch-first-use:${session.data?.user ?? ''}`)
+const mark = ref<FirstUseMark | null>(null)
+
+function readMark(key: string): FirstUseMark | null {
+  try {
+    const value = window.localStorage.getItem(key)
+    return value === 'watching' || value === 'done' ? value : null
+  } catch {
+    return null
+  }
+}
+
+function setMark(value: FirstUseMark): void {
+  mark.value = value
+  try {
+    window.localStorage.setItem(markKey.value, value)
+  } catch {
+    // A blocked store only means the arrival may not show again after a reload.
+  }
+}
+
+watch(markKey, (key) => (mark.value = readMark(key)), { immediate: true })
+
+/** The person's only prototype, while nothing is shared with them. */
+const only = computed(() => (items.value.length === 1 && !shared.value.length ? items.value[0] : null))
+
+const firstUse = computed<'Not connected' | ConnectStep | null>(() => {
+  if (firstLoad.value) return null
+  if (setup.value) return connected.value ? null : waiting.value ? 'Waiting' : 'Not connected'
+  const first = only.value
+  if (!first) return null
+  if (first.building && (!first.committed || mark.value === 'watching')) return 'Building'
+  return mark.value === 'watching' ? 'Arrival' : null
+})
+
+watch(
+  () => !firstLoad.value && (setup.value || firstUse.value === 'Building'),
+  (inFirstUse) => {
+    if (inFirstUse && !mark.value) setMark('watching')
+  },
+  { immediate: true },
 )
+
+// The connect card needs the token for its prompt. Only while the card is on screen, so it is minted only there.
+watch(
+  () => firstUse.value === 'Not connected' || firstUse.value === 'Waiting',
+  (card) => {
+    if (card && !agentToken.data?.token) agentToken.reload()
+  },
+  { immediate: true },
+)
+
+/** Open the first prototype in a new tab, like every other way into the Viewer, and end the arrival. */
+function openFirst(): void {
+  const first = only.value
+  if (!first) return
+  setMark('done')
+  window.open(first.viewer_path, '_blank', 'noopener')
+}
 
 // ------------------------------------------------------------------ polling
 // A Prototype the agent has just written must appear here without a reload
@@ -182,9 +272,8 @@ const emptyBody = computed(() =>
 // loop used to reload `session` on every tick too, so an unconnected user, who
 // is exactly the user that leaves this screen open, paid two requests every
 // four seconds. `connected` is read once at boot instead (`App.vue`,
-// `session.reload()`). It only picks the empty state's sentence, and the
-// arrival the user is waiting for replaces that whole empty state with the
-// grid.
+// `session.reload()`), and the token is read on a tick only between "Copy
+// prompt" and the agent's first request (`waiting`).
 //
 // The backoff and the visibility rule live in `poll.ts`.
 const POLL_MS = 4000
@@ -284,6 +373,12 @@ usePoll(
     // is, because the rows on screen are the last good answer, and reports
     // false (silent, like the Viewer's poller) so the poll backs off.
     let ok = true
+    if (waiting.value && !connected.value) {
+      await agentToken.reload()
+      if (!alive()) return
+      // `reload()` resolves on a failed request, so the error ref is the only signal.
+      ok = !agentToken.error
+    }
     for (const check of checks) {
       const read = await check(alive)
       if (read === null) return
@@ -308,14 +403,17 @@ onMounted(() => {
   <div class="px-3 pb-10 pt-6 sm:px-5">
     <!--
       One toolbar: the tabs on the left; the search (once the tab holds more than ten) and "New prototype" on the right
-      edge. All 28px, so the row is one height whatever is in it. With nothing shared there are no tabs and the right
-      group keeps the right edge.
+      edge. All 28px, so the row is one height whatever is in it. With no prototype at all there are no tabs.
 
-      "New prototype" is the one action on this screen (DESIGN.md principle 3) and it is here in every state, the empty
-      one too: hiding it while the list was empty left a user with no way to make one (finding 4.5), so the empty state
-      below never repeats it. It waits for the first list only so the row does not offer an action over skeleton cards.
+      "New prototype" is the one action on this screen (DESIGN.md principle 3), and there is always exactly one: here,
+      or in the empty state below while a connected person has nothing in the tab (`emptyHere`). An empty gallery then
+      has no toolbar at all. It waits for the first list only so the row does not offer an action over skeleton cards,
+      and first use has no toolbar: its column is the whole page.
     -->
-    <div v-if="!firstLoad" class="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+    <div
+      v-if="!firstLoad && !firstUse && !(emptyHere && setup)"
+      class="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+    >
       <TabButtons v-if="showTabs" v-model="tabModel" :options="tabs" size="sm">
         <template #suffix="{ button }">
           <span class="ml-1 tabular-nums text-ink-gray-5">{{ counts[button.value as Tab] }}</span>
@@ -331,7 +429,14 @@ onMounted(() => {
         >
           <template #prefix><span class="lucide-search size-4 text-ink-gray-5" aria-hidden="true" /></template>
         </TextInput>
-        <Button icon-left="lucide-plus" label="New prototype" theme="gray" variant="subtle" @click="showPicker = true" />
+        <Button
+          v-if="!emptyHere"
+          icon-left="lucide-plus"
+          label="New prototype"
+          theme="gray"
+          variant="subtle"
+          @click="showPicker = true"
+        />
       </div>
     </div>
 
@@ -355,37 +460,34 @@ onMounted(() => {
       </div>
     </div>
 
-    <div
-      v-else-if="!tabItems.length"
-      class="flex flex-col items-center justify-center gap-3 py-16 text-center"
-    >
-      <span
-        class="grid size-12 place-items-center rounded-full bg-surface-gray-2 text-ink-gray-5"
-      >
+    <FirstUseConnect
+      v-else-if="firstUse"
+      :prototype="only"
+      :step="firstUse"
+      @copy="waiting = true"
+      @open="openFirst"
+    />
+
+    <!--
+      Icon to title 12px, title to line 4px, line to the button 24px. The button is solid: it is the one action of a
+      page that has nothing else on it.
+    -->
+    <div v-else-if="!tabItems.length" class="flex flex-col items-center justify-center gap-3 py-16 text-center">
+      <span class="grid size-12 place-items-center rounded-full bg-surface-gray-2 text-ink-gray-5">
         <span class="lucide-panels-top-left size-6" aria-hidden="true" />
       </span>
-      <p class="text-base-medium text-ink-gray-8">{{ emptyTitle }}</p>
-      <p class="max-w-sm text-p-sm text-ink-gray-5">{{ emptyBody }}</p>
-      <!--
-        Never "New prototype": the header already carries that, and one screen
-        prints one create action (finding 4.5). This slot holds the other step
-        instead, and only while it is still open. An unconnected user who
-        creates a Prototype gets a page nothing can write to, so the empty
-        state points at the token.
-
-        `connected` is read once at boot and the poll no longer refreshes it,
-        so this button cannot vanish under the pointer while the user reads
-        the sentence above it. No button is solid: subtle is the heaviest
-        weight this app uses (commit 54f7fdc).
-      -->
+      <div class="flex flex-col items-center gap-1">
+        <p class="text-base-medium text-ink-gray-8">{{ emptyTitle }}</p>
+        <p class="max-w-sm text-p-sm text-ink-gray-5">{{ emptyBody }}</p>
+      </div>
       <Button
-        v-if="!connected"
-        class="mt-2"
-        icon-left="lucide-plug-zap"
-        label="Connect your agent"
-        route="/settings"
+        v-if="emptyHere"
+        class="mt-3"
+        icon-left="lucide-plus"
+        label="New prototype"
         theme="gray"
-        variant="subtle"
+        variant="solid"
+        @click="showPicker = true"
       />
     </div>
 
