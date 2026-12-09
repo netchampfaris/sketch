@@ -44,7 +44,7 @@ function post<K extends keyof FromFrame>(type: K, data: FromFrame[K]) {
 
 const themeNow = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 
-// A page dialog is open. The tools step aside for it: it takes Escape first.
+// A page dialog is open. The shell is told so with each Escape; while no tool is on, the dialog takes it.
 const dialogOpen = () => [...document.querySelectorAll('[role="dialog"][data-state="open"]')].some((d) => !isOurs(d))
 
 // A page dialog leaving: closed, but still drawn while its leave animation plays (the page removes it at the end). It
@@ -115,13 +115,23 @@ const modsOf = (e: KeyboardEvent) =>
 
 // Escape the shell passes on (focus is in the shell's comment box) is dispatched here, and not sent back.
 let dispatching = false
+// A tool is on (Note, Comment or Tweak, on the page or over the canvas), as the shell last said.
+let toolOn = false
+let canvasToolOn = false
 function forwardKeys() {
 	window.addEventListener(
 		'keydown',
 		(e) => {
 			if (dispatching || e.isComposing) return
-			// Heard in the capture phase, before a page layer closes on it: the shell learns what took it.
-			if (e.key === 'Escape') return post('key', { key: 'Escape', mods: modsOf(e), layer: dialogOpen() ? 'dialog' : pageLayerOpen() ? 'layer' : '' })
+			// Heard in the capture phase, before a page layer closes on it: the shell learns what was open. While a tool is
+			// on, Escape is the shell's alone (it puts the tool down), so the page's dialog, menu or popover never hears it.
+			if (e.key === 'Escape') {
+				if (toolOn || canvasToolOn) {
+					e.preventDefault()
+					e.stopImmediatePropagation()
+				}
+				return post('key', { key: 'Escape', mods: modsOf(e), layer: dialogOpen() ? 'dialog' : pageLayerOpen() ? 'layer' : '' })
+			}
 			if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !SHORTCUTS.includes(e.key.toLowerCase()) || typing(e.target)) return
 			post('key', { key: e.key, mods: modsOf(e), layer: '' })
 		},
@@ -295,6 +305,7 @@ export async function startAgent({ status, routes, router, files, repaint }: Age
 	let canvasAgent: ReturnType<typeof startCanvas> | null = null
 	const handlers: { [K in keyof ToFrame]?: (d: ToFrame[K]) => void } = {
 		tool: (d) => {
+			toolOn = d.active
 			picker.tool(d)
 			tweak?.tool(d)
 		},
@@ -340,7 +351,10 @@ export async function startAgent({ status, routes, router, files, repaint }: Age
 			else variants.openCanvas(router, id)
 		},
 		'canvas:close': () => router && variants?.bridge.open && variants.closeCanvas(router),
-		'canvas:tool': ({ tool }) => variants && (variants.bridge.tool = tool),
+		'canvas:tool': ({ tool }) => {
+			canvasToolOn = !!tool
+			if (variants) variants.bridge.tool = tool
+		},
 		'tile:track': (d) => canvasAgent?.track(d),
 		'canvas:zoom': ({ to }) => variants?.bridge.zoomTo?.(to),
 		// A pin on an element of the tile is brought into view on that element, wherever it now sits.

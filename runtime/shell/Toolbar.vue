@@ -92,6 +92,8 @@ const picking = computed(() => enabled.value && active.value && pins.value && !g
 const tilePicking = computed(() => enabled.value && active.value && pins.value && !guest && canvasOpen.value && !sheetOpen.value)
 // Tweak picks in the frame too, on the live page only (tweakPick.ts).
 const tweakLive = computed(() => noter && enabled.value && active.value && mode.value === 'tweak' && !canvasOpen.value)
+// A tool is on, as the frame is told (it holds Escape back from the page meanwhile).
+const toolOn = computed(() => picking.value || tweakLive.value || tilePicking.value)
 watch([picking, tweakLive, mode, () => page.ready], () => post('tool', { mode: mode.value, active: picking.value || tweakLive.value }), { immediate: true })
 watch(
 	[tilePicking, mode, () => page.ready],
@@ -788,16 +790,20 @@ function use(m: Mode) {
 }
 
 // One key, from this page or from the frame (where the focus is while a person works in the page). `layer` is what
-// the page had open: a page dialog takes its own Escape, and in Comment mode so does a page menu, popover or list.
+// the page had open. While a tool is on, Escape is ours and the page never hears it (the frame holds it back); with
+// no tool on, a page dialog, menu, popover or list takes its own Escape.
 type Key = { key: string; meta: boolean; ctrl: boolean; alt: boolean; repeat: boolean; layer: '' | 'dialog' | 'layer'; fromFrame: boolean }
 function onKey(k: Key, prevent: () => void) {
 	if (k.key === 'Escape') {
+		// One of our dialogs or menus takes its own Escape first. Then our box closes, then the tool goes off; only with
+		// no tool on, or the toolbar closed, does the page's open layer get it (with the focus here the page never heard
+		// it, so it is sent on).
+		if (document.querySelector('[role="dialog"][data-state="open"]') || ownMenuOpen()) return
+		if (k.layer && (!enabled.value || !toolOn.value)) {
+			if (!k.fromFrame) post('escape', {})
+			return
+		}
 		if (!enabled.value) return
-		// With the focus here the page never heard it: its open layer takes it now.
-		if (!k.fromFrame && k.layer) post('escape', {})
-		// Let a dialog or one of our menus take its own Escape: our menu closes first, then the box, then the tool.
-		// Commenting, an open page menu, popover or list closes first too; the other tools step aside for dialogs only.
-		if (k.layer === 'dialog' || document.querySelector('[role="dialog"][data-state="open"]') || ownMenuOpen() || (mode.value === 'comment' && k.layer === 'layer')) return
 		if (dragRect.value) dragRect.value = null
 		else if (draft.value) close()
 		// The last Escape leaves the tool altogether: the tool goes off and its panel closes with it.
@@ -850,7 +856,7 @@ onBeforeUnmount(
 	),
 )
 
-// A click anywhere outside the comment box closes it: on the panel, the toolbar. (A click on the page is a pick, and
+// A click anywhere outside the box closes it: on the panel, the toolbar (a note with unsaved words stays, clickOutside). (A click on the page is a pick, and
 // the pick closes it instead of starting another.) A drag is not a click. A pin opens its own thread, and the box's
 // own menus and toasts are part of it. Only the box that was open when the press began: a row that opens another
 // thread keeps it open.
