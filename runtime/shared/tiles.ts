@@ -36,6 +36,9 @@ export function spotOn(pages: CanvasPage[], spot: TileSpot): TileSpot {
   return { ...spot, route: p.main }
 }
 
+// A pinned spot on a tile drawn now, wherever the pin was made (spotOn).
+export const sameSpot = (pages: CanvasPage[], pinned: TileSpot, drawn: TileSpot) => sameTile(spotOn(pages, pinned), drawn)
+
 const lists = (p: CanvasPage, tile: TileRef) =>
   tile.kind === 'set'
     ? p.sets.some((s) => s.key === tile.groupKey)

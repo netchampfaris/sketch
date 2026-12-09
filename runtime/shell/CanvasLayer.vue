@@ -17,7 +17,7 @@ import { placeToasts } from './actions'
 import { addNote, notes, removeNote } from './annotate'
 import { saveNow } from './notes'
 import { tileAnchor } from './tiles'
-import { sameTile, spotOn } from '../shared/tiles'
+import { sameSpot } from '../shared/tiles'
 import { onFrame, onGone, page, post } from './frame'
 import { PANEL_W, canvas, showView } from './canvas'
 
@@ -121,7 +121,7 @@ const OPENING = 'Build the states for'
 const pendingNote = computed(() => {
 	const spot = canvas.empty?.spot
 	if (!spot) return null
-	return notes.value.find((n) => !!n.tile && !n.sent && n.note.startsWith(OPENING) && sameTile(spotOn(canvas.model ?? [], { route: n.route, tile: n.tile }), spot))?.id ?? null
+	return notes.value.find((n) => !!n.tile && !n.sent && n.note.startsWith(OPENING) && sameSpot(canvas.model ?? [], { route: n.route, tile: n.tile }, spot))?.id ?? null
 })
 const asking = ref(false)
 async function askAgent() {

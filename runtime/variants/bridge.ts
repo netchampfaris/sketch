@@ -8,7 +8,7 @@ import { ofOption, slugOf } from './state'
 
 // A canvas tile in plain data, the tile's words (whereOf, tileLabel) and sameTile live in runtime/shared/tiles.ts,
 // which the Viewer shell shares.
-import { sameTile, spotOn, type TileHit, type TileRef, type TileSpot } from '../shared/tiles'
+import { sameSpot, type TileHit, type TileRef, type TileSpot } from '../shared/tiles'
 import type { CanvasPage, CanvasTile, EmptyView, FromFrame, Pill, PickItem as ShownItem, ZoomTo } from '../shared/protocol'
 
 export { sameTile, tileLabel, whereOf } from '../shared/tiles'
@@ -87,10 +87,10 @@ export const spotOf = (t: TileBox, view: string): TileSpot | null => {
 }
 
 export function findTile(tiles: TileBox[], spot: TileSpot, view: string): TileBox | undefined {
-  const at = spotOn(pagesOf(bridge.model) ?? [], spot)
+  const pages = pagesOf(bridge.model) ?? []
   return tiles.find((t) => {
     const s = spotOf(t, view)
-    return !!s && sameTile(s, at)
+    return !!s && sameSpot(pages, spot, s)
   })
 }
 
