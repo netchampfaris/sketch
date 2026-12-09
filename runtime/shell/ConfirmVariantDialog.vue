@@ -7,6 +7,7 @@
 // offers Undo (actions.ts). The Delete key's listeners live with the asking (deleting.ts listenForDelete).
 import { computed, ref, watch } from 'vue'
 import { Dialog, toast } from 'frappe-ui'
+import { DialogDescription } from 'reka-ui'
 import { deleteFailure, deleteVariant, keepFailure, keepOnly } from './actions'
 import { asking, listenForDelete, type Asking, type Commented } from './deleting'
 
@@ -92,11 +93,14 @@ listenForDelete()
 			     between the parts, so a short title reads exactly as one string. -->
 			<h3 class="flex pr-3 text-2xl-semibold leading-6 text-ink-gray-8" style="contain: inline-size"><span class="shrink-0 whitespace-pre">{{ lead }}</span><span data-title-name class="min-w-0 truncate" :title="cut ? now?.label : undefined" @pointerenter="measure">{{ now?.label }}</span><span class="shrink-0">”?</span></h3>
 		</template>
+		<!-- Filling the slot drops the Dialog's own DialogDescription, so both lines keep it here: a screen reader reads them. -->
 		<template v-if="branchLine" #default>
-			<div class="flex flex-col gap-2">
-				<p class="text-p-base text-ink-gray-7">{{ message }}</p>
-				<p data-branch-line class="text-p-base text-ink-gray-7">{{ branchLine }}</p>
-			</div>
+			<DialogDescription as-child>
+				<div class="flex flex-col gap-2">
+					<p class="text-p-base text-ink-gray-7">{{ message }}</p>
+					<p data-branch-line class="text-p-base text-ink-gray-7">{{ branchLine }}</p>
+				</div>
+			</DialogDescription>
 		</template>
 	</Dialog>
 </template>
