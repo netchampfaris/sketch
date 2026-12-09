@@ -87,7 +87,9 @@ class TestSignInUrl(IntegrationTestCase):
 		with (
 			set_user("Guest"),
 			mock.patch.object(api, "_social_logins", return_value=providers),
-			mock.patch("frappe.utils.oauth.get_oauth2_authorize_url", return_value="https://github.test/auth") as built,
+			mock.patch(
+				"frappe.utils.oauth.get_oauth2_authorize_url", return_value="https://github.test/auth"
+			) as built,
 		):
 			return api.sign_in_url(), built
 

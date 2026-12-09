@@ -59,9 +59,7 @@ def github_credentials() -> tuple:
 	if not frappe.db.exists("Social Login Key", GITHUB):
 		return 0, "", ""
 
-	enabled, client_id = frappe.db.get_value(
-		"Social Login Key", GITHUB, ["enable_social_login", "client_id"]
-	)
+	enabled, client_id = frappe.db.get_value("Social Login Key", GITHUB, ["enable_social_login", "client_id"])
 	secret = get_decrypted_password("Social Login Key", GITHUB, "client_secret", raise_exception=False)
 	return enabled, client_id or "", secret or ""
 
@@ -222,7 +220,7 @@ class TestLoginPage(IntegrationTestCase):
 
 	def test_a_plain_visit_to_login_says_only_sign_in(self):
 		body = self.get_login()
-		self.assertIn("<h1 class=\"text-2xl-semibold\">Sign in</h1>", body)
+		self.assertIn('<h1 class="text-2xl-semibold">Sign in</h1>', body)
 		self.assertNotIn("Sign in to comment", body)
 
 	def test_a_private_prototype_is_never_named_to_a_guest(self):
@@ -248,9 +246,7 @@ class TestLoginPage(IntegrationTestCase):
 		user = utils.make_user("login", "d2tlogin")
 		self.addCleanup(utils.drop_user, user)
 
-		response = utils.request(
-			"GET", "/login?redirect-to=%2Fsettings", headers=utils.api_auth_header(user)
-		)
+		response = utils.request("GET", "/login?redirect-to=%2Fsettings", headers=utils.api_auth_header(user))
 
 		self.assertIn(response.status_code, (301, 302, 303, 307))
 		# Core resolves the target against the request host before it
