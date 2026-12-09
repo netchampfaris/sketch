@@ -67,12 +67,14 @@ export function foldRoutes(pages: PageModel[], recordOf: (p: PageModel) => { com
   )
 }
 
-// Pages that share a slug (one component on two routes, or two components with one title): the one that lists the most
-// keeps it, the first in the router on a tie, so the links written before stay its own. Each other one takes its route
-// path as a suffix ("gallery-demo-new") and keeps the old slug as an alias, so an old link to what it lists still opens.
+// Pages that share a slug (one component on two routes, or two components with one title): a component's main page keeps
+// it over its other routes (foldRoutes chose it); else the one that lists the most, the first in the router on a tie, so
+// the links written before stay its own. Each other one takes its route path as a suffix ("gallery-demo-new") and keeps
+// the old slug as an alias, so an old link to what it lists still opens.
 function uniqueSlugs(pages: PageModel[]): PageModel[] {
+  const beats = (p: PageModel, was: PageModel) => (!p.main !== !was.main ? !p.main : size(p) > size(was))
   const keeper = new Map<string, PageModel>()
-  for (const p of pages) if (!keeper.has(p.slug) || size(p) > size(keeper.get(p.slug)!)) keeper.set(p.slug, p)
+  for (const p of pages) if (!keeper.has(p.slug) || beats(p, keeper.get(p.slug)!)) keeper.set(p.slug, p)
   const taken = new Set(pages.map((p) => p.slug))
   return pages.map((p) => {
     if (keeper.get(p.slug) === p) return p
