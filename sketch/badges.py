@@ -5,7 +5,7 @@
 
 Something is new for you when somebody else made it after you last saw it. Your own
 actions are never new to you. There is no email, so these answers are all there is: the
-gallery card, the Browse dot, the "New" badge on a tile, the Demo pill's dot, the unread
+gallery card, the Variants tab dot, the "New" badge on a tile, the Demo pill's dot, the unread
 mark on a thread.
 
 What a person has seen is kept on the server, per Prototype (`Sketch Seen`, written by

@@ -54,7 +54,7 @@ const lensStr = computed(() => Object.values(lens()).join('+'))
 const keyOf = (cacheId: string) => `${cacheId}|${lensStr.value}|${win.w}x${win.h}`
 
 const model = shallowRef<PageModel[] | null>(null)
-// A set Keep only this left with one option stays in Browse while you are on it, and leaves once you pick something else.
+// A set Keep only this left with one option stays in the Variants tab while you are on it, and leaves once you pick something else.
 const isLone = (s: { options: unknown[] }) => !isChoice(s.options)
 
 // ---- The pick
