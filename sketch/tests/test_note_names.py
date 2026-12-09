@@ -145,7 +145,12 @@ class TestNoteNames(IntegrationTestCase):
 		a plain element is the component alone."""
 		self.assertEqual(
 			self.answer["tags"],
-			{"dialogButton": "Cases · Button", "words": "Cases", "button": "Cases · Button", "heading": "Section"},
+			{
+				"dialogButton": "Cases · Button",
+				"words": "Cases",
+				"button": "Cases · Button",
+				"heading": "Section",
+			},
 			self.say(),
 		)
 
