@@ -82,7 +82,8 @@ MAX_PICKS = 24
 
 #: The way back to an element inside something that closes (a popover, a section, a tab): one step per control that
 #: opened it, outermost first, and how it shows it is open (runtime/shared/protocol.ts RevealStep).
-REVEAL_KINDS = ("expanded", "tab", "details")
+#: `press` is a plain control seen opening a floating layer: it keeps its words, which must agree before it is pressed.
+REVEAL_KINDS = ("expanded", "tab", "details", "press")
 MAX_REVEAL = 6
 
 #: What a canvas tile is: a variant option, a page state, or a page's default.
@@ -537,6 +538,9 @@ def clean_anchor(anchor) -> dict:
 	if reveal:
 		out["reveal"] = reveal
 
+	if isinstance(anchor.get("layer"), bool):
+		out["layer"] = anchor["layer"]
+
 	if len(json.dumps(out).encode()) > MAX_ANCHOR_BYTES:
 		frappe.throw(frappe._("That element description is too large"), CommentTooLarge)
 
@@ -586,7 +590,14 @@ def clean_reveal(reveal) -> list[dict]:
 		if not isinstance(selector, str) or not selector or len(selector) > ANCHOR_TEXT["selector"]:
 			return []
 
-		out.append({"sel": selector, "kind": step["kind"]})
+		kept = {"sel": selector, "kind": step["kind"]}
+		if step["kind"] == "press":
+			text = step.get("text")
+			if not isinstance(text, str) or len(text) > ANCHOR_TEXT["text"]:
+				return []
+			kept["text"] = text
+
+		out.append(kept)
 
 	return out
 

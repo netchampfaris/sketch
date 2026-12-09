@@ -6,8 +6,9 @@
 A note or comment made on the live page keeps `reveal`: the controls that were open around its element, outermost
 first. Once they close, its pin sits faded on the deepest of them still on the page, and moves with it; clicking the
 pin, or the comment's row in the list, presses each closed one in turn and opens the box on the element itself. An
-old pin, made before the way was kept, sits on its element's nearest ancestor still drawn, or hides when that is more
-than half the page. Before this a pin stayed at its last spot on the screen, over whatever was there now.
+old pin, made before the way was kept, has nothing to sit on while its element is hidden: it hides, never at a guessed
+spot (once it sat on whatever its selector's prefixes found, which could be anything). Before all this a pin stayed at
+its last spot on the screen, over whatever was there now.
 
 `pins_reveal.mjs` makes the notes and comments, closes everything and reports where each pin is and what a click
 on it does.
@@ -67,7 +68,7 @@ class TestPinsFindTheirWayBack(IntegrationTestCase):
 		cls.doc = utils.make_prototype(cls.owner, "d2t-pins-reveal", files=TREE, is_public=True)
 		cls.addClassCleanup(utils.drop_prototype, cls.doc.name)
 		notes = [
-			# Inside the Documents card's body, which closes: its card is the nearest thing still drawn.
+			# Inside the Documents card's body, which closes: its card is still drawn, but a pin never guesses.
 			old_note("oldnear", "#documents-body > p", "old near"),
 			# Gone, and every ancestor left is most of the page.
 			old_note("oldgone", "#app > div > div:nth-of-type(9) > p", "old gone"),
@@ -145,10 +146,8 @@ class TestPinsFindTheirWayBack(IntegrationTestCase):
 				self.say(opened | {"row": key}),
 			)
 
-	def test_an_old_pin_sits_on_its_nearest_ancestor_or_hides(self):
-		self.assertEqual(
-			self.answer["old"]["old near"], {"shown": True, "faded": True, "onSection": True}, self.say()
-		)
+	def test_an_old_pin_with_no_way_hides(self):
+		self.assertEqual(self.answer["old"]["old near"], {"shown": False}, self.say())
 		self.assertEqual(self.answer["old"]["old gone"], {"shown": False}, self.say())
 
 	def test_the_page_threw_nothing(self):

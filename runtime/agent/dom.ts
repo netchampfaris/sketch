@@ -2,9 +2,9 @@
 // which of the Prototype's components drew it, what a dragged box covers, and the distances between two boxes.
 // It runs where the Prototype's document is, in the Viewer shell's frame (runtime/agent/pick.ts, tweakPick.ts). It
 // never draws and holds no state but the source file names.
-import { MAX_REVEAL, type BoxInfo, type ElInfo, type Rect, type RevealStep } from '../shared/protocol'
+import { MAX_REVEAL, type BoxInfo, type ElInfo, type Rect, type RevealStep, type Seek } from '../shared/protocol'
 
-export type { BoxInfo, ElInfo, Rect, RevealStep }
+export type { BoxInfo, ElInfo, Rect, RevealStep, Seek }
 
 // The Prototype's source paths, by component name (componentOf, labelOf). Set once the tree is known.
 let source: Record<string, string> = {}
@@ -112,7 +112,7 @@ export function targetAt(root: Element, x: number, y: number): Element | null {
 }
 // What finds a tile's element again when its selector misses: its tag, its words and its aria-label.
 export const traitsOf = (el: Element) => ({ tag: el.tagName.toLowerCase(), text: textOf(el), label: el.getAttribute('aria-label') ?? '' })
-const alike = (el: Element, t: { tag: string; text: string; label: string }) => {
+export const alike = (el: Element, t: { tag: string; text: string; label: string }) => {
   const own = traitsOf(el)
   return own.tag === t.tag && own.text === t.text && own.label === t.label
 }
@@ -158,6 +158,78 @@ export function resolve(selector: string): Element | null {
   }
 }
 
+// ---- Floating layers --------------------------------------------------------------------
+// A dialog, sheet, popover, menu or list drawn over the page: reka marks its own with data-dismissable-layer, a dialog
+// or sheet says role="dialog", and a native one is a <dialog>.
+export const LAYER = '[role="dialog"],[role="alertdialog"],[data-dismissable-layer],dialog[open]'
+export const layerOf = (el: Element): Element | null => {
+  const l = el.closest(LAYER)
+  return l && !isOurs(l) ? l : null
+}
+// The modal layer on top of the page, or null: an open dialog or sheet (a popover says role="dialog" too, but sits in
+// reka's popper wrapper), one that says aria-modal, or a native modal <dialog>. Portals are appended as they open, so
+// the last one in the document is the topmost; one closing (its leave animation playing) no longer counts.
+const MODAL = '[role="dialog"],[role="alertdialog"],dialog'
+function isModal(d: Element): boolean {
+  if (isOurs(d)) return false
+  if (d instanceof HTMLDialogElement) return d.matches(':modal')
+  if (d.getAttribute('data-state') === 'closed' || d.closest('[data-reka-popper-content-wrapper]')) return false
+  return d.getAttribute('aria-modal') === 'true' || d.getAttribute('data-state') === 'open'
+}
+export function topModal(): Element | null {
+  let top: Element | null = null
+  for (const d of document.querySelectorAll(MODAL)) if (isModal(d)) top = d
+  return top
+}
+// The element sits behind `modal`: outside it, and outside any layer opened over it (its own menu or popover, portalled
+// after it).
+export function isBehind(el: Element, modal: Element): boolean {
+  if (modal.contains(el)) return false
+  const l = layerOf(el)
+  return !l || !(modal.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING)
+}
+
+// ---- Finding a pinned element again -----------------------------------------------------
+// What a pin keeps of its element, besides the selector (protocol.ts Seek).
+export const seekOf = (el: Element): Seek => ({ ...traitsOf(el), comp: componentOf(el).component, layer: !!layerOf(el) })
+// An element counts as the pin's only when everything the pin kept of it agrees: the tag, the words and the aria-label,
+// the floating layer (when the pin knows whether it was in one), and, last because it walks the component tree, the
+// component of ours that drew it.
+function agrees(el: Element, s: Seek): boolean {
+  if (isOurs(el) || !alike(el, s)) return false
+  if (s.layer !== undefined && !!layerOf(el) !== s.layer) return false
+  return !s.comp || componentOf(el).component === s.comp
+}
+// The pin's element on the page now, or null: the selector's element when it agrees; else, its places having shifted,
+// the drawn element of that tag that agrees, nearest to `near` (where the pin's element was). Never a guess: a selector
+// that now finds some other element finds nothing, and an element with no words and no label is found by its selector
+// alone. Without a tag (a pin from before any of this was kept) the selector is all there is.
+export function findOn(selector: string, s: Seek | undefined, near?: { x: number; y: number }): Element | null {
+  const at = resolve(selector)
+  if (!s?.tag) return at
+  if (at && agrees(at, s)) return at
+  if (!s.text && !s.label) return null
+  // Most elements of a tag share no words with the pin's: their raw text rules them out before any layout is read.
+  const squash = (t: string) => t.replace(/\s+/g, '').toLowerCase()
+  const needle = squash(s.text).slice(0, 24)
+  let all: NodeListOf<Element>
+  try {
+    all = document.body.querySelectorAll(s.text ? s.tag : `${s.tag}[aria-label="${CSS.escape(s.label)}"]`)
+  } catch {
+    return null
+  }
+  let best: Element | null = null
+  let far = Infinity
+  for (const el of all) {
+    if (needle && !squash(el.textContent ?? '').includes(needle)) continue
+    if (!drawn(el) || !alike(el, s)) continue
+    const r = el.getBoundingClientRect()
+    const d = near ? Math.hypot(r.left + r.width / 2 - near.x, r.top + r.height / 2 - near.y) : 0
+    if (d < far && agrees(el, s)) [best, far] = [el, d]
+  }
+  return best
+}
+
 // A handle for a control that survives a reload: the aria-label (under the nearest stable id, when it has one),
 // else the structural path with generated ids skipped. Each is kept only if it finds this element.
 export function openerSelector(o: Element): string {
@@ -177,8 +249,11 @@ export const drawn = (el: Element | null): el is Element => !!el && el.getClient
 // ---- The way back to an element inside something that closes ----------------------------------
 // What was open around an element, outermost first: a trigger with aria-expanded="true" whose aria-controls panel holds
 // it (a popover, menu, dialog or collapsible section; popovers and dialogs are portalled, so the panel is found by its
-// id, not by the DOM's ancestors), a selected tab whose panel holds it, or the summary of an open <details>. A trigger
-// may itself sit in something opened (a section inside a popover), so the walk goes on from it.
+// id, not by the DOM's ancestors), a selected tab whose panel holds it, the summary of an open <details>, or the plain
+// control seen opening a floating layer (`openerOfLayer`, runtime/agent/openers.ts). A trigger may itself sit in
+// something opened (a section inside a popover), so the walk goes on from it.
+let openerOfLayer: (layer: Element) => { el: Element; layer: string } | null = () => null
+export const setOpeners = (fn: typeof openerOfLayer) => (openerOfLayer = fn)
 export function revealOf(el: Element): RevealStep[] {
   const steps: RevealStep[] = []
   const seen = new Set<Element>()
@@ -189,35 +264,40 @@ export function revealOf(el: Element): RevealStep[] {
     from = cur
     if (!step) continue
     if (steps.length === MAX_REVEAL) return []
-    steps.unshift({ sel: openerSelector(step.el), kind: step.kind })
+    steps.unshift(step.kind === 'press' ? { sel: openerSelector(step.el), kind: 'press', text: textOf(step.el), layer: step.layer } : { sel: openerSelector(step.el), kind: step.kind })
     from = step.el
     cur = step.el
   }
   return steps
 }
-function openerOf(panel: Element, child: Element): { el: Element; kind: RevealStep['kind'] } | null {
+function openerOf(panel: Element, child: Element): { el: Element; kind: RevealStep['kind']; layer?: string } | null {
   if (panel instanceof HTMLDetailsElement && panel.open) {
     const summary = panel.querySelector(':scope > summary')
     return summary && summary !== child ? { el: summary, kind: 'details' } : null
   }
-  if (!panel.id) return null
-  for (const t of document.querySelectorAll(`[aria-controls~="${CSS.escape(panel.id)}"]`)) {
-    if (isOurs(t) || t.contains(panel)) continue
-    if (t.getAttribute('role') === 'tab' && t.getAttribute('aria-selected') === 'true') return { el: t, kind: 'tab' }
-    if (t.getAttribute('aria-expanded') === 'true') return { el: t, kind: 'expanded' }
+  if (panel.id) {
+    for (const t of document.querySelectorAll(`[aria-controls~="${CSS.escape(panel.id)}"]`)) {
+      if (isOurs(t) || t.contains(panel)) continue
+      if (t.getAttribute('role') === 'tab' && t.getAttribute('aria-selected') === 'true') return { el: t, kind: 'tab' }
+      if (t.getAttribute('aria-expanded') === 'true') return { el: t, kind: 'expanded' }
+    }
   }
-  return null
+  const o = openerOfLayer(panel)
+  return o && o.el.isConnected && !panel.contains(o.el) ? { el: o.el, kind: 'press', layer: o.layer } : null
 }
 // The control a step names, as that kind of control: a selector that now finds something else is never pressed.
-export function isOpener(el: Element, kind: RevealStep['kind']): boolean {
-  if (kind === 'tab') return el.getAttribute('role') === 'tab'
-  if (kind === 'details') return el.tagName === 'SUMMARY'
+export function isOpener(el: Element, step: RevealStep): boolean {
+  if (step.kind === 'tab') return el.getAttribute('role') === 'tab'
+  if (step.kind === 'details') return el.tagName === 'SUMMARY'
+  if (step.kind === 'press') return step.text !== undefined && textOf(el) === step.text
   return el.hasAttribute('aria-expanded')
 }
-// Already open, so pressing it again would close it.
+// Already open, so pressing it again would close it. A plain control does not say: its layer is open while the next
+// step on the way, or the element itself, is on the page, which the shell checks before it asks for a press.
 export function isOpen(trigger: Element, kind: RevealStep['kind']): boolean {
   if (kind === 'tab') return trigger.getAttribute('aria-selected') === 'true'
   if (kind === 'details') return !!trigger.parentElement?.hasAttribute('open')
+  if (kind === 'press') return false
   return trigger.getAttribute('aria-expanded') === 'true'
 }
 // A press as a pointer makes it: reka's tabs change on mousedown, its popovers, menus and sections on click.
@@ -359,7 +439,7 @@ export function textOf(el: Element, max = 80): string {
 // The selector skips generated ids: a popover's or section's content gets a new one each time it opens, and a pin must
 // find its element again after that.
 export function infoOf(el: Element): ElInfo {
-  return { selector: selectorOf(el, true), component: componentOf(el).component, element: summaryOf(el), text: textOf(el), state: stateOf(el) }
+  return { selector: selectorOf(el, true), component: componentOf(el).component, element: summaryOf(el), text: textOf(el), state: stateOf(el), layer: !!layerOf(el) }
 }
 
 // The route a note belongs to: the full path without the ?v= cache-buster, the open canvas (and any old ?annotate).

@@ -25,6 +25,8 @@ export const CAPS = {
 	text: 2000,
 	tiles: 500,
 	rects: 200,
+	// The pins and outlines the shell tracks on the page at once: every note and comment of a page, and a few more.
+	tracked: 2000,
 	options: 200,
 	sets: 200,
 	list: 200,
@@ -140,24 +142,44 @@ const tileTarget = (v: unknown): TileTarget | null =>
 			})
 		: null
 
-export type ElInfo = { selector: string; component: string; element: string; text: string; state: string }
-const elInfo = (v: unknown): ElInfo | null =>
-	isObj(v)
-		? all<ElInfo>({
-				selector: str(v.selector, CAPS.selector),
-				component: str(v.component),
-				element: str(v.element),
-				text: str(v.text, CAPS.text),
-				state: str(v.state ?? '', CAPS.text),
-			})
-		: null
+// `layer`: the element sat in a floating layer (a dialog, popover, menu or sheet) when it was picked.
+export type ElInfo = { selector: string; component: string; element: string; text: string; state: string; layer?: boolean }
+const elInfo = (v: unknown): ElInfo | null => {
+	if (!isObj(v)) return null
+	const base = all<ElInfo>({
+		selector: str(v.selector, CAPS.selector),
+		component: str(v.component),
+		element: str(v.element),
+		text: str(v.text, CAPS.text),
+		state: str(v.state ?? '', CAPS.text),
+	})
+	return base && some<ElInfo>({ ...base, layer: v.layer === undefined ? null : bool(v.layer) })
+}
+
+// What finds a pinned element again besides its selector (runtime/agent/dom.ts findOn): its tag, its words and its
+// aria-label must agree, it must be drawn by the same component of ours (`comp`, '' when none), and with `layer` known
+// it must sit in a floating layer exactly when the pin's did. An empty `tag` asks for the selector alone.
+export type Seek = { tag: string; text: string; label: string; comp: string; layer?: boolean }
+const seek = (v: unknown): Seek | null => {
+	if (!isObj(v)) return null
+	const base = all<Seek>({ tag: str(v.tag, 40), text: str(v.text, CAPS.text), label: str(v.label ?? ''), comp: str(v.comp ?? '') })
+	return base && some<Seek>({ ...base, layer: v.layer === undefined ? null : bool(v.layer) })
+}
 
 // One step of the way back to an element inside something that closes (runtime/agent/dom.ts revealOf): the control
 // that opened it and how it shows it is open. A path is outermost first, at most MAX_REVEAL steps.
-export const REVEAL_KINDS = ['expanded', 'tab', 'details'] as const
+// `press` is a plain control seen opening a floating layer (runtime/agent/openers.ts), with nothing on it that says
+// so: its `text` must still agree before it is pressed or stood in for. In a pick, `layer` names that layer while it
+// is open, until the frame says whether focus went back to the control when it closed (FromFrame `opener`); the
+// shell never saves it.
+export const REVEAL_KINDS = ['expanded', 'tab', 'details', 'press'] as const
 export const MAX_REVEAL = 6
-export type RevealStep = { sel: string; kind: (typeof REVEAL_KINDS)[number] }
-const revealStep = (v: unknown): RevealStep | null => (isObj(v) ? all<RevealStep>({ sel: str(v.sel, CAPS.selector), kind: oneOf(v.kind, REVEAL_KINDS) }) : null)
+export type RevealStep = { sel: string; kind: (typeof REVEAL_KINDS)[number]; text?: string; layer?: string }
+const revealStep = (v: unknown): RevealStep | null => {
+	if (!isObj(v)) return null
+	const base = all<RevealStep>({ sel: str(v.sel, CAPS.selector), kind: oneOf(v.kind, REVEAL_KINDS) })
+	return base && some<RevealStep>({ ...base, text: v.text === undefined ? null : str(v.text, CAPS.text), layer: v.layer === undefined ? null : str(v.layer, 40) })
+}
 // A path with a step missing leads nowhere: one unreadable step drops it all.
 const revealPath = (v: unknown): RevealStep[] | null => {
 	if (!Array.isArray(v) || v.length > MAX_REVEAL) return null
@@ -257,8 +279,12 @@ export type FromFrame = {
 	// Every mounted Demo set and state, with what it shows.
 	demo: { entries: DemoEntry[] }
 	rects: { req: string; map: Record<string, Rect | null> }
-	// `near`: for a tracked element that is gone, the box of what stands in for it (ToFrame track `near`).
-	track: { map: Record<string, Rect | null>; labels: Record<string, string>; near: Record<string, Rect> }
+	// `near`: for a tracked element that is gone, the box of what stands in for it (ToFrame track `near`). `behind`: the
+	// ids whose element, or stand-in, sits behind the modal dialog on top of the page (dom.ts isBehind).
+	track: { map: Record<string, Rect | null>; labels: Record<string, string>; near: Record<string, Rect>; behind: string[] }
+	// A floating layer a pick saw open has closed: `ok` when focus went back to the control seen opening it, so that
+	// control is its opener (a `press` RevealStep with this `layer`); else it is not.
+	opener: { layer: string; ok: boolean }
 	// The canvas as it is drawn: what it shows (`view`), the pan and zoom, how wide the zoom pill in the bottom-right
 	// corner is, and the boxes of the title and zoom pills (`pills`, with their corner radius), which the pins go under. `tiles` (in the canvas's own coordinates, before pan and zoom), `pages` and `items` (the Show list's rows)
 	// come only when they changed: the pan and zoom alone come once per frame while they move.
@@ -292,6 +318,9 @@ export type FromFrame = {
 	'tile:rects': { req: number; list: (Rect | null)[] }
 	// A click on the canvas off every tile while a tool is in hand: the shell's comment box closes, as a click outside does.
 	'canvas:click': Obj
+	// A press in the page while no tool picks (a press while one does comes as a pick): a click outside the shell's
+	// notes list and its box, which close.
+	down: Obj
 	// The answer to `canvas:reveal`: where the spot is on the screen now, or null when the canvas has no such tile.
 	'canvas:revealed': { req: string; point: { x: number; y: number } | null }
 	// `layer` says what was open in the page when the key went down: a dialog, another layer (a menu, a popover,
@@ -428,7 +457,7 @@ const rectOrNull = (v: unknown): Rect | null => (v === null ? null : rect(v))
 const rectMap = (v: unknown) => {
 	if (!isObj(v)) return null
 	const out: Record<string, Rect | null> = {}
-	for (const [k, x] of Object.entries(v).slice(0, CAPS.rects)) out[k.slice(0, CAPS.label)] = rectOrNull(x)
+	for (const [k, x] of Object.entries(v).slice(0, CAPS.tracked)) out[k.slice(0, CAPS.label)] = rectOrNull(x)
 	return out
 }
 const modelOption = (v: unknown): ModelOption | null =>
@@ -598,7 +627,8 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 	drag: (d) => ({ rect: d.rect === null ? null : rect(d.rect) }),
 	demo: (d) => all({ entries: list(d.entries, CAPS.sets, demoEntry) }),
 	rects: (d) => all({ req: str(d.req, 40), map: rectMap(d.map) }),
-	track: (d) => all({ map: rectMap(d.map), labels: record(d.labels ?? {}, CAPS.rects, (x) => str(x)), near: record(d.near ?? {}, CAPS.rects, rect) }),
+	track: (d) => all({ map: rectMap(d.map), labels: record(d.labels ?? {}, CAPS.tracked, (x) => str(x)), near: record(d.near ?? {}, CAPS.tracked, rect), behind: strings(d.behind ?? [], CAPS.tracked) }),
+	opener: (d) => all({ layer: str(d.layer, 40), ok: bool(d.ok) }),
 	canvas: (d) => {
 		const base = all({
 			open: bool(d.open),
@@ -633,6 +663,7 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 	},
 	'tile:rects': (d) => all({ req: num(d.req), list: Array.isArray(d.list) ? d.list.slice(0, CAPS.rects).map(rectOrNull) : null }),
 	'canvas:click': () => ({}),
+	down: () => ({}),
 	'canvas:revealed': (d) => {
 		const req = str(d.req, 40)
 		if (req === null) return null
@@ -698,12 +729,14 @@ export type ToFrame = {
 	selection: { refs: string[]; box?: BoxInfo; drop?: boolean }
 	// Parent or child of the box's first element (the \ and Enter keys). The frame answers with a `step` pick.
 	step: { dir: 'parent' | 'child'; ref: string }
-	resolve: { req: string; selectors: string[] }
+	// `seek`, per selector: what else must agree for an element to count as found (Seek).
+	resolve: { req: string; selectors: string[]; seek?: Record<string, Seek> }
 	// What the shell draws on page elements (pins, outlines): id -> selector, and id -> ref for an element picked
-	// this visit, tried first. The frame answers with `track` now and whenever they move.
-	// `near`: what may stand in for an element while it is gone, nearest first; the first one drawn, and no bigger than
-	// half the viewport, does.
-	track: { map: Record<string, string>; refs: Record<string, string>; near: Record<string, string[]> }
+	// this visit, tried first. The frame answers with `track` now and whenever they move. `seek`, per id: what else
+	// must agree for an element to count as found.
+	// `near`: the controls that may stand in for an element while it is gone (its reveal path), nearest first; the first
+	// one drawn, and no bigger than half the viewport, does.
+	track: { map: Record<string, string>; refs: Record<string, string>; near: Record<string, RevealStep[]>; seek?: Record<string, Seek> }
 	// Press a control on the way to an element (a RevealStep), unless it is open already.
 	open: RevealStep
 	nav: { path: string }
@@ -743,7 +776,7 @@ export type ToFrame = {
 	'tile:states': { tileId: string }
 	// The two facts the frame's status screen (empty, did not build) words itself by. Sent only with that screen up.
 	copy: { owner: boolean; reloads: boolean }
-	scrollTo: { selector: string; smooth: boolean }
+	scrollTo: { selector: string; smooth: boolean; seek?: Seek }
 	// Escape pressed in the shell while a page menu, popover or list is open: the page's own layer takes it.
 	escape: Obj
 	// A press on the Demo pill: the page's open menus, popovers and dialog close as on a press outside them.
@@ -808,8 +841,8 @@ const tweakSync = (v: unknown): TweakSync | null => {
 }
 
 // The frame checks `e.source === parent` and these, so a message from anywhere else does nothing.
-// Stand-ins per tracked element: the steps of a reveal path, or the ancestors of a selector.
-export const NEAR = 24
+// Stand-ins per tracked element: the steps of its reveal path.
+export const NEAR = MAX_REVEAL
 export const toFrame: { [K in keyof ToFrame]: (d: Obj) => ToFrame[K] | null } = {
 	tool: (d) => all({ mode: oneOf(d.mode, MODES), active: bool(d.active) }),
 	selection: (d) => {
@@ -817,12 +850,16 @@ export const toFrame: { [K in keyof ToFrame]: (d: Obj) => ToFrame[K] | null } = 
 		return refs && some({ refs, box: d.box === undefined ? null : box(d.box), drop: d.drop === undefined ? null : bool(d.drop) })
 	},
 	step: (d) => all({ dir: oneOf(d.dir, ['parent', 'child'] as const), ref: str(d.ref, 40) }),
-	resolve: (d) => all({ req: str(d.req, 40), selectors: strings(d.selectors, CAPS.rects, CAPS.selector) }),
+	resolve: (d) => {
+		const base = all({ req: str(d.req, 40), selectors: strings(d.selectors, CAPS.rects, CAPS.selector) })
+		return base && some({ ...base, seek: d.seek === undefined ? null : record(d.seek, CAPS.rects, seek) })
+	},
 	track: (d) => {
-		const map = record(d.map, CAPS.rects, (x) => str(x, CAPS.selector))
-		const refs = record(d.refs ?? {}, CAPS.rects, (x) => str(x, 40))
-		const near = record(d.near ?? {}, CAPS.rects, (x) => strings(x, NEAR, CAPS.selector))
-		return map && refs && near && { map, refs, near }
+		const map = record(d.map, CAPS.tracked, (x) => str(x, CAPS.selector))
+		const refs = record(d.refs ?? {}, CAPS.tracked, (x) => str(x, 40))
+		const near = record(d.near ?? {}, CAPS.tracked, (x) => list(x, NEAR, revealStep))
+		const seeks = record(d.seek ?? {}, CAPS.tracked, seek)
+		return map && refs && near && seeks && { map, refs, near, seek: seeks }
 	},
 	open: revealStep,
 	nav: (d) => all({ path: str(d.path, CAPS.route) }),
@@ -860,7 +897,10 @@ export const toFrame: { [K in keyof ToFrame]: (d: Obj) => ToFrame[K] | null } = 
 	'tile:open': (d) => all({ tileId: str(d.tileId) }),
 	'tile:states': (d) => all({ tileId: str(d.tileId) }),
 	copy: (d) => all({ owner: bool(d.owner), reloads: bool(d.reloads) }),
-	scrollTo: (d) => all({ selector: str(d.selector, CAPS.selector), smooth: bool(d.smooth ?? false) }),
+	scrollTo: (d) => {
+		const base = all({ selector: str(d.selector, CAPS.selector), smooth: bool(d.smooth ?? false) })
+		return base && some({ ...base, seek: d.seek === undefined ? null : seek(d.seek) })
+	},
 	escape: () => ({}),
 	outside: () => ({}),
 	'tweak:inspect': (d) => {

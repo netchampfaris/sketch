@@ -4,7 +4,7 @@
 //
 // Nothing sent from here is secret (runtime/shared/protocol.ts): selectors, refs, modes and rects only.
 import { reactive, shallowRef, watch } from 'vue'
-import { envelope, NEAR, type FromFrame, type Rect, type RevealStep, type ToFrame } from '../shared/protocol'
+import { envelope, NEAR, type FromFrame, type Rect, type RevealStep, type Seek, type ToFrame } from '../shared/protocol'
 import type { DemoEntry } from '../shared/picks'
 
 const win = shallowRef<Window | null>(null)
@@ -47,12 +47,15 @@ export function onFrame<K extends keyof FromFrame>(type: K, fn: Handler<K>): () 
 
 // ---- Tracked rects: id -> the element's box now, null when it is not on the page ---------------
 // Each layer (the pins, the box's outline) adds its own entries; they are sent as one map, and the frame
-// answers whenever any of them moves. A pin's `near` is what stands in for its element while it is gone.
-export type Target = { sel: string; ref?: string; near?: string[] }
+// answers whenever any of them moves. A pin's `seek` is what must agree for an element to be its own, and `near` what
+// stands in for its element while it is gone.
+export type Target = { sel: string; ref?: string; near?: RevealStep[]; seek?: Seek }
 export const rects = reactive<Record<string, Rect | null>>({})
 // id -> the stand-in's box, for an element that is gone and has one on the page.
 export const nearRects = reactive<Record<string, Rect>>({})
 export const labels = reactive<Record<string, string>>({})
+// The tracked ids whose element, or stand-in, sits behind the page's open dialog: their pins wait until it closes.
+export const behind = reactive(new Set<string>())
 const sources = reactive(new Map<symbol, () => Record<string, Target>>())
 
 export function track(source: () => Record<string, Target>): () => void {
@@ -63,23 +66,36 @@ export function track(source: () => Record<string, Target>): () => void {
 function collect(): ToFrame['track'] {
 	const map: Record<string, string> = {}
 	const refs: Record<string, string> = {}
-	const near: Record<string, string[]> = {}
+	const near: Record<string, RevealStep[]> = {}
+	const seek: Record<string, Seek> = {}
 	for (const source of sources.values())
 		for (const [id, t] of Object.entries(source())) {
 			map[id] = t.sel
 			if (t.ref) refs[id] = t.ref
 			if (t.near?.length) near[id] = t.near
+			if (t.seek) seek[id] = t.seek
 		}
-	return { map, refs, near }
+	return { map, refs, near, seek }
 }
 
-// While a pin's element is gone (its popover, section or tab closed), the pin sits on the nearest thing still there: the
-// deepest control on the way to it, or, for a pin that kept no way (made before it was recorded), its nearest ancestor.
-export function nearOf(a: { selector: string; reveal?: RevealStep[] }): string[] {
-	if (a.reveal?.length) return a.reveal.map((s) => s.sel).reverse()
-	const parts = a.selector.split(' > ')
-	return parts.slice(1).map((_, i) => parts.slice(0, parts.length - 1 - i).join(' > ')).slice(0, NEAR)
+// While a pin's element is gone (its popover, section, tab or dialog closed), the pin sits on the nearest thing still
+// there on the way to it: the deepest control of its reveal path on the page. A pin that kept no way has nothing to sit
+// on: it is gone, never at a guessed spot.
+export function nearOf(a: { reveal?: RevealStep[] }): RevealStep[] {
+	return (a.reveal ?? []).map(({ sel, kind, text }) => (text === undefined ? { sel, kind } : { sel, kind, text })).reverse().slice(0, NEAR)
 }
+// What else must agree for an element to be an anchor's own: what was saved of it when it was picked. `element` is
+// dom.ts summaryOf: the tag first, the aria-label last.
+export type Findable = { selector: string; component: string; element: string; text: string; layer?: boolean }
+export function seekOf(a: Findable): Seek {
+	const label = /aria-label="(.*)"$/.exec(a.element)?.[1] ?? ''
+	const s: Seek = { tag: a.element.split(/[.\s]/)[0] ?? '', text: a.text ?? '', label, comp: a.component ?? '' }
+	return a.layer === undefined ? s : { ...s, layer: a.layer }
+}
+// The tracked target of an anchor: its selector, what must agree, and the way to it.
+export const targetOf = (a: Findable & { reveal?: RevealStep[] }, ref?: string): Target => ({ sel: a.selector, ref, seek: seekOf(a), near: nearOf(a) })
+// A tracked pin the frame has answered for, whose element is not on the page and has nothing standing in for it.
+export const isGone = (id: string) => id in rects && !rects[id] && !nearRects[id]
 // Where a pin sits now: on its element at the spot it was made, else on its stand-in's middle; null when neither is on
 // the page. `found` says it is on its own element.
 export function pinAt(id: string, offset: { x: number; y: number }): { x: number; y: number; found: boolean } | null {
@@ -95,8 +111,9 @@ const retrack = () => post('track', collect())
 // ---- Asks with an answer ---------------------------------------------------------------------
 let req = 0
 const waiting = new Map<string, (map: Record<string, Rect | null>) => void>()
-// Where these selectors' elements are now. Resolves to an empty map when the frame does not answer.
-export function resolveRects(selectors: string[], ms = 1000): Promise<Record<string, Rect | null>> {
+// Where these selectors' elements are now, each only when what `seek` holds for it agrees. Resolves to an empty map
+// when the frame does not answer.
+export function resolveRects(selectors: string[], ms = 1000, seek?: Record<string, Seek>): Promise<Record<string, Rect | null>> {
 	const id = `r${++req}`
 	return new Promise((done) => {
 		const t = setTimeout(() => {
@@ -107,10 +124,11 @@ export function resolveRects(selectors: string[], ms = 1000): Promise<Record<str
 			clearTimeout(t)
 			done(map)
 		})
-		post('resolve', { req: id, selectors })
+		post('resolve', seek ? { req: id, selectors, seek } : { req: id, selectors })
 	})
 }
-export const resolveRect = async (selector: string) => (selector ? ((await resolveRects([selector]))[selector] ?? null) : null)
+// Where an anchor's own element is now, or null.
+export const findRect = async (a: Findable) => (a.selector ? ((await resolveRects([a.selector], 1000, { [a.selector]: seekOf(a) }))[a.selector] ?? null) : null)
 
 // ---- One message in -------------------------------------------------------------------------
 export function receive<K extends keyof FromFrame>(type: K, data: FromFrame[K]) {
@@ -136,6 +154,8 @@ export function receive<K extends keyof FromFrame>(type: K, data: FromFrame[K]) 
 			for (const k of Object.keys(nearRects)) if (!(k in d.near)) delete nearRects[k]
 			Object.assign(nearRects, d.near)
 			Object.assign(labels, d.labels)
+			behind.clear()
+			for (const id of d.behind) behind.add(id)
 			break
 		case 'rects':
 			waiting.get(d.req)?.(d.map)
@@ -152,6 +172,7 @@ export function frameGone() {
 	page.ready = false
 	for (const k of Object.keys(rects)) delete rects[k]
 	for (const k of Object.keys(nearRects)) delete nearRects[k]
+	behind.clear()
 	forgetRefs()
 	gone.forEach((fn) => fn())
 }

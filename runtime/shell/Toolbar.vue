@@ -56,7 +56,7 @@ import CommentPins from './CommentPins.vue'
 import NotePins from './NotePins.vue'
 import TweakLayer from './TweakLayer.vue'
 import { buildTweakPrompt, findRow, highlight, inspect, removeTweak, resetAll, routeOfRow, tweakCount, tweakItems } from './tweaks'
-import { labels, onFrame, onRefsGone, page, pinAt, post, rects, resolveRect, resolveRects, track, type Target } from './frame'
+import { findRect, isGone, labels, onFrame, onGone, onRefsGone, page, pinAt, post, rects, resolveRects, seekOf, track, type Findable, type Target } from './frame'
 import { demo } from './demo'
 import { pinHover } from './pinHover'
 import { saveState } from './notes'
@@ -142,8 +142,8 @@ let pendingAt: Point | null = null
 onBeforeUnmount(
 	track(() => {
 		const out: Record<string, Target> = {}
-		draft.value?.els.forEach((e, i) => (out[`sel-${i}`] = { sel: e.sel, ref: e.ref }))
-		if (follow.value && !follow.value.spot) out.box = { sel: follow.value.sel, ref: follow.value.ref }
+		draft.value?.els.forEach((e, i) => (out[`sel-${i}`] = { sel: e.sel, ref: e.ref, seek: e.info && seekOf(e.info) }))
+		if (follow.value && !follow.value.spot) out.box = { sel: follow.value.sel, ref: follow.value.ref, seek: follow.value.seek }
 		if (flash.value) out.flash = flash.value
 		return out
 	}),
@@ -178,7 +178,7 @@ function followPin(f: Follow | null, x: number, y: number) {
 watch(draft, (d) => !d && (follow.value = null))
 // What a pin rides on: its tile on the canvas, else its element.
 const followOf = (a: PinAnchor): Follow =>
-	a.tile ? { sel: '', spot: { route: a.route, tile: a.tile }, fx: a.offset.x, fy: a.offset.y, target: a.target } : { sel: a.selector, fx: a.offset.x, fy: a.offset.y }
+	a.tile ? { sel: '', spot: { route: a.route, tile: a.tile }, fx: a.offset.x, fy: a.offset.y, target: a.target } : { sel: a.selector, seek: seekOf(a), fx: a.offset.x, fy: a.offset.y }
 
 // Closing a new comment that has words keeps it as a Draft pin on the page (`heldDrafts`), whatever closed it: a click
 // outside, Escape, another tool. An empty one just goes. `as` is the tool the box was opened in, for a tool change.
@@ -227,7 +227,17 @@ const firstOf = (d: Draft): Pick | null =>
 		: null
 
 const noteRefs = new Map<string, string[]>()
-const notesOn = (n: Note): El[] => [n.selector, ...(n.extras ?? []).map((e) => e.selector)].map((sel, i) => ({ sel, ref: noteRefs.get(n.id)?.[i] }))
+// What was saved of an anchor's first element, as a pick would have reported it.
+const infoOf = (a: Omit<PinAnchor, 'route' | 'viewport' | 'offset' | 'rect' | 'componentChain'>): ElInfo => ({
+	selector: a.selector,
+	component: a.component,
+	element: a.element,
+	text: a.text,
+	state: a.state ?? '',
+	...(a.layer === undefined ? {} : { layer: a.layer }),
+})
+const elsOf = (a: Parameters<typeof infoOf>[0], refs: string[] = []): El[] => [infoOf(a), ...(a.extras ?? [])].map((info, i) => ({ sel: info.selector, ref: refs[i], info }))
+const notesOn = (n: Note): El[] => elsOf(n, noteRefs.get(n.id))
 
 function openEdit(n: Note, x: number, y: number) {
 	text.value = n.note
@@ -236,7 +246,8 @@ function openEdit(n: Note, x: number, y: number) {
 }
 
 // Where a new note or comment sits: the picked elements, and the point clicked within the first.
-function anchorOf(d: Draft): PinAnchor {
+// A comment is saved at once, so it never keeps a step still waiting to be known (savedWay).
+function anchorOf(d: Draft, note = false): PinAnchor {
 	const r = rects['sel-0'] ?? d.rect!
 	const c = d.comp!
 	const [info, ...rest] = d.els.map((e) => e.info!)
@@ -252,7 +263,8 @@ function anchorOf(d: Draft): PinAnchor {
 		state: info.state || undefined,
 		extras: rest.length ? rest : undefined,
 		box: d.box,
-		reveal: d.reveal?.length ? d.reveal : undefined,
+		layer: info.layer,
+		reveal: savedWay(d.reveal, note),
 		offset: {
 			x: r.w ? clamp((d.x - r.x) / r.w, 0, 1) : 0,
 			y: r.h ? clamp((d.y - r.y) / r.h, 0, 1) : 0,
@@ -272,27 +284,90 @@ function save() {
 		addNote({ ...where, note: t })
 	} else if (d.tile) addNote({ ...tileAnchor(d.tile, d.tile), note: t })
 	else {
-		addNote({ ...anchorOf(d), note: t })
+		addNote({ ...anchorOf(d, true), note: t })
 		// The pins of a note made this visit follow the very elements it was made on, as long as they live.
 		const n = notes.value[notes.value.length - 1]
 		noteRefs.set(n.id, d.els.map((e) => e.ref ?? ''))
+		awaitOpeners(n.id, d.reveal)
 	}
 	close()
 }
+
+// ---- Openers of plain layers ---------------------------------------------------------------
+// A dialog a plain button opened keeps that button as a `press` step of its way, but only once the frame has seen
+// focus go back to it when the dialog closed (runtime/agent/openers.ts). Until then a note made in it waits here. A
+// layer whose control did not get focus back, or a frame that went before it closed, takes the step back off the note,
+// with the steps outside it (they were found from it): the note then has no way to its element.
+const verdicts = new Map<string, boolean>()
+const waiting = new Map<string, string[]>()
+// A way as it is saved: no layer names, and a step not yet known to open its layer only when one is waiting on it.
+function savedWay(way: RevealStep[] | undefined, keepPending = true): RevealStep[] | undefined {
+	if (!way?.length) return undefined
+	let from = 0
+	way.forEach((s, i) => s.layer && (verdicts.get(s.layer) === false || (!keepPending && !verdicts.has(s.layer))) && (from = i + 1))
+	const out = way.slice(from).map(({ layer, ...s }) => s)
+	return out.length ? out : undefined
+}
+function awaitOpeners(id: string, way: RevealStep[] | undefined) {
+	for (const s of way ?? []) if (s.layer && !verdicts.has(s.layer)) waiting.set(s.layer, [...(waiting.get(s.layer) ?? []), id])
+}
+function judged(layer: string, ok: boolean) {
+	verdicts.set(layer, ok)
+	const ids = waiting.get(layer) ?? []
+	waiting.delete(layer)
+	if (ok || !ids.length) return
+	notes.value = notes.value.map((n) => {
+		if (!ids.includes(n.id) || !n.reveal) return n
+		const at = n.reveal.findIndex((s) => s.kind === 'press')
+		const reveal = at < 0 ? n.reveal : n.reveal.slice(at + 1)
+		return { ...n, reveal: reveal.length ? reveal : undefined }
+	})
+}
+onBeforeUnmount(onFrame('opener', (d) => judged(d.layer, d.ok)))
+// A frame that goes, or loads again, never says: what waits on it is not kept.
+const dropWaiting = () => [...waiting.keys()].forEach((l) => judged(l, false))
+onBeforeUnmount(onGone(dropWaiting))
+onBeforeUnmount(onFrame('ready', dropWaiting))
+
+// ---- A click outside the list and the box ----------------------------------------------
+// The first click outside the notes list or a box only closes it: it places nothing and presses nothing. A note with
+// words not yet saved stays open (a new one with words, an edit whose words changed), as it did; a comment with words is
+// kept as a Draft pin (close). True when the click was spent here.
+function noteHasWords(d: Draft): boolean {
+	if (mode.value !== 'note') return false
+	const e = d.editing
+	if (!e) return !!text.value.trim()
+	return e.kind === 'note' && text.value !== (notes.value.find((n) => n.id === e.id)?.note ?? text.value)
+}
+function clickOutside(): boolean {
+	if (listOpen.value) {
+		listOpen.value = false
+		return true
+	}
+	const d = draft.value
+	if (!d) return false
+	if (!noteHasWords(d)) close()
+	return true
+}
+// A press in the page while no tool picks. While one does, the pick (or tile pick) that follows is that click.
+onBeforeUnmount(onFrame('down', () => !picking.value && !tilePicking.value && clickOutside()))
 
 // ---- Picks from the frame ---------------------------------------------------------------
 onBeforeUnmount(
 	onFrame('pick', (p) => {
 		if (!picking.value) return
-		listOpen.value = false
 		const d = draft.value
-		if (p.kind === 'box') return void (canRetarget() && show([elOf(p)], p.x, p.y, p, p.box))
+		if (p.kind === 'box') {
+			listOpen.value = false
+			return void (canRetarget() && show([elOf(p)], p.x, p.y, p, p.box))
+		}
 		if (p.kind === 'step') {
 			if (!d || d.editing || d.box) return
 			return show([elOf(p), ...d.els.slice(1).filter((e) => e.ref !== p.ref)], p.x, p.y, p)
 		}
-		// A comment box open: the first click outside it only closes it. Shift-click still adds to a new comment's elements.
-		if (d && mode.value === 'comment' && !(p.shift && !d.editing && !d.box)) return close()
+		// Shift-click still adds to a new note's or comment's elements; any other click outside only closes.
+		const adding = d && p.shift && !d.editing && !d.box && !listOpen.value
+		if (!adding && clickOutside()) return
 		if (!d) return show([elOf(p)], p.x, p.y, p)
 		if (d.editing) return
 		if (p.shift && !d.box) {
@@ -312,16 +387,11 @@ onBeforeUnmount(
 
 // A click on a canvas tile opens the same box a click on an element does, with the tile as its anchor.
 function onTilePick(hit: TileHit) {
-	const d = draft.value
-	// A comment box open: the first click outside it only closes it.
-	if (d && mode.value === 'comment') return close()
-	if (d && (d.editing || text.value.trim())) return
-	const fresh = !d
+	// A list or box open: the first click outside it only closes it.
+	if (clickOutside()) return
 	draft.value = { x: hit.x, y: hit.y, els: [], tile: hit, component: tileLabel(hit.tile), extra: 0 }
-	if (fresh) {
-		text.value = ''
-		draftKey.value++
-	}
+	text.value = ''
+	draftKey.value++
 	followPin({ sel: '', spot: { route: hit.route, tile: hit.tile }, fx: hit.fx, fy: hit.fy, target: hit.target }, hit.x, hit.y)
 }
 onBeforeUnmount(
@@ -331,8 +401,8 @@ onBeforeUnmount(
 		onTilePick({ ...p.spot, fx: clamp01(p.fx), fy: clamp01(p.fy), x: p.x, y: p.y, target: p.target && { ...p.target, x: clamp01(p.target.x), y: clamp01(p.target.y) } })
 	}),
 )
-// A click on the canvas off every tile: a click outside the comment box, which closes it.
-onBeforeUnmount(onFrame('canvas:click', () => draft.value && mode.value === 'comment' && close()))
+// A click on the canvas off every tile: a click outside the list and the box, which close.
+onBeforeUnmount(onFrame('canvas:click', () => void clickOutside()))
 
 // ---- Comments: the thread open beside its pin ---------------------------------------------
 const thread = computed(() => {
@@ -353,25 +423,38 @@ const until = async (ok: () => boolean | Promise<boolean>, ms = 4000) => {
 	return true
 }
 
-// Bring an anchor's element onto the page. First a moment for the page to draw it, or the first control on the way to
-// it; then, when it sits inside something closed (a popover, a section, another tab), the way to it is opened as it was
-// when the pin was made: each control in turn, pressed only when closed, with a second for what it opens. True once the
-// element is on the page; false when it never came or a step failed.
-async function bringOut(a: { selector: string; reveal?: RevealStep[] }, ms = 1500): Promise<boolean> {
-	const here = async (sel: string) => !!(await resolveRect(sel))
-	const first = a.reveal?.[0]?.sel
-	if (!(await until(async () => (await here(a.selector)) || (!!first && (await here(first))), ms))) return false
-	if (await here(a.selector)) return true
-	for (const step of a.reveal ?? []) {
+// Bring an anchor's element onto the page. First a moment for the page to draw it, or a control on the way to it; then,
+// when it sits inside something closed (a popover, a section, another tab, a dialog), the way to it is opened as it was
+// when the pin was made, from the deepest control on the page (what is outside it is open already): each control in
+// turn, pressed only when closed, with a second for what it opens. True once the element itself is on the page (dom.ts
+// findOn); false when it never came or a step failed.
+async function bringOut(a: Findable & { reveal?: RevealStep[] }, ms = 1500): Promise<boolean> {
+	const way = a.reveal ?? []
+	const here = async (sel: string) => !!(await resolveRects([sel]))[sel]
+	const target = async () => !!(await findRect(a))
+	let from = -1
+	const deepest = async () => {
+		const map = await resolveRects(way.map((s) => s.sel))
+		from = way.findLastIndex((s) => map[s.sel])
+		return from >= 0
+	}
+	if (!(await until(async () => (await target()) || (way.length > 0 && (await deepest())), ms))) return false
+	if (await target()) return true
+	for (const step of way.slice(Math.max(0, from))) {
 		if (!(await until(() => here(step.sel), 1000))) return false
 		post('open', step)
 	}
-	return !!a.reveal?.length && until(() => here(a.selector), 1000)
+	return !!way.length && until(target, 1000)
 }
 // Where a pin is drawn now (its element, else its stand-in), for a box whose element could not be brought out.
 const pinSpot = (id: string, a: { offset: Point; rect: Rect }): Point => pinAt(id, a.offset) ?? { x: a.rect.x + a.offset.x * a.rect.w, y: a.rect.y + a.offset.y * a.rect.h }
 // A pin on its element opens the box there; one sitting in for an element that has gone first opens the way to it.
 const onNotePin = (n: Note, x: number, y: number, found: boolean) => (found ? openEdit(n, x, y) : edit(n))
+// A marker of several notes behind one closed control opens the way to them, and each pin lands on its own element.
+async function openWay(n: Note) {
+	close()
+	await bringOut(n)
+}
 const onThreadPin = (t: Thread, x: number, y: number, found: boolean) => (found ? openThreadAt(t, x, y) : openFromList(t))
 
 function openThreadAt(t: Thread, x: number, y: number) {
@@ -383,7 +466,7 @@ async function showPicksThen(t: Thread, x: number, y: number) {
 	const p = t.anchor.picks
 	applyPicks(p)
 	let r: Rect | null = null
-	await until(async () => picksShown(p) && !!(r = await resolveRect(t.anchor.selector)), 1500)
+	await until(async () => picksShown(p) && !!(r = await findRect(t.anchor)), 1500)
 	const a = t.anchor
 	if (unmounted) return
 	const box = r as Rect | null
@@ -391,7 +474,7 @@ async function showPicksThen(t: Thread, x: number, y: number) {
 }
 function openThreadNow(t: Thread, x: number, y: number) {
 	const a = t.anchor
-	const els = [a.selector, ...(a.extras ?? []).map((e) => e.selector)].map((sel) => ({ sel }))
+	const els = elsOf(a)
 	draft.value = { x, y, els, box: a.box, editing: { kind: 'thread', id: t.id }, component: a.component || a.element.split(/[.\s]/)[0], extra: a.extras?.length ?? 0 }
 	draftKey.value++
 	followPin(followOf(a), x, y)
@@ -489,9 +572,9 @@ async function openFromList(t: Thread, row?: HTMLElement) {
 		await sleep(50)
 	}
 	const found = await bringOut(a)
-	if (found) post('scrollTo', { selector: a.selector, smooth: !arrived })
+	if (found) post('scrollTo', { selector: a.selector, seek: seekOf(a), smooth: !arrived })
 	await sleep(found ? (arrived ? 50 : 250) : 0)
-	const r = found ? await resolveRect(a.selector) : null
+	const r = found ? await findRect(a) : null
 	const p = r ? { x: r.x + a.offset.x * r.w, y: r.y + a.offset.y * r.h } : pinSpot(`thread:${t.id}`, a)
 	openThreadAt(t, p.x, p.y)
 }
@@ -664,10 +747,15 @@ watch(
 	},
 	{ immediate: true },
 )
+// Closing the toolbar hands the keys back to the page: the focus goes to the frame when nothing else of ours holds it.
 watch(enabled, (on) => {
 	if (!on) {
 		close()
 		listOpen.value = false
+		nextTick(() => {
+			const f = document.activeElement
+			if (!f || f === document.body || f.closest('[role="toolbar"]')) document.querySelector<HTMLIFrameElement>('iframe[src*="frame=1"]')?.focus()
+		})
 	}
 })
 watch(mode, (_m, was) => {
@@ -872,12 +960,12 @@ useEventListener(
 	{ capture: true },
 )
 useEventListener(document, 'click', (e: MouseEvent) => {
-	if (!draft.value || mode.value !== 'comment' || draft.value !== pressDraft) return
+	if (!draft.value || draft.value !== pressDraft) return
 	if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 4) return
 	const t = e.target
 	if (!(t instanceof Element) || !t.isConnected) return
-	if (t.closest('[data-comment-popover],[data-annotate-menus],[data-annotate-pin],[data-sonner-toaster],[role="menu"],[role="dialog"]:not([data-sketch-ui])')) return
-	close()
+	if (t.closest('[data-comment-popover],[data-note-popover],[data-annotate-menus],[data-annotate-pin],[data-sonner-toaster],[role="menu"],[role="dialog"]:not([data-sketch-ui])')) return
+	if (!noteHasWords(draft.value)) close()
 })
 
 // ---- Toolbar position ------------------------------------------------------------------
@@ -1134,6 +1222,36 @@ const groups = computed(() => {
 	}
 	return [...m]
 })
+// The list's rows in order, with their headings: a page's name when there are several, and this page's notes split in
+// two when some have no pin now (their element is not on the page and nothing on the way to it is): "On this page",
+// then "Not on screen now". Notes of other pages are not judged: their pins are not tracked.
+type ListRow = { head: string; count?: number } | { note: Note; gone: boolean }
+// A note whose element is not on the page is named by what it was on: its component, then the element's words, and
+// what kind of element held them ("NewProjectDialog · “Create” button").
+const KINDS: Record<string, string> = { button: 'button', a: 'link', input: 'field', textarea: 'field', select: 'field', img: 'image', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading' }
+function goneTitle(n: Note): string {
+	const tag = n.element.split(/[.\s]/)[0]
+	const name = n.component || tag
+	const words = n.text.length > 40 ? `${n.text.slice(0, 40).trimEnd()}…` : n.text
+	return words ? `${name} · “${words}”${KINDS[tag] ? ` ${KINDS[tag]}` : ''}` : name
+}
+const listRows = computed<ListRow[]>(() => {
+	const out: ListRow[] = []
+	for (const [r, list] of groups.value) {
+		const gone = r === key.value ? list.filter((n) => !n.tile && isGone(`note:${n.id}`)) : []
+		if (!gone.length) {
+			if (groups.value.length > 1) out.push({ head: r })
+			for (const n of list) out.push({ note: n, gone: false })
+			continue
+		}
+		const here = list.filter((n) => !gone.includes(n))
+		if (here.length) out.push({ head: 'On this page', count: here.length })
+		for (const n of here) out.push({ note: n, gone: false })
+		out.push({ head: 'Not on screen now', count: gone.length })
+		for (const n of gone) out.push({ note: n, gone: true })
+	}
+	return out
+})
 const tweakGroups = computed(() => {
 	const m = new Map<string, typeof tweakItems.value>()
 	for (const t of tweakItems.value) m.set(t.route, [...(m.get(t.route) ?? []), t])
@@ -1174,15 +1292,15 @@ async function reveal(n: Note, smooth: boolean): Promise<Rect | null> {
 	await leaveCanvas()
 	await goTo(n.route)
 	if (!(await bringOut(n)) || unmounted) return null
-	post('scrollTo', { selector: n.selector, smooth })
+	post('scrollTo', { selector: n.selector, seek: seekOf(n), smooth })
 	await sleep(smooth ? 0 : 50)
-	return resolveRect(n.selector)
+	return findRect(n)
 }
 
 async function jump(n: Note) {
 	if (n.tile) return openNoteFromList(n)
 	if (!(await reveal(n, true))) return
-	flash.value = { sel: n.selector, ref: noteRefs.get(n.id)?.[0] }
+	flash.value = { sel: n.selector, ref: noteRefs.get(n.id)?.[0], seek: seekOf(n) }
 	clearTimeout(flashTimer)
 	flashTimer = window.setTimeout(() => (flash.value = null), 1000)
 }
@@ -1248,7 +1366,7 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 	<TweakLayer v-if="noter" :live="tweakLive" />
 
 	<template v-if="enabled">
-		<NotePins v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" :refs="noteRefs" @open="onNotePin" />
+		<NotePins v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" :refs="noteRefs" @open="onNotePin" @way="openWay" />
 		<CommentPins v-if="active && mode === 'comment' && !guest && !canvasOpen && !(phone && sheetOpen)" :route="key" @open="onThreadPin" @draft="reopenDraft" />
 
 		<!-- The hover outline: one element that glides, fades out when picking ends. -->
@@ -1389,32 +1507,53 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 				<div class="min-h-0 flex-1 overflow-y-auto p-1.5">
 					<!-- Notes -->
 					<template v-if="mode === 'note'">
-					<template v-for="[r, list] in groups" :key="r">
-						<p v-if="groups.length > 1" class="px-2 pt-2 pb-1 text-sm text-ink-gray-5">{{ r }}</p>
+					<template v-for="row in listRows" :key="'head' in row ? `head:${row.head}` : row.note.id">
+						<p v-if="'head' in row" class="px-2 pt-2 pb-1 text-sm text-ink-gray-5">{{ row.head }}<span v-if="row.count !== undefined" class="tabular-nums"> · {{ row.count }}</span></p>
 						<div
-							v-for="n in list"
-							:key="n.id"
-							role="button"
+							v-else-if="row.gone"
 							tabindex="0"
-							class="group flex cursor-pointer gap-2 rounded-lg px-2 py-1.5 transition-colors duration-100 hover:bg-surface-gray-2"
-							:class="n.sent && 'opacity-60'"
-							@click="jump(n)"
-							@keydown.enter.self="jump(n)"
+							class="group flex gap-2 rounded-4 px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+							:class="row.note.sent && 'opacity-60'"
 						>
 							<span
 								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
-								:class="n.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
-							>{{ noteNumber(n) }}</span>
+								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+							>{{ noteNumber(row.note) }}</span>
 							<div class="min-w-0 flex-1">
 								<p class="flex items-baseline gap-2">
-									<span class="truncate text-base font-medium text-ink-gray-8">{{ n.component || n.element.split(/[.\s]/)[0] }}</span>
-									<span v-if="n.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
+									<span class="truncate text-base font-medium text-ink-gray-8">{{ goneTitle(row.note) }}</span>
+									<span v-if="row.note.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
 								</p>
-								<p class="line-clamp-2 text-base text-ink-gray-6">{{ n.note }}</p>
+								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}<span v-if="row.note.layer" class="text-ink-gray-5"> · in a dialog</span></p>
 							</div>
 							<span class="hidden shrink-0 items-start group-hover:flex group-focus-within:flex">
-								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(n)" />
-								<Button variant="ghost" icon="lucide-trash-2" aria-label="Delete note" @click.stop="removeNote(n.id)" />
+								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
+								<Button variant="ghost" icon="lucide-trash-2" aria-label="Delete note" @click.stop="removeNote(row.note.id)" />
+							</span>
+						</div>
+						<div
+							v-else
+							role="button"
+							tabindex="0"
+							class="group flex cursor-pointer gap-2 rounded-4 px-2 py-1.5 transition-colors duration-100 hover:bg-surface-gray-2"
+							:class="row.note.sent && 'opacity-60'"
+							@click="jump(row.note)"
+							@keydown.enter.self="jump(row.note)"
+						>
+							<span
+								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
+								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+							>{{ noteNumber(row.note) }}</span>
+							<div class="min-w-0 flex-1">
+								<p class="flex items-baseline gap-2">
+									<span class="truncate text-base font-medium text-ink-gray-8">{{ row.note.component || row.note.element.split(/[.\s]/)[0] }}</span>
+									<span v-if="row.note.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
+								</p>
+								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}</p>
+							</div>
+							<span class="hidden shrink-0 items-start group-hover:flex group-focus-within:flex">
+								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
+								<Button variant="ghost" icon="lucide-trash-2" aria-label="Delete note" @click.stop="removeNote(row.note.id)" />
 							</span>
 						</div>
 					</template>
@@ -1432,7 +1571,7 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 								:key="t.id"
 								role="button"
 								tabindex="0"
-								class="group flex cursor-pointer gap-2 rounded-lg px-2 py-1.5 transition-colors duration-100 hover:bg-surface-gray-2"
+								class="group flex cursor-pointer gap-2 rounded-4 px-2 py-1.5 transition-colors duration-100 hover:bg-surface-gray-2"
 								@mouseenter="highlight(t.id)"
 								@mouseleave="highlight(null)"
 								@click="revealTweak(t.id)"
@@ -1531,11 +1670,12 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 				@pointercancel="barUp"
 				@click.capture="barClick"
 			>
-				<!-- Tool switch. The current tab stays lit while its tool is on; Escape or close is the way off, and then no tab is lit. -->
+				<!-- Tool switch. The current tab stays lit while its tool is on; Escape or close is the way off, and then no tab is lit
+				     ('' and not undefined: given undefined, TabButtons keeps the last tab clicked lit). -->
 				<Button v-if="guest" variant="subtle" icon-left="lucide-log-in" label="Sign in to comment" @click="signIn" />
 				<Tooltip v-else :text="noter ? tabTip : active ? 'Stop commenting (C)' : TIPS.comment" :hover-delay="600">
 					<div class="inline-flex" @pointerover="onTabHover">
-						<TabButtons :options="tabOptions" :model-value="active ? mode : undefined">
+						<TabButtons :options="tabOptions" :model-value="active ? mode : ''">
 							<template #suffix="{ button }">
 								<template v-if="button.value === 'comment'">
 									<template v-if="shownOpen">

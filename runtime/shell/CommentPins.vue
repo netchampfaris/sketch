@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // One avatar pin per thread on this page, in Comment mode only, drawn by the shell over the frame from the rects
 // it reports. Each follows its element as the frame re-measures it; one whose element has gone (its popover, section
-// or tab closed) sits faded on the nearest thing still on the page (frame.ts nearOf), or hides with nothing near. Pins that
+// or tab closed) sits faded on the deepest control on the way to it still on the page (frame.ts nearOf), or hides with
+// none; one whose element sits behind an open dialog hides until it closes. Pins that
 // would overlap another step to the right, side by side with a small gap, so every one of them stays reachable by
 // pointer; the panel lists them all as well. A new comment typed and not sent stays as a Draft pin: a dashed outline and the author's avatar dimmed;
 // clicking it reopens the box with the words.
@@ -11,7 +12,7 @@ import { host } from './host'
 import AuthorAvatar from './AuthorAvatar.vue'
 import PinShape from './PinShape.vue'
 import { picksShown } from './canvas'
-import { nearOf, pinAt, rects, track, type Target } from './frame'
+import { behind, pinAt, rects, targetOf, track, type Target } from './frame'
 import { clearHover, pinHover } from './pinHover'
 
 const props = defineProps<{ route: string }>()
@@ -27,8 +28,8 @@ const heldId = (h: HeldDraft) => `held:${h.id}`
 onBeforeUnmount(
 	track(() =>
 		Object.fromEntries([
-			...visible.value.map((t): [string, Target] => [idOf(t), { sel: t.anchor.selector, near: nearOf(t.anchor) }]),
-			...drafts.value.map((h): [string, Target] => [heldId(h), { sel: h.anchor.selector, near: nearOf(h.anchor) }]),
+			...visible.value.map((t): [string, Target] => [idOf(t), targetOf(t.anchor)]),
+			...drafts.value.map((h): [string, Target] => [heldId(h), targetOf(h.anchor)]),
 		]),
 	),
 )
@@ -45,6 +46,7 @@ const pos = computed(() => {
 	const placed: { x: number; y: number }[] = []
 	const blocker = (x: number, y: number) => placed.find((p) => Math.abs(p.x - x) < WIDTH && Math.abs(p.y - y) < WIDTH)
 	for (const t of visible.value) {
+		if (behind.has(idOf(t))) continue
 		const at = pinAt(idOf(t), t.anchor.offset)
 		if (!at) continue
 		let x = at.x
@@ -57,6 +59,7 @@ const pos = computed(() => {
 const heldPos = computed(() => {
 	const held: Record<string, Pos> = {}
 	for (const h of drafts.value) {
+		if (behind.has(heldId(h))) continue
 		const at = pinAt(heldId(h), h.anchor.offset)
 		if (at) held[h.id] = at
 	}
