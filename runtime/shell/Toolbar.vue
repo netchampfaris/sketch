@@ -1246,6 +1246,7 @@ function goneTitle(n: Note): string {
 	const words = n.text.length > 40 ? `${n.text.slice(0, 40).trimEnd()}…` : n.text
 	return words ? `${name} · “${words}”${KINDS[tag] ? ` ${KINDS[tag]}` : ''}` : name
 }
+const rowTitle = (n: Note, gone: boolean) => (gone ? goneTitle(n) : n.component || n.element.split(/[.\s]/)[0])
 const listRows = computed<ListRow[]>(() => {
 	const out: ListRow[] = []
 	for (const [r, list] of groups.value) {
@@ -1520,36 +1521,15 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 					<template v-if="mode === 'note'">
 					<template v-for="row in listRows" :key="'head' in row ? `head:${row.head}` : row.note.id">
 						<p v-if="'head' in row" class="px-2 pt-2 pb-1 text-sm text-ink-gray-5">{{ row.head }}<span v-if="row.count !== undefined" class="tabular-nums"> · {{ row.count }}</span></p>
-						<div
-							v-else-if="row.gone"
-							tabindex="0"
-							class="group flex gap-2 rounded-4 px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3"
-							:class="row.note.sent && 'opacity-60'"
-						>
-							<span
-								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
-								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
-							>{{ noteNumber(row.note) }}</span>
-							<div class="min-w-0 flex-1">
-								<p class="flex items-baseline gap-2">
-									<span class="truncate text-base font-medium text-ink-gray-8">{{ goneTitle(row.note) }}</span>
-									<span v-if="row.note.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
-								</p>
-								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}<span v-if="row.note.layer" class="text-ink-gray-5"> · in a dialog</span></p>
-							</div>
-							<span class="hidden shrink-0 items-start group-hover:flex group-focus-within:flex">
-								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
-								<Button variant="ghost" icon="lucide-trash-2" aria-label="Delete note" @click.stop="removeNote(row.note.id)" />
-							</span>
-						</div>
+						<!-- A row whose note has no pin now cannot jump to it: it only reads, and keeps its edit and delete. -->
 						<div
 							v-else
-							role="button"
+							:role="row.gone ? undefined : 'button'"
 							tabindex="0"
-							class="group flex cursor-pointer gap-2 rounded-4 px-2 py-1.5 transition-colors duration-100 hover:bg-surface-gray-2"
-							:class="row.note.sent && 'opacity-60'"
-							@click="jump(row.note)"
-							@keydown.enter.self="jump(row.note)"
+							class="group flex gap-2 rounded-4 px-2 py-1.5"
+							:class="[row.gone ? 'outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3' : 'cursor-pointer transition-colors duration-100 hover:bg-surface-gray-2', row.note.sent && 'opacity-60']"
+							@click="row.gone || jump(row.note)"
+							@keydown.enter.self="row.gone || jump(row.note)"
 						>
 							<span
 								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
@@ -1557,10 +1537,10 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 							>{{ noteNumber(row.note) }}</span>
 							<div class="min-w-0 flex-1">
 								<p class="flex items-baseline gap-2">
-									<span class="truncate text-base font-medium text-ink-gray-8">{{ row.note.component || row.note.element.split(/[.\s]/)[0] }}</span>
+									<span class="truncate text-base font-medium text-ink-gray-8">{{ rowTitle(row.note, row.gone) }}</span>
 									<span v-if="row.note.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
 								</p>
-								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}</p>
+								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}<span v-if="row.gone && row.note.layer" class="text-ink-gray-5"> · in a dialog</span></p>
 							</div>
 							<span class="hidden shrink-0 items-start group-hover:flex group-focus-within:flex">
 								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
