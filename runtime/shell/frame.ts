@@ -98,7 +98,7 @@ export function seekOf(a: Findable): Seek {
 	return s
 }
 // The tracked target of an anchor: its selector, what must agree, and the way to it.
-export const targetOf = (a: Findable & { reveal?: RevealStep[] }, ref?: string): Target => ({ sel: a.selector, ref, seek: seekOf(a), near: nearOf(a) })
+export const targetOf = (a: Findable, ref?: string): Target => ({ sel: a.selector, ref, seek: seekOf(a), near: nearOf(a) })
 // A tracked pin the frame has answered for, whose element is not on the page and has nothing standing in for it.
 export const isGone = (id: string) => id in rects && !rects[id] && !nearRects[id]
 // Where a pin sits now: on its element at the spot it was made, else on its stand-in's middle; null when neither is on
