@@ -223,28 +223,70 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 		sid, _ = open_session(cls.owner)
 		cls.addClassCleanup(delete_session, sid)
 		visits = [
-			{"name": "dup", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/settings-layout", "clickAll": True},
+			{
+				"name": "dup",
+				"viewer": viewers["d2t-dup-sets"],
+				"hash": "/?canvas=set:gallery/settings-layout",
+				"clickAll": True,
+			},
 			# Links written before the fix: the shared set, and a set only /demo/new lists, by the slug they had then.
-			{"name": "oldShared", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/new-prototype"},
+			{
+				"name": "oldShared",
+				"viewer": viewers["d2t-dup-sets"],
+				"hash": "/?canvas=set:gallery/new-prototype",
+			},
 			{"name": "oldStep", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/step"},
-			{"name": "oldStepOpt", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=opt:gallery/step/one", "empty": True},
+			{
+				"name": "oldStepOpt",
+				"viewer": viewers["d2t-dup-sets"],
+				"hash": "/?canvas=opt:gallery/step/one",
+				"empty": True,
+			},
 			# A view that names nothing, opened on the renamed route: the canvas falls back to a set of the page.
-			{"name": "fromDemo", "viewer": viewers["d2t-dup-sets"], "hash": "/demo/new?canvas=set:nothing/here"},
+			{
+				"name": "fromDemo",
+				"viewer": viewers["d2t-dup-sets"],
+				"hash": "/demo/new?canvas=set:nothing/here",
+			},
 			# The same on the plain route, which folded into /settings and lists nothing of its own.
 			{"name": "fromHome", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:nothing/here"},
-			{"name": "control", "viewer": viewers["d2t-dup-control"], "hash": "/?canvas=set:gallery/settings-layout"},
-			{"name": "title", "viewer": viewers["d2t-dup-title"], "hash": "/offboarding?canvas=set:offboarding/layout", "clickAll": True},
+			{
+				"name": "control",
+				"viewer": viewers["d2t-dup-control"],
+				"hash": "/?canvas=set:gallery/settings-layout",
+			},
+			{
+				"name": "title",
+				"viewer": viewers["d2t-dup-title"],
+				"hash": "/offboarding?canvas=set:offboarding/layout",
+				"clickAll": True,
+			},
 			# The Demo card's Open canvas on /board before the canvas has named its pages: the card's first set, Board columns.
 			{"name": "demoFirstOpen", "viewer": viewers["d2t-dup-main"], "hash": "/board", "demoOpen": True},
 			# The same on /demo/new, a route that adds a set: the card's first set is one the main page lists, not its own Step.
 			{"name": "demoAdding", "viewer": viewers["d2t-dup-sets"], "hash": "/demo/new", "demoOpen": True},
 			# A link written before the fix, by the main page's slug and a set only /board lists.
-			{"name": "mainOld", "viewer": viewers["d2t-dup-main"], "hash": "/board?canvas=set:board/board-layout", "clickAll": True},
+			{
+				"name": "mainOld",
+				"viewer": viewers["d2t-dup-main"],
+				"hash": "/board?canvas=set:board/board-layout",
+				"clickAll": True,
+			},
 			# A link to /other's one-option set: the same key on /board/edit counts for nothing there.
 			# Fresh: the canvas keeps a lone set only while the link it opened on names it.
-			{"name": "lone", "viewer": viewers["d2t-dup-main"], "hash": "/other?canvas=set:other/lone", "fresh": True},
+			{
+				"name": "lone",
+				"viewer": viewers["d2t-dup-main"],
+				"hash": "/other?canvas=set:other/lone",
+				"fresh": True,
+			},
 			# Last: it leaves the Note tool in hand.
-			{"name": "oldPin", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/new-prototype", "notePin": "made on demo new"},
+			{
+				"name": "oldPin",
+				"viewer": viewers["d2t-dup-sets"],
+				"hash": "/?canvas=set:gallery/new-prototype",
+				"notePin": "made on demo new",
+			},
 		]
 		entry = f"{utils.playwright_root()}/playwright/index.mjs"
 		run = utils.run_node(
@@ -265,14 +307,23 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 
 	def test_a_page_on_routes_that_each_add_something_lists_each_set_once(self):
 		rows = self.rows("dup")
-		sets = ["Settings layout · Gallery", "New prototype · Gallery", "Agent list · Gallery", "Step · Gallery"]
+		sets = [
+			"Settings layout · Gallery",
+			"New prototype · Gallery",
+			"Agent list · Gallery",
+			"Step · Gallery",
+		]
 		self.assertCountEqual(rows[:4], sets, self.say())
 		self.assertEqual(rows[4:], ["Gallery · /settings", "Gallery · /demo/new"], self.say())
 
 	def test_the_control_folds_into_one_page(self):
 		# /demo/new lists nothing /settings does not: it folds in, and the page is one row of states.
 		rows = self.rows("control")
-		self.assertCountEqual(rows[:3], ["Settings layout · Gallery", "New prototype · Gallery", "Agent list · Gallery"], self.say())
+		self.assertCountEqual(
+			rows[:3],
+			["Settings layout · Gallery", "New prototype · Gallery", "Agent list · Gallery"],
+			self.say(),
+		)
 		self.assertEqual(rows[3:], ["Gallery"], self.say())
 
 	def test_two_pages_with_one_title_name_their_routes(self):
@@ -300,7 +351,11 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 		self.assertEqual(self.selected("title"), ["Layout · Offboarding · /offboarding"], self.say())
 		for row, view, route in (
 			("Layout · Offboarding · /offboarding", "set:offboarding/layout", "/offboarding|"),
-			("Layout · Offboarding · /offboarding/leavers", "set:offboarding-offboarding-leavers/layout", "/offboarding/leavers|"),
+			(
+				"Layout · Offboarding · /offboarding/leavers",
+				"set:offboarding-offboarding-leavers/layout",
+				"/offboarding/leavers|",
+			),
 		):
 			click = clicks[row]
 			self.assertRegex(click["hash"], rf"canvas={view}(&|$)", self.say())
@@ -322,7 +377,9 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 
 	def test_a_first_open_lands_on_a_set_of_the_page(self):
 		for name in ("fromDemo", "fromHome"):
-			self.assertRegex(self.answer["visits"][name]["hash"], r"canvas=set:gallery(-demo-new)?/", self.say())
+			self.assertRegex(
+				self.answer["visits"][name]["hash"], r"canvas=set:gallery(-demo-new)?/", self.say()
+			)
 			self.assertEqual(len(self.selected(name)), 1, self.say())
 
 	def test_the_main_route_keeps_the_slug_over_a_first_route_that_lists_as_much(self):
@@ -339,7 +396,9 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 
 	def test_the_demo_card_opens_its_first_set_before_the_canvas_has_loaded(self):
 		self.assertEqual(self.selected("demoFirstOpen"), ["Board columns · Board"], self.say())
-		self.assertRegex(self.answer["visits"]["demoFirstOpen"]["hash"], r"canvas=set:board/board-columns(&|$)", self.say())
+		self.assertRegex(
+			self.answer["visits"]["demoFirstOpen"]["hash"], r"canvas=set:board/board-columns(&|$)", self.say()
+		)
 
 	def test_the_demo_card_on_an_adding_route_opens_the_main_pages_set(self):
 		self.assertEqual(self.selected("demoAdding"), ["Settings layout · Gallery"], self.say())
