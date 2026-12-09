@@ -741,9 +741,9 @@ export type ToFrame = {
 	// The tile menu's Open page, and States (the option's component states).
 	'tile:open': { tileId: string }
 	'tile:states': { tileId: string }
-	// The three facts the frame's status screen (empty, building, needs a fix) words itself by: sent with that screen up,
+	// The two facts the frame's status screen (empty, building, needs a fix) words itself by: sent with that screen up,
 	// and again whenever the agent starts or stops building.
-	copy: { owner: boolean; reloads: boolean; building: boolean }
+	copy: { owner: boolean; building: boolean }
 	scrollTo: { selector: string; smooth: boolean }
 	// Escape pressed in the shell while a page menu, popover or list is open: the page's own layer takes it.
 	escape: Obj
@@ -860,7 +860,7 @@ export const toFrame: { [K in keyof ToFrame]: (d: Obj) => ToFrame[K] | null } = 
 	'model:measure': () => ({}),
 	'tile:open': (d) => all({ tileId: str(d.tileId) }),
 	'tile:states': (d) => all({ tileId: str(d.tileId) }),
-	copy: (d) => all({ owner: bool(d.owner), reloads: bool(d.reloads), building: bool(d.building) }),
+	copy: (d) => all({ owner: bool(d.owner), building: bool(d.building) }),
 	scrollTo: (d) => all({ selector: str(d.selector, CAPS.selector), smooth: bool(d.smooth ?? false) }),
 	escape: () => ({}),
 	outside: () => ({}),

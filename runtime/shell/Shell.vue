@@ -142,8 +142,7 @@ function onHashChange() {
 let building = !!props.boot.building
 let frameStatus = ''
 function sendCopy() {
-	const owner = props.boot.role === 'owner'
-	post('copy', { owner, reloads: owner && !!props.boot.rev, building })
+	post('copy', { owner: props.boot.role === 'owner', building })
 }
 function onBuilding(next: boolean) {
 	building = next
