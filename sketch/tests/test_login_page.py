@@ -59,9 +59,7 @@ def github_credentials() -> tuple:
 	if not frappe.db.exists("Social Login Key", GITHUB):
 		return 0, "", ""
 
-	enabled, client_id = frappe.db.get_value(
-		"Social Login Key", GITHUB, ["enable_social_login", "client_id"]
-	)
+	enabled, client_id = frappe.db.get_value("Social Login Key", GITHUB, ["enable_social_login", "client_id"])
 	secret = get_decrypted_password("Social Login Key", GITHUB, "client_secret", raise_exception=False)
 	return enabled, client_id or "", secret or ""
 
@@ -156,6 +154,33 @@ class TestLoginPage(IntegrationTestCase):
 		self.assertIn("Sign-in is not set up yet", body)
 		self.assertNotIn("Continue with", body)
 
+	# ------------------------------------------- skipped when it can be
+
+	def test_a_guest_on_a_private_page_goes_straight_to_the_provider(self):
+		"""With one provider, /login would only hold its button, so a Guest on
+		/settings is sent to GitHub's authorize URL, and back to /settings
+		after (the `sketch_after_login` cookie). /login stays the fallback."""
+		self.lend_github_credentials()
+
+		response = utils.request("GET", "/settings")
+
+		self.assertEqual(response.status_code, 302)
+		location = urlparse(response.headers["Location"])
+		self.assertEqual((location.netloc, location.path), ("github.com", "/login/oauth/authorize"))
+		self.assertIn("state=", location.query)
+		self.assertEqual(response.cookies.get("sketch_after_login"), "/settings")
+		self.assertEqual(response.cookies.get("sketch_sign_in_tried"), "1")
+
+	def test_back_from_the_provider_still_signed_out_lands_on_login(self):
+		"""No loop. GitHub approves an app it knows without a click, so a
+		visitor whose session did not stick would bounce for ever."""
+		self.lend_github_credentials()
+
+		response = utils.request("GET", "/settings", headers={"Cookie": "sketch_sign_in_tried=1"})
+
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(response.headers["Location"], "/login")
+
 	# ------------------------------------------- why you are here
 
 	def sent_from(self, doc, query="commenting=1", frag="#/requests?s=requests.loading"):
@@ -195,7 +220,7 @@ class TestLoginPage(IntegrationTestCase):
 
 	def test_a_plain_visit_to_login_says_only_sign_in(self):
 		body = self.get_login()
-		self.assertIn("<h1 class=\"text-2xl-semibold\">Sign in</h1>", body)
+		self.assertIn('<h1 class="text-2xl-semibold">Sign in</h1>', body)
 		self.assertNotIn("Sign in to comment", body)
 
 	def test_a_private_prototype_is_never_named_to_a_guest(self):
@@ -221,9 +246,7 @@ class TestLoginPage(IntegrationTestCase):
 		user = utils.make_user("login", "d2tlogin")
 		self.addCleanup(utils.drop_user, user)
 
-		response = utils.request(
-			"GET", "/login?redirect-to=%2Fsettings", headers=utils.api_auth_header(user)
-		)
+		response = utils.request("GET", "/login?redirect-to=%2Fsettings", headers=utils.api_auth_header(user))
 
 		self.assertIn(response.status_code, (301, 302, 303, 307))
 		# Core resolves the target against the request host before it

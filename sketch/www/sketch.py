@@ -29,13 +29,26 @@ PUBLIC_PATHS = ("/feed", "/about")
 #: The request paths that count as the site root. `/` resolves through
 #: `home_page`, and `/index` reaches the same renderer, so both are the root as
 #: far as a visitor is concerned. `/settings` and `/sketch/...` are not: they
-#: are deep links into the app and keep the redirect to /login.
+#: are deep links into the app and send a Guest to sign in.
 ROOT_PATHS = ("", "/index")
 
-#: Where a Guest on a private path is sent. No query string.
+#: Where a Guest on a private path is sent when the provider cannot be: the site
+#: has no provider or several, the provider's URL could not be built, or the
+#: last trip there came back signed out. No query string.
 LOGIN_PATH = "/login"
 
-#: The cookie that carries the path the visitor asked for, across /login.
+#: Set when a Guest is sent to the provider, so a second bounce inside the
+#: window goes to /login instead. A provider that sends the visitor back still
+#: signed out (a session cookie the browser refused, say) would otherwise loop:
+#: GitHub approves an app it already knows without a click. `frontend/src/store.ts`
+#: reads and writes the same cookie.
+SIGN_IN_TRIED_COOKIE = "sketch_sign_in_tried"
+
+#: Long enough to cover a round trip GitHub approves without a click, short
+#: enough that a visitor who backs out and tries again soon goes to GitHub.
+SIGN_IN_TRIED_MAX_AGE = 60
+
+#: The cookie that carries the path the visitor asked for, across sign-in.
 #:
 #: `/login?redirect-to=<path>` cannot do this job here. Core's
 #: `sanitize_redirect` (`frappe/www/login.py`) makes the value absolute with
@@ -61,6 +74,10 @@ def get_context():
 		# this page, so no Guest is handed the bundle for a screen that needs
 		# a session.
 		_redirect_guest()
+	else:
+		# Only a signed-in visitor proves the last trip to the provider worked.
+		# A Guest reading /feed has not, and the guard must outlive that visit.
+		_forget_sign_in_try()
 
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()
@@ -71,7 +88,7 @@ def get_context():
 
 
 def _redirect_guest() -> None:
-	"""Decide what a signed-out visitor gets: the bundle, /feed, or /login.
+	"""Decide what a signed-out visitor gets: the bundle, /feed, or sign-in.
 
 	Three answers, decided by the path.
 
@@ -92,10 +109,11 @@ def _redirect_guest() -> None:
 	(`frappe/website/serve.py:29-30`).
 
 	Every other path here is a deep link into the app: `/settings` and
-	`/sketch/...`. Those still bounce to /login, and the bounce happens before
-	the bundle is served. Without it a Guest downloads the whole SPA, the SPA
-	calls `get_session`, that throws `PermissionError`, and only then does the
-	browser move to /login. The visitor pays for a bundle they cannot use.
+	`/sketch/...`. Those send the Guest to sign in (`_redirect_to_sign_in`),
+	and the bounce happens before the bundle is served. Without it a Guest
+	downloads the whole SPA, the SPA calls `get_session`, that throws
+	`PermissionError`, and only then does the browser move. The visitor pays
+	for a bundle they cannot use.
 	"""
 	request = getattr(frappe.local, "request", None)
 	path = (getattr(request, "path", "/") or "/").rstrip("/")
@@ -103,20 +121,26 @@ def _redirect_guest() -> None:
 		return
 
 	if path not in ROOT_PATHS:
-		_redirect_to_login(request)
+		_redirect_to_sign_in(request)
 
 	frappe.local.flags.redirect_location = FEED_PATH
 	raise frappe.Redirect(302)
 
 
-def _redirect_to_login(request) -> None:
-	"""Leave this page for /login, and put the wanted path in a cookie.
+def _redirect_to_sign_in(request) -> None:
+	"""Leave this page for the provider, or for /login, with the wanted path in a cookie.
+
+	The provider's own page when the site has exactly one, the same way the
+	feed's "Continue with GitHub" goes (`sketch.api.sign_in_url`), so a Guest
+	never meets a page that only holds that one button. /login otherwise
+	(`_sign_in_location`).
 
 	The redirect carries no query. See AFTER_LOGIN_COOKIE for why a
 	`redirect-to` parameter sends the visitor to the wrong host.
 
-	`frappe.Redirect` is the website way to leave a `get_context`. Core reads
-	`flags.redirect_location` in its exception handler and answers 301.
+	302, not core's default 301. The provider's URL holds a single-use state
+	token, and a browser may keep a 301 and replay a spent token, or send the
+	same person, signed in, away from /settings for good.
 	"""
 	back = getattr(request, "full_path", "/") if request else "/"
 	# full_path keeps a bare "?" on a query-less URL. Drop it, so the cookie
@@ -125,32 +149,71 @@ def _redirect_to_login(request) -> None:
 
 	_remember_path(back)
 
-	frappe.local.flags.redirect_location = LOGIN_PATH
-	raise frappe.Redirect
+	frappe.local.flags.redirect_location = _sign_in_location(request)
+	raise frappe.Redirect(302)
+
+
+def _sign_in_location(request) -> str:
+	"""The provider's authorize URL, or LOGIN_PATH.
+
+	/login when the last trip to the provider came back signed out inside
+	SIGN_IN_TRIED_MAX_AGE, which breaks a loop, or when the site has no single
+	provider, or when building the URL fails. /login lists what there is.
+	"""
+	# Looked up at call time, not bound at import, so a test that patches
+	# `sketch.api.sign_in_url` reaches this call too.
+	from sketch.api import sign_in_url
+
+	cookies = getattr(request, "cookies", None) or {}
+	if cookies.get(SIGN_IN_TRIED_COOKIE):
+		return LOGIN_PATH
+
+	try:
+		url = sign_in_url()
+	except Exception:
+		# A broken provider key is the site owner's to fix. The visitor still
+		# gets a page: /login, which says what it can.
+		return LOGIN_PATH
+	if not url:
+		return LOGIN_PATH
+
+	_set_cookie(SIGN_IN_TRIED_COOKIE, "1", SIGN_IN_TRIED_MAX_AGE)
+	return url
+
+
+def _forget_sign_in_try() -> None:
+	"""Drop the loop guard once a visitor is signed in, so a sign-out and a
+	quick sign-in after it go to the provider again."""
+	request = getattr(frappe.local, "request", None)
+	cookie_manager = getattr(frappe.local, "cookie_manager", None)
+	if request and cookie_manager and request.cookies.get(SIGN_IN_TRIED_COOKIE):
+		cookie_manager.delete_cookie(SIGN_IN_TRIED_COOKIE)
 
 
 def _remember_path(path: str) -> None:
 	"""Store the path to come back to, or store nothing.
 
-	An unsafe path is dropped without a word. The visitor still reaches
-	/login, and after sign-in core sends them to the home page.
+	An unsafe path is dropped without a word. The visitor still signs in, and
+	after that core sends them to the home page.
+	"""
+	if is_safe_path(path):
+		_set_cookie(AFTER_LOGIN_COOKIE, path, AFTER_LOGIN_MAX_AGE)
+
+
+def _set_cookie(name: str, value: str, max_age: int) -> None:
+	"""Write a cookie the SPA can read, or nothing outside a request.
 
 	`CookieManager.set_cookie` (`frappe/auth.py`) takes no path argument.
-	Werkzeug writes `Path=/`, which is what this cookie needs: it is set on
-	the SPA page and read on another one. `httponly` stays off, because the
-	SPA reads it in JavaScript. `secure` follows the request scheme.
+	Werkzeug writes `Path=/`, which is what these cookies need: each is set on
+	one page and read on another. `httponly` stays off, because the SPA reads
+	them in JavaScript. SameSite=Lax lets them ride the top-level GET back from
+	the provider. `secure` follows the request scheme.
 	"""
 	cookie_manager = getattr(frappe.local, "cookie_manager", None)
-	if cookie_manager is None or not is_safe_path(path):
+	if cookie_manager is None:
 		return
 
-	cookie_manager.set_cookie(
-		AFTER_LOGIN_COOKIE,
-		path,
-		max_age=AFTER_LOGIN_MAX_AGE,
-		httponly=False,
-		samesite="Lax",
-	)
+	cookie_manager.set_cookie(name, value, max_age=max_age, httponly=False, samesite="Lax")
 
 
 def is_safe_path(path: str) -> bool:

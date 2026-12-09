@@ -67,10 +67,10 @@ class TestFeedPage(IntegrationTestCase):
 
 	def test_a_guest_is_still_refused_the_bundle_elsewhere(self):
 		"""The rest of problem B4 stands. A deep link into the app bounces to
-		/login before a byte of the bundle is served."""
+		sign-in before a byte of the bundle is served."""
 		response = utils.request("GET", "/settings")
 
-		self.assertEqual(response.status_code, 301)
+		self.assertEqual(response.status_code, 302)
 		for mark in BUNDLE_MARKS:
 			self.assertNotIn(mark, response.text)
 
@@ -87,7 +87,9 @@ class TestSignInUrl(IntegrationTestCase):
 		with (
 			set_user("Guest"),
 			mock.patch.object(api, "_social_logins", return_value=providers),
-			mock.patch("frappe.utils.oauth.get_oauth2_authorize_url", return_value="https://github.test/auth") as built,
+			mock.patch(
+				"frappe.utils.oauth.get_oauth2_authorize_url", return_value="https://github.test/auth"
+			) as built,
 		):
 			return api.sign_in_url(), built
 

@@ -27,7 +27,7 @@ const router = useRouter()
  * `get_session` throws for a Guest, and on a public route that is the ordinary
  * answer, not an error: /feed and /about render with no session
  * (`router.ts`, `meta.public`). Every other route needs one, so the browser
- * leaves for /login and comes back to the path it asked for.
+ * leaves to sign in (`goToLogin`) and comes back to the path it asked for.
  *
  * `router.isReady()` comes first and is not optional. Every route component is
  * a lazy import, so at `onMounted` the first navigation has not resolved yet

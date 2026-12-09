@@ -320,11 +320,13 @@ def _social_logins() -> list[str]:
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def sign_in_url() -> str | None:
-	"""Where "Continue with GitHub" goes, when the site has exactly one way in.
+	"""Where signing in goes, when the site has exactly one way in.
 
-	The provider's authorize URL, the one /login prints on its button. A visitor
-	on the feed skips the login page with it. None when the site has no provider
-	or several, and the caller falls back to /login, which lists them.
+	The provider's authorize URL, the one /login prints on its button. Every
+	Sign in button and the feed's "Continue with GitHub" skip the login page
+	with it, and so does a Guest bounced off a private page (sketch/www/sketch.py).
+	None when the site has no provider or several, and the caller falls back to
+	/login, which lists them.
 
 	`allow_guest`, because the caller is signed out by definition. The URL holds a
 	single-use state token and no secret: it is the link the login page would
