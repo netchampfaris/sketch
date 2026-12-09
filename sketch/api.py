@@ -19,6 +19,7 @@ from frappe.utils import cint, convert_utc_to_system_timezone, get_datetime, now
 
 from sketch import (
 	badges,
+	build_state,
 	checkd,
 	comments,
 	prototype,
@@ -715,9 +716,12 @@ def prototype_revision(slug: str) -> dict:
 	The Viewer's shell polls it for the owner's live reload (runtime/shell/liveReload.ts):
 	the shell is Sketch's own page and sends the session. The Prototype's frame
 	sends no cookie and cannot call it.
+
+	`building` says whether the agent is still at work on it (sketch/build_state.py), so a
+	Prototype that does not open reads "building" until the agent goes quiet.
 	"""
 	doc = prototype.resolve_owned(slug)
-	return {"rev": prototype_files.revision(doc.name)}
+	return {"rev": prototype_files.revision(doc.name), "building": build_state.building(doc.name)}
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

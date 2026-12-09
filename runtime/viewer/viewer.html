@@ -9,9 +9,11 @@
          Pin's asset path. The renderer serves this document from
          /u/<username>/<slug>, so a relative URL asks the wrong directory. -->
 
-    <!-- Layer 1: precompiled frappe-ui CSS. Components are styled at first paint. -->
-    <link rel="stylesheet" href="RUNTIME/frappe-ui.css" />
-    <link rel="stylesheet" href="RUNTIME/frappe-ui-components.css" />
+    <!-- Layer 1: precompiled frappe-ui CSS. Components are styled at first paint. Each name carries its own
+         content hash, stamped by build.sh like boot.js's: the files are cached for a year, so a changed
+         stylesheet has to be a changed URL or a warm client keeps the old one. -->
+    <link rel="stylesheet" href="RUNTIME/frappe-ui.css?v=CSS_VERSION" />
+    <link rel="stylesheet" href="RUNTIME/frappe-ui-components.css?v=COMPONENTS_VERSION" />
 
     <script type="importmap">
       {
@@ -34,79 +36,300 @@
     </script>
 
     <!-- Sketch's own chrome: the status screen boot.js paints when a
-         Prototype is empty or does not build. It cannot use a frappe-ui
-         component, because those need Vue and the screen mounts none, and it
-         must not import the Sketch SPA.
+         Prototype is empty, is being built, or does not open. It cannot use a
+         frappe-ui component, because those need Vue and the screen mounts
+         none, and it must not import the Sketch SPA.
 
-         Layer 1 above is compiled from frappe-ui's own source, so it carries
-         every token utility a frappe-ui component uses (`text-p-sm`,
-         `text-ink-gray-5`, the 301 `lucide-*` classes) but not every layout
-         utility Tailwind can emit: `py-16` and `size-12` are both absent.
-         Type and ink therefore stay as token classes on the markup, and the
-         layout lives here. Colour and radius read the custom properties layer
-         1 declares on :root, so this block flips with data-theme like the rest
-         of the page and holds no literal colour of its own.
-
-         Length is the one thing that cannot follow a token here. The sibling
-         template `sketch/templates/sketch_page.html` writes every length as
-         `calc(var(--spacing) * N)`, because the portal loads
-         `website.bundle.css` and that bundle declares `--spacing`. Neither
-         `frappe-ui.css` nor `frappe-ui-components.css` declares it, and this
-         document loads nothing else, so the same `calc` would resolve to
-         nothing on the status screen. Lengths stay in rem on the same 0.25rem
-         step Tailwind uses. -->
+         Layer 1 above is compiled from frappe-ui's own source plus boot.js
+         (runtime/internals.tailwind.config.js), so every utility on the
+         screen's markup is in it: type, ink, layout and the Button classes.
+         What a class cannot say lives here: the illustration's drawing and
+         its loop. Colour reads the custom properties layer 1 declares on
+         :root, so it flips with data-theme like the rest of the page. -->
     <style>
-      .sk-status {
-        display: flex;
-        min-height: 100%;
-        align-items: center;
-        justify-content: center;
-        padding: 4rem 1.5rem;
-      }
-      .sk-status-box {
-        display: flex;
-        width: 100%;
-        max-width: 28rem;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.75rem;
-        text-align: center;
-      }
-      .sk-status-glyph {
-        display: grid;
-        flex: 0 0 auto;
-        place-items: center;
-        width: 3rem;
-        height: 3rem;
-        border-radius: var(--radius-full);
-        background-color: var(--surface-gray-2);
-        color: var(--ink-gray-5);
-      }
-      /* The one accent on the screen, and only on the failing statuses. */
-      .sk-status-glyph-alert {
-        background-color: var(--surface-red-2);
-        color: var(--ink-red-7);
-      }
-      .sk-status-body {
-        max-width: 24rem;
-      }
-      .sk-status-list {
-        display: flex;
-        width: 100%;
-        flex-direction: column;
-        gap: 0.5rem;
-        text-align: left;
-      }
-      /* A compile message carries a whole tag, path or specifier and no spaces,
-         so it breaks mid-word instead of pushing the card sideways. */
-      .sk-error {
-        border-radius: var(--radius-4);
-        background-color: var(--surface-gray-1);
-        padding: 0.75rem;
+      .sk-where {
         overflow-wrap: anywhere;
       }
-      .sk-error > p + p {
-        margin-top: 0.25rem;
+      .sk-copy,
+      .sk-more {
+        cursor: pointer;
+      }
+
+      /* The building illustration (boot.js illustration()). The base rules are
+         the still frame: the source, its tree and all three cards settled. */
+      .sk-art {
+        width: 10rem;
+        height: auto;
+      }
+      @media (min-width: 640px) {
+        .sk-art {
+          width: 200px;
+        }
+      }
+      .sk-art * {
+        vector-effect: non-scaling-stroke;
+      }
+      .sk-art .frame {
+        fill: none;
+        stroke: var(--ink-gray-4);
+        stroke-width: 1.25;
+      }
+      .sk-art .dot {
+        fill: var(--ink-gray-3);
+      }
+      .sk-art .slot {
+        fill: none;
+        stroke: var(--ink-gray-3);
+        stroke-dasharray: 3 3;
+      }
+      /* The halo keeps the pointer apart from whatever it passes over. */
+      .sk-art .cursor {
+        fill: var(--ink-gray-8);
+        fill-rule: evenodd;
+        stroke: var(--surface-base);
+        stroke-width: 2;
+        stroke-linejoin: round;
+        paint-order: stroke;
+      }
+      .sk-art .drawn,
+      .sk-art .marquee,
+      .sk-art .variant {
+        transform-box: fill-box;
+      }
+      .sk-art .drawn,
+      .sk-art .variant {
+        transform-origin: center;
+      }
+      .sk-art .marquee {
+        fill: none;
+        stroke: var(--ink-gray-7);
+        stroke-width: 1;
+        stroke-dasharray: 3 2.5;
+        transform-origin: 0 0;
+        opacity: 0;
+      }
+      .sk-art .source {
+        transform: translate(23.6px, 54.2px) scale(0.314);
+      }
+      .sk-art .card,
+      .sk-art .tile {
+        fill: var(--surface-base);
+        stroke: var(--ink-gray-5);
+        stroke-width: 1.25;
+      }
+      .sk-art .speck {
+        fill: var(--ink-gray-3);
+      }
+      /* pathLength drives the growth, which a non-scaling stroke would ignore. */
+      .sk-art .branch {
+        fill: none;
+        stroke: var(--ink-gray-5);
+        stroke-width: 1.25;
+        stroke-dasharray: 1 1;
+        vector-effect: none;
+      }
+      .sk-art .under {
+        fill: var(--surface-base);
+      }
+      .sk-art .block {
+        fill: var(--surface-gray-3);
+      }
+      .sk-art .source .part {
+        fill: var(--surface-gray-3);
+        stroke: transparent;
+      }
+      .sk-art .pending {
+        fill: var(--surface-gray-3);
+        opacity: 0;
+      }
+      .sk-art .pointer {
+        transform: translate(134px, 108px);
+      }
+
+      .sk-art.moving .pointer,
+      .sk-art.moving .canvas,
+      .sk-art.moving .source,
+      .sk-art.moving .card,
+      .sk-art.moving .dots,
+      .sk-art.moving .branch,
+      .sk-art.moving .drawn,
+      .sk-art.moving .marquee,
+      .sk-art.moving .variant,
+      .sk-art.moving .pending,
+      .sk-art.moving .finished {
+        animation-duration: 10.7s;
+        animation-iteration-count: infinite;
+        animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+      }
+      .sk-art.moving .pointer { animation-name: sk-point, sk-seen; }
+      .sk-art.moving .canvas { animation-name: sk-whole; }
+      .sk-art.moving .source { animation-name: sk-shrink; }
+      .sk-art.moving .card { animation-name: sk-card; }
+      .sk-art.moving .dots { animation-name: sk-dots; }
+      .sk-art.moving .stem { animation-name: sk-grow-stem; }
+      .sk-art.moving .first { animation-name: sk-grow-first; }
+      .sk-art.moving .second { animation-name: sk-grow-second; }
+      .sk-art.moving .third { animation-name: sk-grow-third; }
+      .sk-art.moving .a { animation-name: sk-settle-a, sk-soften; }
+      .sk-art.moving .b { animation-name: sk-settle-b, sk-soften; }
+      .sk-art.moving .c { animation-name: sk-settle-c, sk-soften; }
+      .sk-art.moving .ma { animation-name: sk-marquee-a; }
+      .sk-art.moving .mb { animation-name: sk-marquee-b; }
+      .sk-art.moving .mc { animation-name: sk-marquee-c; }
+      .sk-art.moving .variant.one { animation-name: sk-arrive-one; }
+      .sk-art.moving .variant.two { animation-name: sk-arrive-two; }
+      .sk-art.moving .variant.three { animation-name: sk-arrive-three; }
+      .sk-art.moving .one .pending { animation-name: sk-wait-one; }
+      .sk-art.moving .one .finished { animation-name: sk-fill-one; }
+      .sk-art.moving .two .pending { animation-name: sk-wait-two; }
+      .sk-art.moving .two .finished { animation-name: sk-fill-two; }
+      .sk-art.moving .three .pending { animation-name: sk-wait-three; }
+      .sk-art.moving .three .finished { animation-name: sk-fill-three; }
+      /* A still, finished frame for anyone who asks for less motion. */
+      @media (prefers-reduced-motion: reduce) {
+        .sk-art.moving * {
+          animation: none !important;
+        }
+      }
+
+      @keyframes sk-point {
+        0% { transform: translate(158px, 108px); }
+        3.27%, 4.2% { transform: translate(28px, 38px); }
+        10.74%, 12.61% { transform: translate(172px, 52px); }
+        14.49%, 15.42% { transform: translate(28px, 58px); }
+        21.02%, 22.89% { transform: translate(68px, 118px); }
+        24.77%, 25.7% { transform: translate(74px, 58px); }
+        32.24%, 34.58% { transform: translate(172px, 118px); }
+        39.25%, 41.12% { transform: translate(158px, 108px); }
+        50%, 53.74% { transform: translate(62px, 82px); }
+        57.94%, 61.68% { transform: translate(156px, 46px); }
+        65.42%, 69.16% { transform: translate(156px, 78px); }
+        72.9%, 100% { transform: translate(134px, 108px); }
+      }
+      @keyframes sk-seen {
+        0% { opacity: 0; }
+        1.87%, 95.33% { opacity: 1; }
+        98.6%, 100% { opacity: 0; }
+      }
+      @keyframes sk-whole {
+        0%, 95.33% { opacity: 1; }
+        98.6%, 100% { opacity: 0; }
+      }
+      @keyframes sk-marquee-a {
+        0%, 4.11% { opacity: 0; transform: scale(0); }
+        4.2% { opacity: 1; transform: scale(0); }
+        10.74% { opacity: 1; transform: scale(1); }
+        13.09%, 100% { opacity: 0; transform: scale(1); }
+      }
+      @keyframes sk-settle-a {
+        0%, 11.22% { opacity: 0; transform: scale(1.04); }
+        13.55%, 100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes sk-marquee-b {
+        0%, 15.33% { opacity: 0; transform: scale(0); }
+        15.42% { opacity: 1; transform: scale(0); }
+        21.02% { opacity: 1; transform: scale(1); }
+        23.37%, 100% { opacity: 0; transform: scale(1); }
+      }
+      @keyframes sk-settle-b {
+        0%, 21.5% { opacity: 0; transform: scale(1.04); }
+        23.83%, 100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes sk-marquee-c {
+        0%, 25.61% { opacity: 0; transform: scale(0); }
+        25.7% { opacity: 1; transform: scale(0); }
+        32.24% { opacity: 1; transform: scale(1); }
+        34.58%, 100% { opacity: 0; transform: scale(1); }
+      }
+      @keyframes sk-settle-c {
+        0%, 32.71% { opacity: 0; transform: scale(1.04); }
+        35.05%, 100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes sk-card {
+        0%, 41.12% { opacity: 0; stroke: var(--ink-gray-5); }
+        45.8%, 49.53% { opacity: 1; stroke: var(--ink-gray-5); }
+        50.94%, 52.8% { opacity: 1; stroke: var(--ink-gray-9); }
+        55.14%, 100% { opacity: 1; stroke: var(--ink-gray-5); }
+      }
+      @keyframes sk-dots {
+        0%, 42.99% { opacity: 0; }
+        50.47%, 100% { opacity: 1; }
+      }
+      @keyframes sk-soften {
+        0%, 41.12% { fill: var(--surface-gray-2); stroke: var(--ink-gray-5); }
+        48.6%, 100% { fill: var(--surface-gray-3); stroke: transparent; }
+      }
+      @keyframes sk-shrink {
+        0%, 41.12% { transform: translate(0, 0) scale(1); }
+        48.6%, 100% { transform: translate(23.6px, 54.2px) scale(0.314); }
+      }
+      @keyframes sk-grow-stem {
+        0%, 51.31% { opacity: 0; stroke-dashoffset: 1; }
+        51.4% { opacity: 1; stroke-dashoffset: 1; }
+        54.67%, 100% { opacity: 1; stroke-dashoffset: 0; }
+      }
+      @keyframes sk-grow-first {
+        0%, 54.58% { opacity: 0; stroke-dashoffset: 1; }
+        54.67% { opacity: 1; stroke-dashoffset: 1; }
+        57.48%, 100% { opacity: 1; stroke-dashoffset: 0; }
+      }
+      @keyframes sk-grow-second {
+        0%, 62.05% { opacity: 0; stroke-dashoffset: 1; }
+        62.14% { opacity: 1; stroke-dashoffset: 1; }
+        64.95%, 100% { opacity: 1; stroke-dashoffset: 0; }
+      }
+      @keyframes sk-grow-third {
+        0%, 69.54% { opacity: 0; stroke-dashoffset: 1; }
+        69.63% { opacity: 1; stroke-dashoffset: 1; }
+        72.43%, 100% { opacity: 1; stroke-dashoffset: 0; }
+      }
+      @keyframes sk-arrive-one {
+        0%, 57.01% { opacity: 0; transform: scale(0.88); }
+        59.35%, 100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes sk-wait-one {
+        0%, 59.35% { opacity: 1; }
+        62.15% { opacity: 0.4; }
+        64.95% { opacity: 1; }
+        67.76% { opacity: 0.4; }
+        70.56% { opacity: 1; }
+        72.9%, 100% { opacity: 0; }
+      }
+      @keyframes sk-fill-one {
+        0%, 70.56% { opacity: 0; }
+        72.9%, 100% { opacity: 1; }
+      }
+      @keyframes sk-arrive-two {
+        0%, 64.49% { opacity: 0; transform: scale(0.88); }
+        66.82%, 100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes sk-wait-two {
+        0%, 66.82% { opacity: 1; }
+        69.63% { opacity: 0.4; }
+        72.43% { opacity: 1; }
+        75.23% { opacity: 0.4; }
+        78.04% { opacity: 1; }
+        80.37%, 100% { opacity: 0; }
+      }
+      @keyframes sk-fill-two {
+        0%, 78.04% { opacity: 0; }
+        80.37%, 100% { opacity: 1; }
+      }
+      @keyframes sk-arrive-three {
+        0%, 71.96% { opacity: 0; transform: scale(0.88); }
+        74.3%, 100% { opacity: 1; transform: scale(1); }
+      }
+      @keyframes sk-wait-three {
+        0%, 74.3% { opacity: 1; }
+        77.1% { opacity: 0.4; }
+        79.91% { opacity: 1; }
+        82.71% { opacity: 0.4; }
+        85.51% { opacity: 1; }
+        87.85%, 100% { opacity: 0; }
+      }
+      @keyframes sk-fill-three {
+        0%, 85.51% { opacity: 0; }
+        87.85%, 100% { opacity: 1; }
       }
     </style>
   </head>

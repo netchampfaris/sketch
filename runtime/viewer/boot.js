@@ -23,12 +23,37 @@ let router = null
 let payload = null
 
 // ---------------------------------------------------------------- error trap
-window.addEventListener('error', (e) =>
-  errors.push({ kind: 'runtime', message: e.message, file: e.filename, line: e.lineno }),
-)
-window.addEventListener('unhandledrejection', (e) =>
-  errors.push({ kind: 'rejection', message: String(e.reason?.message || e.reason) }),
-)
+// A browser error counts only when it comes from the Prototype's own files: every module runs with its path as its
+// sourceURL, so its frames name that path. The rest is not the owner's to fix (an extension, the browser refusing
+// the sandbox something, the Runtime's own plumbing), so it goes to consoleErrors and stays off the screen and out
+// of the count.
+function fromPrototype(...texts) {
+  const paths = Object.keys(payload?.files || {})
+  return texts.some((text) => typeof text === 'string' && text && paths.some((path) => text.includes(path)))
+}
+
+// The first frame in the stack that names a Prototype file, as { file, line }.
+function ownFrame(stack) {
+  const paths = Object.keys(payload?.files || {})
+  for (const frame of String(stack || '').split('\n'))
+    for (const path of paths) {
+      const at = frame.indexOf(`${path}:`)
+      if (at >= 0) return { file: path, line: Number.parseInt(frame.slice(at + path.length + 1), 10) }
+    }
+  return {}
+}
+
+window.addEventListener('error', (e) => {
+  const stack = e.error?.stack
+  if (!fromPrototype(e.filename, stack)) return consoleErrors.push(`[not the prototype] ${e.message}`)
+  const where = ownFrame(`${e.filename}:${e.lineno}\n${stack || ''}`)
+  errors.push({ kind: 'runtime', message: e.message, file: where.file || e.filename, line: where.line ?? e.lineno })
+})
+window.addEventListener('unhandledrejection', (e) => {
+  const message = String(e.reason?.message || e.reason)
+  if (!fromPrototype(e.reason?.stack)) return consoleErrors.push(`[not the prototype] ${message}`)
+  errors.push({ kind: 'rejection', message, ...ownFrame(e.reason?.stack) })
+})
 const realConsoleError = console.error.bind(console)
 console.error = (...args) => {
   consoleErrors.push(args.map(String).join(' '))
@@ -229,12 +254,16 @@ const inShell = (data) => data.chrome === 'shell'
 // draws no canvas, and no agent starts.
 const chromeOff = (data) => data.chrome === 'off' || new URLSearchParams(location.search).has('sig')
 
-// The payload says nothing about who is reading, so the status copy takes its two facts from the shell (the
-// agent's `copy` message): is this the owner, and does the shell reload the frame as the agent writes. Until it
-// says, and for `check`, the copy is a reader's.
+// The payload says nothing about who is reading, so the status screen takes that from the shell (the agent's `copy`
+// message): is this the owner, and is the agent still building. The shell sends it again whenever the agent starts or
+// stops, and the screen repaints. In the shell's frame nothing is painted until it says, so no reader sees another
+// reader's screen first; `check` and a frame whose shell never answers get a visitor's screen.
 let copyHints = null
 const ownerCopy = () => Boolean(copyHints?.owner)
-const reloadCopy = () => Boolean(copyHints?.reloads)
+const buildingNow = (data) => (copyHints ? Boolean(copyHints.building) : Boolean(data.building))
+// How long the frame waits for the shell's word before it paints a visitor's screen. A shell answers in well under
+// this; a shell whose agent failed to load never does.
+const HINTS_WAIT_MS = 3000
 
 // The statuses that can leave the page empty. `errors` mounted the Prototype,
 // but an error thrown while it first rendered leaves #app with nothing in it,
@@ -247,62 +276,339 @@ const STATUS_SHAPE = {
   'boot-failed': 'failed',
 }
 
-const FAILED_HEADING = {
-  'compile-failed': 'This prototype did not compile',
-  'link-failed': 'This prototype did not link',
-  'boot-failed': 'This prototype did not start',
-  errors: 'This prototype did not start',
+// The first few name the mistake. The rest fold under "Show N more", and the copy carries every one.
+const SHOWN_ERRORS = 3
+
+const SVG = 'http://www.w3.org/2000/svg'
+
+function svg(tag, attrs, className) {
+  const node = document.createElementNS(SVG, tag)
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v))
+  if (className) node.setAttribute('class', className)
+  return node
 }
 
-// Enough to name the mistake. The rest is in window.__sketch, which is what
-// `check` reads, and a wall of them stops being legible.
-const SHOWN_ERRORS = 5
+// The pointer from Sketch's logo, in the logo's 64-unit space, and the move that puts its tip at 0,0.
+const POINTER =
+  'M30.57 30.64A1.625 1.625 0 0 1 32.63 28.52L49.79 34.65L49.85 38.55L43.76 41.26L41.04 47.38L37.12 47.44ZM34.89 32.78L45.95 36.73L41.3 38.8L39.13 43.66Z'
+const POINTER_TIP = 'translate(-31.2 -29.2)'
 
-// "src/pages/About.vue:12:4". compileSFC and compileTS both report line and
-// column; a resolve or boot error has neither, and some have no file, so the
-// kind labels the row instead of an empty line.
-function errorWhere(error) {
-  if (!error.file) return error.kind || 'error'
-  let where = error.file
-  if (Number.isFinite(error.line)) {
-    where += `:${error.line}`
-    if (Number.isFinite(error.column)) where += `:${error.column}`
+const pointer = (x, y) => {
+  const g = svg('g', x === undefined ? {} : { transform: `translate(${x} ${y})` }, x === undefined ? 'pointer' : '')
+  g.append(svg('path', { d: POINTER, transform: POINTER_TIP }, 'cursor'))
+  return g
+}
+
+// "Your agent is building this": a page is drawn part by part, shrinks onto a canvas, and three variants of it branch
+// off and fill in. One 10.7 second loop; the styles are in viewer.html (.sk-art). `rest` is the empty page, still,
+// for a Prototype nothing has been made in yet. Under reduced motion the loop is its finished frame.
+const DOTS = [26, 40, 54, 68, 82, 96, 110, 124, 138, 152, 166, 180, 194].flatMap((x) =>
+  [30, 44, 58, 72, 86, 100, 114, 128].map((y) => [x, y]),
+)
+const BRANCHES = [
+  ['stem', 'M82 79H98'],
+  ['first', 'M98 79V51A4 4 0 0 1 102 47H116'],
+  ['second', 'M98 79H116'],
+  ['third', 'M98 79V107A4 4 0 0 0 102 111H116'],
+]
+// Each card's layout, as [x, y, width, height] from the card's corner.
+const CARDS = [
+  ['one', 33.5, [[4, 4, 13, 19], [20, 4, 32, 8], [20, 15, 32, 8]]],
+  ['two', 65.5, [[4, 4, 48, 5], [4, 12, 14, 11], [21, 12, 14, 11], [38, 12, 14, 11]]],
+  ['three', 97.5, [[4, 4, 30, 19], [37, 4, 15, 3], [37, 10, 10, 3], [37, 17, 15, 6]]],
+]
+
+function illustration(rest) {
+  const art = svg('svg', { viewBox: '0 0 200 142', 'aria-hidden': 'true' }, `sk-art ${rest ? 'resting' : 'moving'}`)
+  art.append(svg('rect', { x: 18, y: 9, width: 164, height: 124, rx: 8 }, 'frame'))
+  art.append(svg('line', { x1: 18, y1: 25, x2: 182, y2: 25 }, 'frame'))
+  for (const cx of [28, 35, 42]) art.append(svg('circle', { cx, cy: 17, r: 2 }, 'dot'))
+
+  if (rest) {
+    art.append(svg('rect', { x: 28, y: 40, width: 144, height: 14, rx: 3 }, 'slot'))
+    art.append(svg('rect', { x: 28, y: 60, width: 34, height: 58, rx: 3 }, 'slot'))
+    art.append(svg('rect', { x: 68, y: 60, width: 104, height: 58, rx: 3 }, 'slot'))
+    art.append(pointer(150, 106))
+    return art
   }
+
+  // A window of its own, so the page and the canvas stay inside the frame.
+  const view = svg('svg', { x: 18.7, y: 25.7, width: 162.6, height: 106.6, viewBox: '18.7 25.7 162.6 106.6' })
+  const canvas = svg('g', {}, 'canvas')
+  const dots = svg('g', {}, 'dots')
+  for (const [cx, cy] of DOTS) dots.append(svg('circle', { cx, cy, r: 0.9 }, 'speck'))
+  canvas.append(dots)
+  for (const [name, d] of BRANCHES) canvas.append(svg('path', { d, pathLength: 1 }, `branch ${name}`))
+
+  const source = svg('g', {}, 'source')
+  source.append(svg('rect', { x: 14, y: 24, width: 172, height: 110, rx: 13 }, 'card'))
+  const parts = [
+    ['a', 28, 39, 144, 14],
+    ['b', 28, 59, 40, 60],
+    ['c', 74, 59, 98, 60],
+  ]
+  for (const [k, x, y, width, height] of parts) source.append(svg('rect', { x, y, width, height, rx: 3 }, `part drawn ${k}`))
+  for (const [k, x, y, width, height] of parts) source.append(svg('rect', { x, y, width, height }, `marquee m${k}`))
+  canvas.append(source)
+
+  for (const [name, y, blocks] of CARDS) {
+    const card = svg('g', {}, `variant ${name}`)
+    card.append(svg('rect', { x: 116, y, width: 56, height: 27, rx: 4 }, 'under'))
+    card.append(svg('rect', { x: 116, y, width: 56, height: 27, rx: 4 }, 'pending'))
+    const finished = svg('g', {}, 'finished')
+    finished.append(svg('rect', { x: 116, y, width: 56, height: 27, rx: 4 }, 'tile'))
+    for (const [x, by, width, height] of blocks)
+      finished.append(svg('rect', { x: 116 + x, y: y + by, width, height, rx: 1.5 }, 'block'))
+    card.append(finished)
+    canvas.append(card)
+  }
+  view.append(canvas)
+  art.append(view)
+  art.append(pointer())
+  return art
+}
+
+// lucide-wrench, drawn here: the runtime's icon CSS carries the icons frappe-ui uses, and this is not one.
+function wrench() {
+  const icon = svg('svg', {
+    viewBox: '0 0 24 24',
+    width: 20,
+    height: 20,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 2,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  })
+  icon.append(
+    svg('path', {
+      d: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z',
+    }),
+  )
+  const circle = el('span', 'sk-status-glyph grid size-10 shrink-0 place-items-center rounded-full bg-surface-amber-2 text-ink-amber-7')
+  circle.append(icon)
+  return circle
+}
+
+// The title and the line under it. aria-live, so a screen reader hears "building" turn into "needs a fix".
+function words(title, text, wide) {
+  const box = el('div', 'mt-5')
+  box.setAttribute('aria-live', 'polite')
+  box.append(el('h1', 'text-xl-semibold text-ink-gray-9', title))
+  box.append(el('p', `mx-auto mt-2 text-p-base text-ink-gray-6 ${wide ? 'text-balance' : 'max-w-sm'}`, text))
+  return box
+}
+
+// A frappe-ui Button, as markup: the subtle gray and ghost gray variants at the default size.
+const BUTTON = 'inline-flex h-7 shrink-0 items-center justify-center gap-2 rounded-4 px-2 text-base transition-colors'
+const SUBTLE = 'bg-surface-gray-2 text-ink-gray-8 hover:bg-surface-gray-3 active:bg-surface-gray-4'
+const GHOST = 'bg-transparent text-ink-gray-8 hover:bg-surface-gray-3 active:bg-surface-gray-4'
+
+function button(variant, label, iconName) {
+  const node = el('button', `${BUTTON} ${variant === 'subtle' ? SUBTLE : GHOST}`)
+  node.type = 'button'
+  setButton(node, label, iconName)
+  return node
+}
+
+function setButton(node, label, iconName) {
+  node.replaceChildren(...(iconName ? [icon(iconName, 'size-4')] : []), el('span', '', label))
+}
+
+// "src/pages/About.vue:12". A long path wraps after a slash, and none of it is hidden.
+function whereNode(error) {
+  const where = el('p', 'sk-where font-mono text-xs text-ink-gray-5')
+  const parts = String(error.file).split('/')
+  parts.forEach((part, at) => {
+    if (at) where.append(document.createTextNode('/'), document.createElement('wbr'))
+    where.append(document.createTextNode(part))
+  })
+  if (Number.isFinite(error.line)) where.append(document.createTextNode(`:${error.line}`))
   return where
 }
 
-function emptyScreen(box, name) {
-  const owner = ownerCopy()
-  box.append(el('p', 'text-base-medium text-ink-gray-8', owner ? 'Waiting for your agent' : 'Nothing to show yet'))
-
-  const lines = [`${name} has no files yet.`]
-  lines.push(owner ? 'Ask your agent to build a page.' : 'The owner has not built a page yet.')
-  // Only a page with a poller behind it may promise a reload.
-  if (reloadCopy()) lines.push('This tab reloads itself when the files arrive.')
-  box.append(el('p', 'sk-status-body text-p-sm text-ink-gray-5', lines.join(' ')))
+function errorRow(error) {
+  const row = el('li', 'sk-error px-4 py-3')
+  if (error.file) row.append(whereNode(error))
+  // A Vue error carries a code frame after its first line. The frame keeps its line breaks and its caret, in mono.
+  const message = shownMessage(error)
+  const cut = message.indexOf('\n')
+  const head = cut === -1 ? message : message.slice(0, cut)
+  const frame = cut === -1 ? '' : message.slice(cut).replace(/^\n+/, '')
+  row.append(el('p', `sk-message ${error.file ? 'mt-1 ' : ''}break-words text-p-base text-ink-gray-8`, head))
+  if (frame) row.append(el('pre', 'sk-frame mt-2 whitespace-pre-wrap break-words font-mono text-xs text-ink-gray-6', frame))
+  return row
 }
 
-function failedScreen(box, status) {
-  box.append(el('p', 'text-base-medium text-ink-gray-8', FAILED_HEADING[status]))
+const messageOf = (error) => String(error.message || 'No message.')
 
-  const lead = ownerCopy()
-    ? reloadCopy()
-      ? 'Send these errors to your agent. This tab reloads itself after the fix.'
-      : 'Send these errors to your agent.'
-    : 'The owner has to fix these errors.'
-  box.append(el('p', 'sk-status-body text-p-sm text-ink-gray-5', lead))
+// The row already says the file above, so what repeats it is dropped from what is shown: the compiler's
+// "Error transforming <that file>: " lead-in, and the line a Vue code frame opens with, which is that file's path. Another
+// file's name stays, and the text copied for the agent is never shortened.
+function shownMessage(error) {
+  let message = messageOf(error)
+  if (!error.file) return message
+  const lead = `Error transforming ${error.file}: `
+  if (message.startsWith(lead) && message.length > lead.length) message = message.slice(lead.length)
+  const lines = message.split('\n')
+  if (lines.length > 1) message = lines.filter((line, at) => at === 0 || line.trim() !== error.file).join('\n').replace(/\n{3,}/g, '\n\n')
+  return message
+}
 
-  const list = el('ul', 'sk-status-list')
-  for (const error of errors.slice(0, SHOWN_ERRORS)) {
-    const row = el('li', 'sk-error')
-    row.append(el('p', 'font-mono text-xs text-ink-gray-5', errorWhere(error)))
-    row.append(el('p', 'text-p-sm text-ink-gray-8', String(error.message || 'No message.')))
-    list.append(row)
+// What the owner pastes to their agent. Every error, not only the ones on the screen.
+function errorsForAgent(data, list) {
+  const title = typeof data.title === 'string' ? data.title.trim() : ''
+  const slug = typeof data.slug === 'string' ? data.slug : ''
+  const name = [title && `"${title}"`, slug && `(${slug})`].filter(Boolean).join(' ')
+  const ask = list.length === 1 ? 'Please fix this error and commit:' : `Please fix these ${list.length} errors and commit:`
+  const lines = list.map((error) => {
+    if (!error.file) return `- ${messageOf(error)}`
+    const where = Number.isFinite(error.line) ? `${error.file}:${error.line}` : error.file
+    return `- ${where}: ${messageOf(error)}`
+  })
+  return `My Sketch prototype ${name} doesn't open. ${ask}\n\n${lines.join('\n')}`
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    // A frame the browser keeps from the clipboard API: the old way still works inside a click.
   }
-  box.append(list)
+  const area = el('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.cssText = 'position:fixed;opacity:0;pointer-events:none'
+  document.body.append(area)
+  area.select()
+  try {
+    document.execCommand('copy')
+  } finally {
+    area.remove()
+  }
+}
+
+function fixOwner(box, data) {
+  const one = errors.length === 1
+  box.append(
+    words(
+      'Prototype needs a fix',
+      one
+        ? "Copy the error for your agent. This page reloads when it's fixed."
+        : "Copy the errors for your agent. This page reloads when they're fixed.",
+      true,
+    ),
+  )
+
+  const label = one ? 'Copy error' : `Copy ${errors.length} errors`
+  const actions = el('div', 'mt-5 flex flex-wrap items-center justify-center gap-2')
+  const copy = button('subtle', label, 'lucide-copy')
+  copy.classList.add('sk-copy')
+  let timer = 0
+  copy.addEventListener('click', async () => {
+    await copyText(errorsForAgent(data, errors))
+    // "Copied" is shorter than the label: hold the width so the row does not shift while it shows.
+    if (!timer) copy.style.minWidth = `${copy.getBoundingClientRect().width}px`
+    setButton(copy, 'Copied', 'lucide-check')
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = 0
+      setButton(copy, label, 'lucide-copy')
+      copy.style.minWidth = ''
+    }, 2000)
+  })
+
+  // The errors sit behind a disclosure, closed until the owner opens it.
+  const list = el('ul', 'sk-status-list divide-y divide-outline-gray-2')
+  list.id = 'sk-errors'
+  const errorBox = el('div', 'mt-6 w-full rounded-5 bg-surface-gray-1 text-left')
+  errorBox.hidden = true
+  errorBox.append(list)
 
   const rest = errors.length - SHOWN_ERRORS
-  if (rest > 0) box.append(el('p', 'text-p-xs text-ink-gray-5', `And ${rest} more.`))
+  let open = false
+  let all = false
+  const fill = () => list.replaceChildren(...errors.slice(0, all ? errors.length : SHOWN_ERRORS).map(errorRow))
+  fill()
+
+  const closedLabel = one ? 'Show error' : `Show ${errors.length} errors`
+  const openLabel = one ? 'Hide error' : 'Hide errors'
+  const disclose = button('ghost', '')
+  disclose.classList.add('sk-disclose')
+  // The button hugs its label, so it narrows a little when it opens and the row shifts sideways by that much.
+  const setDisclose = (isOpen) =>
+    disclose.replaceChildren(
+      icon(isOpen ? 'lucide-chevron-up' : 'lucide-chevron-down', 'size-4'),
+      el('span', '', isOpen ? openLabel : closedLabel),
+    )
+  setDisclose(false)
+  disclose.setAttribute('aria-controls', list.id)
+  disclose.setAttribute('aria-expanded', 'false')
+
+  const more = button('ghost', `Show ${rest} more`)
+  more.classList.add('sk-more', 'mt-2')
+  more.style.display = 'none'
+  more.setAttribute('aria-controls', list.id)
+  more.setAttribute('aria-expanded', 'false')
+
+  disclose.addEventListener('click', () => {
+    open = !open
+    errorBox.hidden = !open
+    more.style.display = !open || rest <= 0 ? 'none' : ''
+    setDisclose(open)
+    disclose.setAttribute('aria-expanded', String(open))
+  })
+  more.addEventListener('click', () => {
+    all = !all
+    fill()
+    setButton(more, all ? 'Show less' : `Show ${rest} more`)
+    more.setAttribute('aria-expanded', String(all))
+  })
+
+  actions.append(copy, disclose)
+  box.append(actions, errorBox, more)
+}
+
+// Which screen a status shows: first use, the agent still building, or a fix to make.
+const screenKey = (shape, data) => (shape === 'empty' ? 'first-use' : buildingNow(data) ? 'building' : 'fix')
+
+// The screen for each key, as [the box's width, what goes in it].
+function screenFor(key, data) {
+  const owner = ownerCopy()
+  if (key === 'first-use')
+    return [
+      'max-w-md',
+      (box) => {
+        box.append(illustration(true))
+        box.append(
+          owner
+            ? words('No pages yet', "Ask your agent to build one. It opens here when it's ready.")
+            : words('No pages yet', "Its owner hasn't built anything yet."),
+        )
+      },
+    ]
+  if (key === 'building')
+    return [
+      'max-w-md',
+      (box) => {
+        box.append(illustration(false))
+        box.append(
+          owner
+            ? words('Your agent is building this', "This page opens it when it's ready.")
+            : words('This prototype is being built', 'Refresh this page in a few minutes.'),
+        )
+      },
+    ]
+  return [
+    'max-w-[480px]',
+    (box) => {
+      box.append(wrench())
+      if (owner) fixOwner(box, data)
+      else box.append(words("This prototype can't open right now", 'Its owner needs to fix it. Try again later.', true))
+    },
+  ]
 }
 
 // `report` used to write window.__sketch and post a message and nothing else,
@@ -319,16 +625,15 @@ function paintStatus(status, data) {
   // worth more than the message.
   if (!root || root.firstElementChild) return
 
-  const name = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'This prototype'
-  const box = el('div', 'sk-status-box')
-  const glyph = el('span', shape === 'empty' ? 'sk-status-glyph' : 'sk-status-glyph sk-status-glyph-alert')
-  glyph.append(icon(shape === 'empty' ? 'lucide-file-plus' : 'lucide-triangle-alert', 'size-6'))
-  box.append(glyph)
-
-  if (shape === 'empty') emptyScreen(box, name)
-  else failedScreen(box, status)
-
-  const screen = el('div', 'sk-status')
+  const key = screenKey(shape, data)
+  const [width, fill] = screenFor(key, data)
+  const box = el('div', `sk-status-box flex w-full ${width} flex-col items-center text-center`)
+  fill(box)
+  // The owner's needs-a-fix block hangs from a fixed top: opening the list must not move the buttons just clicked.
+  const anchored = key === 'fix' && ownerCopy()
+  const screen = el('div', `sk-status flex min-h-full justify-center px-4 sm:px-6 ${anchored ? 'items-start pb-16 pt-24 sm:pt-32' : 'items-center py-16'}`)
+  screen.dataset.screen = key
+  screen.dataset.reader = ownerCopy() ? 'owner' : 'visitor'
   screen.append(box)
   root.append(screen)
 }
@@ -764,14 +1069,21 @@ function report(status) {
   // Every caller passes through here, including the run().catch below, so one
   // call covers every status that leaves the page empty. It runs before the
   // message, because `check` screenshots as soon as the message arrives.
-  try {
-    paintStatus(status, payload || {})
-  } catch {
-    // The result is the contract `check` reads, and console.error is captured
-    // into it above. A DOM failure must take down neither.
+  const shell = payload && inShell(payload) && !chromeOff(payload)
+  const paint = () => {
+    try {
+      paintStatus(status, payload || {})
+    } catch {
+      // The result is the contract `check` reads, and console.error is captured
+      // into it above. A DOM failure must take down neither.
+    }
   }
+  // In the shell's frame the screen waits for the shell to say who is reading (`repaint` above), so nobody sees
+  // another reader's screen first. A shell that never says gets a visitor's screen.
+  if (!shell) paint()
+  else if (STATUS_SHAPE[status]) setTimeout(() => copyHints || paint(), HINTS_WAIT_MS)
   parent.postMessage({ type: 'sketch:check', result }, '*')
-  if (payload && inShell(payload) && !chromeOff(payload)) startShellAgent(status)
+  if (shell) startShellAgent(status)
   return result
 }
 

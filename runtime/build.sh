@@ -99,8 +99,12 @@ echo "[6/6] viewer + manifest"
 # with this hash, so a changed file is a changed URL and reaches every client
 # on the next page load.
 BOOT_VERSION=$(md5sum "$WORK/viewer/boot.js" | cut -c1-8)
+# The stylesheets are cached for a year, so they are named by hash the same way.
+CSS_VERSION=$(md5sum "$STAGE/frappe-ui.css" | cut -c1-8)
+COMPONENTS_VERSION=$(md5sum "$STAGE/frappe-ui-components.css" | cut -c1-8)
 sed -e "s#RUNTIME#$BASE#g" -e "s#SKETCH_DATA_SLOT#$DATA_SLOT#" \
   -e "s#BOOT_VERSION#$BOOT_VERSION#" \
+  -e "s#CSS_VERSION#$CSS_VERSION#" -e "s#COMPONENTS_VERSION#$COMPONENTS_VERSION#" \
   "$WORK/viewer/viewer.html" > "$STAGE/viewer.html"
 cp "$WORK/viewer/boot.js" "$STAGE/boot.js"
 node "$WORK/make-manifest.mjs" "$VERSION" "$STAGE/manifest.json"
