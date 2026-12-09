@@ -10,7 +10,6 @@ import type {
   AgentToken,
   Prototype,
   PublicPrototype,
-  Recipe,
   SharedPrototype,
   SketchSession,
 } from './types'
@@ -80,12 +79,6 @@ export const sessionSettled = ref(false)
  * read, and a Guest on /feed is not an error.
  */
 export const signedIn = computed(() => Boolean(session.data?.user))
-
-export const recipes = useCall<Recipe[]>({
-  url: method('list_recipes'),
-  immediate: false,
-  initialData: [],
-})
 
 // POST, and `useCall` defaults to GET. The server is POST only: a GET needs no
 // CSRF token, so any same-origin document could read this user's permanent MCP

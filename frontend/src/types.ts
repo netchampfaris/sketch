@@ -212,15 +212,6 @@ export interface RestoreResult extends RestoreSummary {
   restored_from?: number
 }
 
-export interface Recipe {
-  slug: string
-  label: string
-  description: string
-  icon: string
-  /** False while the tree is not vendored yet. */
-  available: boolean
-}
-
 export interface AgentToken {
   token: string
   endpoint: string

@@ -417,5 +417,5 @@ onMounted(() => {
     </div>
   </div>
 
-  <NewPrototypeDialog v-model:open="showPicker" @created="prototypes.reload()" />
+  <NewPrototypeDialog v-model:open="showPicker" />
 </template>
