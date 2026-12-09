@@ -94,7 +94,11 @@ class TestEscapePutsTheToolDownFirst(IntegrationTestCase):
 				self.assertEqual(run["focus"], where, self.say(run | {"run": f"{kind}:{where}"}))
 				self.assertEqual(
 					run["log"],
-					[{"tool": label, "dialog": True}, {"tool": "", "dialog": True}, {"tool": "", "dialog": False}],
+					[
+						{"tool": label, "dialog": True},
+						{"tool": "", "dialog": True},
+						{"tool": "", "dialog": False},
+					],
 					self.say(run | {"run": f"{kind}:{where}"}),
 				)
 
