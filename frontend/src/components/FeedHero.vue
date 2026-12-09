@@ -13,7 +13,7 @@ import { Button } from 'frappe-ui'
 import AgentLogo from './AgentLogo.vue'
 import GithubMark from './GithubMark.vue'
 import SketchLogo from './SketchLogo.vue'
-import { heroApps } from '../agents'
+import { agentApps, agents } from '../agents'
 import { continueWithProvider } from '../store'
 import { openWhatsNew } from '../whatsnew'
 
@@ -29,17 +29,17 @@ if (!document.getElementById(FONT_LINK)) {
 }
 
 const floating = [
-  { name: 'Claude Code', place: 'md:grid md:left-[3%] md:top-16 lg:left-[16%]', size: 'size-8', period: '8s', phase: '0s' },
-  { name: 'Cursor', place: 'md:grid md:right-[3%] md:top-16 lg:right-[16%]', size: 'size-7', period: '9.5s', phase: '-3s' },
+  { app: agents.claude, place: 'md:grid md:left-[3%] md:top-16 lg:left-[16%]', size: 'size-8', period: '8s', phase: '0s' },
+  { app: agents.cursor, place: 'md:grid md:right-[3%] md:top-16 lg:right-[16%]', size: 'size-7', period: '9.5s', phase: '-3s' },
   {
-    name: 'GitHub Copilot in VS Code',
+    app: agents.copilot,
     place: 'md:grid md:right-[3%] md:top-[200px] lg:right-[13%]',
     size: 'size-7',
     period: '6.5s',
     phase: '-2.5s',
   },
-  { name: 'Codex', place: 'md:grid md:left-[3%] md:top-[200px] lg:left-[13%]', size: 'size-8', period: '8.5s', phase: '-6s' },
-].map((spot) => ({ ...spot, app: heroApps.find((one) => one.name === spot.name)! }))
+  { app: agents.codex, place: 'md:grid md:left-[3%] md:top-[200px] lg:left-[13%]', size: 'size-8', period: '8.5s', phase: '-6s' },
+]
 </script>
 
 <template>
@@ -74,7 +74,7 @@ const floating = [
 
     <div class="mt-6 flex justify-center gap-4 md:hidden">
       <span
-        v-for="app in heroApps"
+        v-for="app in agentApps"
         :key="app.name"
         :aria-label="`Works with ${app.name}`"
         class="size-5 text-ink-gray-3 dark:text-ink-gray-4"

@@ -22,7 +22,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Button, PageHeader, dialog, toast, useCall } from 'frappe-ui'
 import { usePoll } from '../poll'
-import { SETUP_PROMPT } from '../setupPrompt'
+import { fillPrompt, SETUP_PROMPT } from '../setupPrompt'
 import { agentToken, copyText, method, session, errorText } from '../store'
 import type { AgentToken } from '../types'
 
@@ -118,10 +118,7 @@ onMounted(() => agentToken.reload())
 
 /** Put the live token and endpoint into the prompt. This is what Copy sends. */
 function fill(text: string): string {
-  let out = text
-  if (endpoint.value) out = out.split('<endpoint>').join(endpoint.value)
-  if (token.value) out = out.split('<token>').join(token.value)
-  return out
+  return fillPrompt(text, endpoint.value, token.value)
 }
 
 /**

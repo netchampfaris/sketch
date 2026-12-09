@@ -1,8 +1,7 @@
 /**
  * The whole setup, as one instruction to the user's agent.
  *
- * `<endpoint>` and `<token>` are the placeholders `fillPrompt()` and `SettingsScreen.vue`'s `fill()` substitute, the
- * same pair the old snippets used.
+ * `<endpoint>` and `<token>` are the placeholders `fillPrompt()` substitutes, the same pair the old snippets used.
  *
  * The three client facts in the second paragraph are the number one setup
  * failure, and each one is verified against the vendor's own documentation

@@ -283,11 +283,3 @@ const menu = computed<DropdownOptions>(() => [
     </div>
   </header>
 </template>
-
-<style>
-/* A mouse click leaves no ring, even when focus returns to the button after a menu or dialog closes. Keyboard focus keeps its ring. */
-[data-pointer]:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
-}
-</style>

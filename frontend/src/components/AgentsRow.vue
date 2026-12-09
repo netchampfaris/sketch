@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /** "Works with" under the connect card: three apps a person knows, then "and more". The prompt works in all of them. */
 import AgentLogo from './AgentLogo.vue'
-import { heroApps } from '../agents'
+import { agentApps } from '../agents'
 
-const examples = heroApps.slice(0, 3)
+const examples = agentApps.slice(0, 3)
 </script>
 
 <template>

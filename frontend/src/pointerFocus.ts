@@ -5,6 +5,7 @@ const stops = new WeakMap<HTMLElement, () => void>()
 /**
  * Marks an element as clicked with a pointer, so a focus ring that returns to it by itself
  * (a menu closing, a dialog closing) stays hidden. Any key press clears the mark, so keyboard focus still gets its ring.
+ * The rule that hides the ring is `[data-pointer]:focus-visible` in `style.css`.
  */
 export const vPointerFocus: Directive<HTMLElement> = {
   mounted(el) {

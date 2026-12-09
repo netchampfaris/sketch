@@ -10,15 +10,18 @@ import copilot from './assets/agents/copilot.svg?raw'
 import cursor from './assets/agents/cursor.svg?raw'
 import windsurf from './assets/agents/windsurf.svg?raw'
 
-export interface HeroApp {
+export interface AgentApp {
   name: string
   logo: string
 }
 
-export const heroApps: HeroApp[] = [
-  { name: 'Claude Code', logo: claude },
-  { name: 'Cursor', logo: cursor },
-  { name: 'Codex', logo: codex },
-  { name: 'GitHub Copilot in VS Code', logo: copilot },
-  { name: 'Windsurf', logo: windsurf },
-]
+export const agents = {
+  claude: { name: 'Claude Code', logo: claude },
+  cursor: { name: 'Cursor', logo: cursor },
+  codex: { name: 'Codex', logo: codex },
+  copilot: { name: 'GitHub Copilot in VS Code', logo: copilot },
+  windsurf: { name: 'Windsurf', logo: windsurf },
+} satisfies Record<string, AgentApp>
+
+/** Every app, in the order the rows show them. */
+export const agentApps: AgentApp[] = Object.values(agents)
