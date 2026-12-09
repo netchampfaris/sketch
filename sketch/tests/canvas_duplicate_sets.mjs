@@ -4,9 +4,10 @@
 //
 //   node canvas_duplicate_sets.mjs <playwright entry> <host> <port> <sid> <visits JSON>
 //
-// A visit is `{ name, viewer, hash, clickAll?, empty?, notePin? }`. With `clickAll`, it then clicks every row in turn and
-// records the selected rows, the frame's hash and the tiles after each click. With `notePin`, it picks the Note tool and
-// counts the pins of the note with those words.
+// A visit is `{ name, viewer, hash, demoOpen?, clickAll?, empty?, notePin? }`. With `demoOpen`, the page loads afresh with
+// the canvas shut, and the canvas opens from the Demo card's Open canvas. With `clickAll`, it then clicks every row in turn
+// and records the selected rows, the frame's hash and the tiles after each click. With `notePin`, it picks the Note tool
+// and counts the pins of the note with those words.
 import { pathToFileURL } from 'node:url'
 
 const [, , playwrightEntry, host, port, sid, visitsJson] = process.argv
@@ -51,8 +52,16 @@ try {
   }
 
   for (const v of JSON.parse(visitsJson)) {
+    // A hash change alone keeps the canvas that opened before, and what it learnt.
+    if (v.demoOpen) await page.goto('about:blank')
     await page.goto(`${ORIGIN}${v.viewer}#${v.hash}`, { waitUntil: 'load', timeout: BOOT_MS })
     const frame = await frameOf()
+    if (v.demoOpen) {
+      await page.locator('[data-pill="demo"] button').first().click({ timeout: BOOT_MS })
+      // The card sorts its rows by where the sets sit once the page has drawn them.
+      await sleep(SETTLE_MS)
+      await page.locator('#sketch-demo-card').getByRole('button', { name: 'Open canvas' }).click()
+    }
     await page.locator('[data-panel-row]').first().waitFor({ timeout: BOOT_MS })
     const seen = await read(frame, v.empty)
     seen.emptyText = await page.getByText('No states built yet').count()

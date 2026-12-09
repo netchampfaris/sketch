@@ -11,7 +11,8 @@ the slug, the other takes its route as a suffix and lists only what it adds, and
 their route.
 
 The control is the same tree without the dialog's own state: the routes fold into one page, as before. The third tree
-is two page components with one title ("Offboarding"), each with a set.
+is two page components with one title ("Offboarding"), each with a set. The fourth is one component on two routes that
+list as much, where the main route keeps the slug though the other comes first in the router.
 
 `canvas_duplicate_sets.mjs` drives the canvas in a real browser. Skips when node, Playwright, the web server or the built
 shell is absent. A skip is not a pass.
@@ -130,6 +131,41 @@ SAME_TITLE = {
 }
 
 
+def two_sets(first: str, second: str) -> str:
+	"""Two sets, `second` drawn above `first`, so the Demo card lists it first while the canvas lists `first` first."""
+	return (
+		"<div style='display: flex; flex-direction: column-reverse'>"
+		f"<Variants name='{first}'><template #a><p>{first} A</p></template><template #b><p>{first} B</p></template></Variants>"
+		f"<Variants name='{second}'><template #a><p>{second} A</p></template><template #b><p>{second} B</p></template></Variants>"
+		"</div>"
+	)
+
+
+LONE = "<Variants name='Lone'><template #only><p>Lone</p></template></Variants>"
+
+# One component on two routes that list two sets each, none shared. /board/edit passes props and comes first in the
+# router, but /board is the main page, so /board keeps the slug "board". /other and /board/edit each hold a set with one
+# option under one key, "lone".
+MAIN_ROUTE = {
+	"src/App.vue": APP,
+	"src/pages/Board.vue": (
+		"<script setup>\nimport { Variants } from 'sketch:variants'\ndefineProps({ edit: Boolean })\n</script>\n\n"
+		f"<template>\n  <h1>Board</h1>\n  <div v-if='edit'>{two_sets('Edit form', 'Edit fields')}{LONE}</div>\n"
+		f"  <div v-else>{two_sets('Board layout', 'Board columns')}</div>\n</template>\n"
+	),
+	"src/pages/Other.vue": (
+		"<script setup>\nimport { Variants } from 'sketch:variants'\n</script>\n\n"
+		f"<template>\n  <h1>Other</h1>\n  {LONE}\n</template>\n"
+	),
+	"src/router.ts": (
+		"import Board from './pages/Board.vue'\nimport Other from './pages/Other.vue'\n\nexport default [\n"
+		"  { path: '/board/edit', component: Board, props: { edit: true } },\n"
+		"  { path: '/board', component: Board },\n"
+		"  { path: '/other', component: Other },\n]\n"
+	),
+}
+
+
 def old_note() -> dict:
 	"""A tile note made before the fix on /demo/new, on a set the main page (/settings) now lists for it."""
 	return {
@@ -175,6 +211,7 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 			("d2t-dup-sets", gallery_tree(True)),
 			("d2t-dup-control", gallery_tree(False)),
 			("d2t-dup-title", SAME_TITLE),
+			("d2t-dup-main", MAIN_ROUTE),
 		):
 			doc = utils.make_prototype(cls.owner, slug, files=tree)
 			cls.addClassCleanup(utils.drop_prototype, doc.name)
@@ -197,6 +234,12 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 			{"name": "fromHome", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:nothing/here"},
 			{"name": "control", "viewer": viewers["d2t-dup-control"], "hash": "/?canvas=set:gallery/settings-layout"},
 			{"name": "title", "viewer": viewers["d2t-dup-title"], "hash": "/offboarding?canvas=set:offboarding/layout", "clickAll": True},
+			# The Demo card's Open canvas on /board before the canvas has named its pages: the card's first set, Board columns.
+			{"name": "demoFirstOpen", "viewer": viewers["d2t-dup-main"], "hash": "/board", "demoOpen": True},
+			# A link written before the fix, by the main page's slug and a set only /board lists.
+			{"name": "mainOld", "viewer": viewers["d2t-dup-main"], "hash": "/board?canvas=set:board/board-layout", "clickAll": True},
+			# A link to /other's one-option set: the same key on /board/edit counts for nothing there.
+			{"name": "lone", "viewer": viewers["d2t-dup-main"], "hash": "/other?canvas=set:other/lone", "clickAll": True},
 			# Last: it leaves the Note tool in hand.
 			{"name": "oldPin", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/new-prototype", "notePin": "made on demo new"},
 		]
@@ -278,6 +321,28 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 		for name in ("fromDemo", "fromHome"):
 			self.assertRegex(self.answer["visits"][name]["hash"], r"canvas=set:gallery(-demo-new)?/", self.say())
 			self.assertEqual(len(self.selected(name)), 1, self.say())
+
+	def test_the_main_route_keeps_the_slug_over_a_first_route_that_lists_as_much(self):
+		self.assertEqual(self.selected("mainOld"), ["Board layout · Board"], self.say())
+		clicks = {c["clicked"]: c for c in self.answer["visits"]["mainOld"]["clicks"]}
+		for row, view, route in (
+			("Board layout · Board", "set:board/board-layout", "/board|"),
+			("Edit form · Board", "set:board-board-edit/edit-form", "/board/edit|"),
+		):
+			click = clicks[row]
+			self.assertRegex(click["hash"], rf"canvas={view}(&|$)", self.say())
+			self.assertTrue(click["tileIds"], self.say())
+			self.assertTrue(all(t.startswith(route) for t in click["tileIds"]), self.say())
+
+	def test_the_demo_card_opens_its_first_set_before_the_canvas_has_loaded(self):
+		self.assertEqual(self.selected("demoFirstOpen"), ["Board columns · Board"], self.say())
+		self.assertRegex(self.answer["visits"]["demoFirstOpen"]["hash"], r"canvas=set:board/board-columns(&|$)", self.say())
+
+	def test_a_one_option_set_counts_only_on_the_page_the_link_names(self):
+		self.assertEqual(self.selected("lone"), ["Lone · Other"], self.say())
+		self.assertNotIn("Lone · Board", self.rows("lone"), self.say())
+		clicks = {c["clicked"]: c for c in self.answer["visits"]["lone"]["clicks"]}
+		self.assertRegex(clicks["Board layout · Board"]["hash"], r"canvas=set:board/board-layout(&|$)", self.say())
 
 	def test_no_errors(self):
 		self.assertEqual(self.answer["errors"], [], self.say())
