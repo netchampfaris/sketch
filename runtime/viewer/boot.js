@@ -22,13 +22,59 @@ let router = null
 // threw, so it stays null until the read succeeds.
 let payload = null
 
+// ------------------------------------------------- scripts Sketch did not write
+// Sketch's document runs one script of its own, this module: the import map and `sketch-data` are not code.
+// A proxy can add more on the way. Cloudflare's bot check appends an inline script before </body> that reads a
+// hidden frame's document, which this opaque origin forbids, so it throws, and then loads its second stage from
+// /cdn-cgi/. Neither the owner nor their agent can fix a crash in either, so it is not the Prototype's error.
+// Only a positive match is foreign: a /cdn-cgi/ or extension file, or the document's own URL at a line inside an
+// inline script that was there before this module ran. The Prototype runs after that, its files report their own
+// path (`src/App.vue`), and a script or handler it adds reports an empty file or line 1.
+const FOREIGN_FILE = /^(chrome|moz|safari-web)-extension:|^[a-z]+:\/\/[^/]+\/cdn-cgi\//i
+const NOT_CODE = new Set(['importmap', 'application/json'])
+const pageUrl = () => location.href.split('#')[0]
+const foreignLines = inlineScriptLines()
+
+// The lines of the served document that each inline script Sketch did not write sits on. The DOM keeps every
+// newline of text and comments, but not the ones the parser drops before <head>, so a span can start up to
+// two lines early. Nothing of Sketch's on those lines can throw.
+function inlineScriptLines() {
+  const foreign = [...document.scripts].filter((s) => !s.src && !NOT_CODE.has(s.type))
+  if (!foreign.length) return []
+  const spans = []
+  const lines = (text) => text.split('\n').length - 1
+  const show = NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT
+  const walk = document.createTreeWalker(document.documentElement, show)
+  for (let line = 1, node = walk.currentNode; node; node = walk.nextNode()) {
+    if (foreign.includes(node)) spans.push([line, line + lines(node.text) + 2])
+    if (node.nodeType !== Node.ELEMENT_NODE) line += lines(node.data)
+  }
+  return spans
+}
+
+function foreignError(e) {
+  const file = e.filename || ''
+  if (FOREIGN_FILE.test(file)) return true
+  return file.split('#')[0] === pageUrl() && foreignLines.some(([from, to]) => e.lineno >= from && e.lineno <= to)
+}
+
+// A rejection has no file. The first frame of its stack says where it was thrown: `at f (url:1:2)` in Chromium,
+// `f@url:1:2` in Firefox and Safari. A reason with no stack counts.
+function foreignRejection(e) {
+  const frame = String(e.reason?.stack || '').split('\n').find((l) => /:\d+:\d+\)?\s*$/.test(l))
+  const at = frame?.trim().replace(/^at\s+(?:.*?\()?|^[^@]*@/, '').replace(/:\d+:\d+\)?$/, '')
+  return Boolean(at && FOREIGN_FILE.test(at))
+}
+
 // ---------------------------------------------------------------- error trap
-window.addEventListener('error', (e) =>
-  errors.push({ kind: 'runtime', message: e.message, file: e.filename, line: e.lineno }),
-)
-window.addEventListener('unhandledrejection', (e) =>
-  errors.push({ kind: 'rejection', message: String(e.reason?.message || e.reason) }),
-)
+window.addEventListener('error', (e) => {
+  if (foreignError(e)) return
+  errors.push({ kind: 'runtime', message: e.message, file: e.filename, line: e.lineno })
+})
+window.addEventListener('unhandledrejection', (e) => {
+  if (foreignRejection(e)) return
+  errors.push({ kind: 'rejection', message: String(e.reason?.message || e.reason) })
+})
 const realConsoleError = console.error.bind(console)
 console.error = (...args) => {
   consoleErrors.push(args.map(String).join(' '))
