@@ -42,10 +42,20 @@ def reason() -> str | None:
 	return why
 
 
-def run_phase(owner: str, sid: str, doc, phase: str, browser: str = "chromium") -> dict:
+def run_phase(owner: str, sid: str, doc, phase: str, browser: str = "chromium", twin_path: str = "") -> dict:
 	viewer = f"/u/{utils.username_of(owner)}/{doc.slug}"
 	entry = f"{utils.playwright_root()}/playwright/index.mjs"
-	args = [entry, utils.site_host(), str(utils.webserver_port()), sid, viewer, viewer, phase, browser]
+	args = [
+		entry,
+		utils.site_host(),
+		str(utils.webserver_port()),
+		sid,
+		viewer,
+		viewer,
+		phase,
+		browser,
+		twin_path,
+	]
 	if os.environ.get("SKETCH_EVIDENCE"):
 		args.append(os.environ["SKETCH_EVIDENCE"])
 	run = utils.run_node(SCRIPT, *args)
@@ -132,11 +142,8 @@ class TestTwinDialogs(IntegrationTestCase):
 		cls.made = run_phase(cls.owner, sid, cls.doc, "twins-make")
 		frappe.db.rollback()
 		cls.notes = annotations.read(cls.doc.name)["notes"]
-		os.environ["SKETCH_TWIN_PATH"] = cls.notes[0]["selector"] if cls.notes else ""
-		try:
-			cls.answer = run_phase(cls.owner, sid, cls.doc, "twins")
-		finally:
-			os.environ.pop("SKETCH_TWIN_PATH")
+		twin_path = cls.notes[0]["selector"] if cls.notes else ""
+		cls.answer = run_phase(cls.owner, sid, cls.doc, "twins", twin_path=twin_path)
 		frappe.db.rollback()
 
 	def say(self, part=None) -> str:

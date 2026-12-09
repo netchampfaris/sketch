@@ -2,7 +2,7 @@
 // `test_dialog_pins.py` writes the Prototypes and their seeded notes, reads the JSON this prints on stdout and makes the
 // assertions.
 //
-//   node dialog_pins.mjs <playwright entry> <host> <port> <sid> <plain viewer> <wired viewer> <phase> <browser> [evidence dir]
+//   node dialog_pins.mjs <playwright entry> <host> <port> <sid> <plain viewer> <wired viewer> <phase> <browser> <twin path> [evidence dir]
 //
 // <browser> is chromium or webkit. When WebKit is not installed the run prints only `{"skip": <why>}`.
 // Phase `make`: on the plain page, where each pin sits with the dialog closed, on the Shared tab and with the dialog
@@ -17,12 +17,12 @@
 // the pins on the page and the notes list. Safari never focuses a button it clicks, so this one runs in WebKit too.
 // Phase `twins-make`, on a page whose one component writes a Delete and a Rename dialog alike (dialog_tree.py twins): a
 // note on Delete's Cancel. Phase `twins`: the pins with Rename open, then with Delete open again, its Cancel moved, and
-// what the note's saved path (env SKETCH_TWIN_PATH) finds there.
+// what the note's saved path (<twin path>, empty in other phases) finds there.
 // Each pin is reported with the words of the element under its tip, in the frame.
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-const [, , playwrightEntry, host, port, sid, plainPath, wiredPath, phase, browserName, evidence] = process.argv
+const [, , playwrightEntry, host, port, sid, plainPath, wiredPath, phase, browserName, twinPath, evidence] = process.argv
 const playwright = await import(pathToFileURL(playwrightEntry).href)
 
 const ORIGIN = `http://${host}:${port}`
@@ -320,7 +320,7 @@ try {
 		await openTwin('Delete', 'You opened this before')
 		answer.cancel = await cancelBox()
 		// The words of the button the note's saved path finds now, or null.
-		answer.pathFinds = await frame.evaluate((q) => document.querySelector(q)?.closest('button')?.textContent.trim() ?? null, process.env.SKETCH_TWIN_PATH ?? '')
+		answer.pathFinds = await frame.evaluate((q) => document.querySelector(q)?.closest('button')?.textContent.trim() ?? null, twinPath)
 		await tool()
 		answer.remove = await pins()
 		await shot('twins-delete')
