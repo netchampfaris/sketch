@@ -17,7 +17,6 @@ import {
   setId,
   sets,
   setsOn,
-  slugOfRoute,
   stateOf,
   stateValues,
   states,
@@ -66,14 +65,9 @@ export function measureDemo(route: any) {
 // The rows' make-up: a set that came or went, or a dialog that opened over the page, sorts them again.
 const sortKey = (route: any, list: Row[]) => `${route.path}|${list.map((r) => r.copies.map((s) => `${setId(s)}${sets.includes(s) ? '' : '?'}`).join('+')).join(',')}`
 
-// The canvas view that shows this set, as the Demo card's foot opens it: `set:<page slug>/<key>`. The canvas's own page
-// slug once it has looked (two pages may share a title), else the one the route's title gives.
-function viewOf(router: any, s: VSet) {
-  const found = pagesModel.value && setView(pagesModel.value, s.path, s.key)
-  if (found) return found
-  const record = (router.options.routes as any[]).find((r) => r.path === s.path)
-  return `set:${record ? slugOfRoute(record) : ''}/${s.key}`
-}
+// The canvas view that shows this set, as the Demo card's foot opens it: `set:<page slug>/<key>`. Only the canvas knows
+// a page's slug (two pages may share a title), so before it has looked this is 'auto': it opens on this page's first set.
+const viewOf = (s: VSet) => (pagesModel.value && setView(pagesModel.value, s.path, s.key)) || 'auto'
 
 export function demoModel(router: any) {
   const route = router.currentRoute.value
@@ -93,7 +87,7 @@ export function demoModel(router: any) {
       file: s.file,
       path: s.path,
       value: currentOf(s) ?? '',
-      view: viewOf(router, s),
+      view: viewOf(s),
       rect: boxes.value[setId(s)] ?? null,
       options: s.options().map((x) => ({ value: x.value, label: x.label, author: x.author ?? '' })),
     })),
