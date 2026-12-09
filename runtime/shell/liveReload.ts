@@ -17,8 +17,8 @@ export function startLiveReload(
 	slug: string,
 	baseline: string,
 	reload: () => void,
-	building = false,
-	onBuilding: (building: boolean) => void = () => {},
+	building: boolean,
+	onBuilding: (building: boolean) => void,
 ): LiveReload {
 	let rev = baseline
 	let wait = POLL_MS
