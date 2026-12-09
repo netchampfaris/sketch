@@ -5,13 +5,14 @@
 
 A Prototype that does not open looks the same mid-build and broken, so the
 Viewer asks the server which it is. `building()` is true when the agent touched
-this Prototype in the last `QUIET_SECONDS` and has not committed since.
+this Prototype in the last `QUIET_SECONDS` and the owner's agent has not committed
+since.
 
 A touch is any MCP tool call that names the Prototype, read or write
 (`sketch.mcp.tools.reachable` is the one seat every such call resolves
 through). Every agent file write is one of those calls. The owner's agent
-committing clears the touch (`sketch.mcp.tools.do_commit`), so a finished
-request settles at once. The App's own commits (Make default and the rest)
+committing or restoring a version clears the touch (`sketch.mcp.tools`), so a
+finished request settles at once. The App's own commits (Make default and the rest)
 and an invited editor's commit leave it alone.
 
 The time lives in the cache, keyed by the Prototype's name, never in a row:

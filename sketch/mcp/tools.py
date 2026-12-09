@@ -593,6 +593,9 @@ def do_restore_version(args: dict) -> ToolResult:
 	"""Restore the files to how they were after an earlier version."""
 	doc = owned(args)
 	result = versions.restore(doc, int(args["sequence"]), bool(args.get("dry_run")), source="Agent")
+	# An undo ends the request without a commit, so it ends "building" too (sketch/build_state.py).
+	if not args.get("dry_run"):
+		build_state.settle(doc.name)
 	counts = "{0} added, {1} changed, {2} deleted".format(
 		result["files_added"], result["files_modified"], result["files_deleted"]
 	)

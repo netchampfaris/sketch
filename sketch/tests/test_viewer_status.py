@@ -81,8 +81,8 @@ class TestBuildState(IntegrationTestCase):
 		build_state.settle(self.doc.name)
 		super().tearDown()
 
-	def call(self, tool: str, **arguments) -> dict:
-		with set_user(self.owner):
+	def call(self, tool: str, user: str | None = None, **arguments) -> dict:
+		with set_user(user or self.owner):
 			reply = tools.call_tool(tool, {"prototype": self.doc.slug, **arguments})
 		self.assertFalse(reply["isError"], reply)
 		return reply
@@ -142,14 +142,18 @@ class TestBuildState(IntegrationTestCase):
 			api.invite_editor(self.doc.slug, utils.username_of(editor))
 		self.call("list_files")
 		folder = f"src/variants/@{utils.username_of(editor)}"
-		with set_user(editor):
-			for tool, arguments in (
-				("write_files", {"files": [{"path": f"{folder}/Home.vue", "content": HOME}]}),
-				("commit", {"prompt": "Try a darker header"}),
-			):
-				reply = tools.call_tool(tool, {"prototype": self.doc.slug, **arguments})
-				self.assertFalse(reply["isError"], reply)
+		self.call("write_files", user=editor, files=[{"path": f"{folder}/Home.vue", "content": HOME}])
+		self.call("commit", user=editor, prompt="Try a darker header")
 		self.assertIs(self.polled()["building"], True)
+
+	def test_an_undo_settles_it_at_once(self):
+		"""restore_version ends the agent's request without a commit."""
+		self.call("write_files", files=[{"path": "src/pages/Undo.vue", "content": HOME}])
+		self.call("commit", prompt="Add a page to undo")
+		first = min(row["sequence"] for row in versions.history(self.doc.name))
+		self.call("list_files")
+		self.call("restore_version", sequence=first)
+		self.assertIs(self.polled()["building"], False)
 
 	def test_the_poll_answer_stays_small(self):
 		self.assertEqual(set(self.polled()), {"rev", "building"})
