@@ -53,7 +53,7 @@ MAX_MENTIONS = 10
 MENTION = re.compile(r"@\[([a-z][a-z0-9-]{2,29})\]")
 #: The anchor describes one spot on the page; it is small.
 MAX_ANCHOR_BYTES = 8 * 1024
-#: How long a delete can be undone. The toast offers Undo for 10 seconds; this is the server's margin.
+#: How long a delete can be undone. The toast offers Undo for 8 seconds; this is the server's margin.
 UNDO_TTL_SECONDS = 10 * 60
 #: How many threads one "Delete resolved" may name besides the resolved ones (threads on tiles that have gone).
 MAX_DELETE_ALSO = 200

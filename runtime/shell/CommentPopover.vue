@@ -63,7 +63,7 @@ providePortalTarget(() => props.menuHost ?? undefined)
 const { height } = useElementSize(root, { width: 0, height: 220 }, { box: 'border-box' })
 const WIDTH = 300
 // How long the toast after a delete offers Undo.
-const UNDO_MS = 10000
+const UNDO_MS = 8000
 const GAP = 12
 const EDGE = 12
 
