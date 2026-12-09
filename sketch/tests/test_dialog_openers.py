@@ -214,6 +214,35 @@ class FieldCase:
 		self.assertEqual(self.answer["errors"], [], json.dumps(self.answer, indent=1))
 
 
+class TestRelabelledButton(IntegrationTestCase):
+	"""A note on Follow: its pin goes while the button says Following, and comes back when it says Follow again."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		if why := reason():
+			raise unittest.SkipTest(why)
+
+		cls.owner = utils.make_user("dlgfollow", "d2tdlgfollow")
+		cls.addClassCleanup(utils.drop_user, cls.owner)
+		cls.doc = utils.make_prototype(cls.owner, "d2t-dialog-follow", files=twins())
+		cls.addClassCleanup(utils.drop_prototype, cls.doc.name)
+		frappe.db.commit()
+
+		sid, _ = open_session(cls.owner)
+		cls.addClassCleanup(delete_session, sid)
+		cls.made = run_phase(cls.owner, sid, cls.doc, "follow-make")
+		frappe.db.rollback()
+		cls.answer = run_phase(cls.owner, sid, cls.doc, "follow")
+
+	def test_the_pin_comes_back_with_its_words(self):
+		pin = [["Note 1: follow note", "Follow"]]
+		self.assertEqual(self.answer["follow"], [pin, [], pin], json.dumps(self.answer, indent=1))
+
+	def test_the_page_threw_nothing(self):
+		self.assertEqual(self.made["errors"] + self.answer["errors"], [], json.dumps(self.answer, indent=1))
+
+
 class TestFieldInChromium(FieldCase, IntegrationTestCase):
 	browser = "chromium"
 

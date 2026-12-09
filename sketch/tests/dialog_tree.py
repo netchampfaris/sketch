@@ -140,7 +140,8 @@ def tree(wired: bool = False, filters: bool = False) -> dict:
 #: Cancel must never sit on Rename's. From its second opening on, Delete's dialog says so above its buttons, which moves
 #: its Cancel down, and offers a plain button before it, so the path saved to Cancel finds it no more. Below the card, a
 #: password field whose Show button keeps focus in it by preventing its pointerdown, as frappe-ui's Password does, and a
-#: Copy button that prevents its mousedown, as the editor's code block does.
+#: Copy button that prevents its mousedown, as the editor's code block does. A Follow button whose words become
+#: Following: they sit beside a dot, so Vue changes the text node's data, not the button's children.
 TWINS = """<script setup lang="ts">
 import { ref } from 'vue'
 import { Button, Dialog } from 'frappe-ui'
@@ -150,6 +151,9 @@ const rename = ref(false)
 const opens = ref(0)
 const secret = ref('')
 const shown = ref(false)
+const following = ref(false)
+// For the test to change Follow's words while a tool is on, when a click would be a pick.
+window.toggleFollow = () => (following.value = !following.value)
 function askDelete() {
   opens.value++
   remove.value = true
@@ -167,6 +171,7 @@ function askDelete() {
       <input v-model="secret" aria-label="Password" type="password" class="rounded border border-outline-gray-2 px-2 py-1.5 text-base" />
       <button type="button" class="px-2 text-base text-ink-gray-6" @pointerdown.prevent @click="shown = !shown">Show</button>
       <button type="button" class="px-2 text-base text-ink-gray-6" @mousedown.prevent>Copy</button>
+      <button type="button" class="px-2 text-base text-ink-gray-6" @click="following = !following">{{ following ? 'Following' : 'Follow' }}<span class="ml-1 inline-block size-1.5 rounded-full bg-surface-gray-5" /></button>
     </div>
 
     <Dialog v-model="remove">

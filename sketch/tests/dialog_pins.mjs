@@ -19,6 +19,7 @@
 // note on Delete's Cancel. Phase `twins`: the pins with Rename open, then with Delete open again, its Cancel moved, and
 // what the note's saved path (<twin path>, empty in other phases) finds there. Phase `field`, on the same page: words
 // typed into its password field around a press of Show and of Copy, which prevent their press to keep focus there.
+// Phase `follow-make`, on the same page: a note on Follow. Phase `follow`: its pins as Follow's words change and back.
 // Each pin is reported with the words of the element under its tip, in the frame.
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -336,6 +337,23 @@ try {
 		await frame.getByRole('button', { name: 'Copy', exact: true }).click()
 		await page.keyboard.type('ef')
 		answer.field = { value: await field.inputValue(), focused: await frame.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName) }
+	} else if (phase === 'follow-make') {
+		await boot(plainPath)
+		await leave(frame.getByRole('button', { name: 'Follow', exact: true }), 'follow note')
+		// Notes save a moment after they are left.
+		await sleep(1500)
+	} else if (phase === 'follow') {
+		// The pins with Follow's words as saved, changed to Following, and back, the tool on all along.
+		await boot(plainPath)
+		await tool()
+		const now = async () => (await pins()).map((p) => [p.label, p.on])
+		answer.follow = [await now()]
+		for (let i = 0; i < 2; i++) {
+			await frame.evaluate(() => window.toggleFollow())
+			await sleep(1200)
+			answer.follow.push(await now())
+		}
+		await shot('follow')
 	} else if (phase === 'behind-make') {
 		await boot(plainPath)
 		await leave(frame.getByText('Onboarding revamp'), 'card note')
