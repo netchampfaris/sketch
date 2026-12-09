@@ -9,8 +9,10 @@ this Prototype in the last `QUIET_SECONDS` and has not committed since.
 
 A touch is any MCP tool call that names the Prototype, read or write
 (`sketch.mcp.tools.reachable` is the one seat every such call resolves
-through). Every agent file write is one of those calls. A commit clears the
-touch (`sketch.versions.commit`), so a finished request settles at once.
+through). Every agent file write is one of those calls. The owner's agent
+committing clears the touch (`sketch.mcp.tools.do_commit`), so a finished
+request settles at once. The App's own commits (Make default and the rest)
+and an invited editor's commit leave it alone.
 
 The time lives in the cache, keyed by the Prototype's name, never in a row:
 it is written on every tool call, and a lost cache only means one quiet

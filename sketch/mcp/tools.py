@@ -512,6 +512,10 @@ def do_commit(args: dict) -> ToolResult:
 	summary = summary.strip() if isinstance(summary, str) else None
 
 	version = versions.commit(doc, prompt, summary or None, by=editor_of(role))
+	# The owner's agent finished its request, recorded or not: the Viewer stops saying it is building
+	# (sketch/build_state.py). An editor's commit and the App's own commits leave it alone.
+	if role == "owner":
+		build_state.settle(doc.name)
 	if version is None:
 		return ToolResult(
 			text="No file changed since the last version. Nothing recorded.",

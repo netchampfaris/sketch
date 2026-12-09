@@ -29,7 +29,7 @@ import re
 import frappe
 from frappe.query_builder import Order
 
-from sketch import badges, build_state, snapshots, thumbnails
+from sketch import badges, snapshots, thumbnails
 
 ADDED = "added"
 MODIFIED = "modified"
@@ -161,8 +161,6 @@ def commit(
 	# Two commits on one Prototype queue here, so they cannot read the same
 	# pending list or the same maximum sequence and write two rows for one request.
 	lock(doc.name)
-	# A commit ends the request, recorded or not: the Viewer stops saying the agent is building (sketch/build_state.py).
-	build_state.settle(doc.name)
 
 	changes = pending(doc.name, by)
 	if not changes:

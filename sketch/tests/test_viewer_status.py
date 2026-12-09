@@ -24,7 +24,7 @@ import frappe
 from frappe.sessions import delete_session
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import api, build_state, prototype_files
+from sketch import api, build_state, prototype_files, versions
 from sketch.mcp import tools
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
@@ -126,6 +126,30 @@ class TestBuildState(IntegrationTestCase):
 		self.call("list_files")
 		self.call("commit", prompt="Look around")
 		self.assertIs(self.polled()["building"], False)
+
+	def test_the_apps_own_commit_leaves_it_building(self):
+		"""Make default and the other App actions commit too, but the owner's agent is still at work."""
+		self.call("write_files", files=[{"path": "src/pages/Make.vue", "content": HOME}])
+		with set_user(self.owner):
+			self.assertIsNotNone(versions.commit(self.doc, "Make default", source="App"))
+		self.assertIs(self.polled()["building"], True)
+
+	def test_an_editors_commit_leaves_it_building(self):
+		"""Only the owner's agent ends its own request: an invited editor's commit does not."""
+		editor = utils.make_user("bsedit", "d2tbsedit")
+		self.addCleanup(utils.drop_user, editor)
+		with set_user(self.owner):
+			api.invite_editor(self.doc.slug, utils.username_of(editor))
+		self.call("list_files")
+		folder = f"src/variants/@{utils.username_of(editor)}"
+		with set_user(editor):
+			for tool, arguments in (
+				("write_files", {"files": [{"path": f"{folder}/Home.vue", "content": HOME}]}),
+				("commit", {"prompt": "Try a darker header"}),
+			):
+				reply = tools.call_tool(tool, {"prototype": self.doc.slug, **arguments})
+				self.assertFalse(reply["isError"], reply)
+		self.assertIs(self.polled()["building"], True)
 
 	def test_the_poll_answer_stays_small(self):
 		self.assertEqual(set(self.polled()), {"rev", "building"})
