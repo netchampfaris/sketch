@@ -13,6 +13,7 @@ export type PickItem = { value: string; label: string; sub?: string; short: stri
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 export const hasItems = (p: PageModel) => p.states.length > 0 || p.sets.length > 0
 const stateCount = (p: PageModel) => p.states.reduce((n, s) => n + s.options.length - 1, 0)
+const size = (p: PageModel) => p.sets.length + p.states.length
 
 export const valueOfPick = (p: Pick) =>
   p.kind === 'set' ? `set:${p.page.slug}/${p.key}` : p.kind === 'opt' ? `opt:${p.page.slug}/${p.key}/${p.value}` : `page:${p.page.path}`
@@ -39,7 +40,6 @@ function withPaths(rows: (PickItem & { path: string })[]): PickItem[] {
 // its path and slug then open that page. A route that lists something more stays a page of its own, with only what it
 // adds: a set or state the main page lists is listed there once. Then every page gets a slug of its own (uniqueSlugs).
 export function foldRoutes(pages: PageModel[], recordOf: (p: PageModel) => { component?: unknown; props?: unknown } | undefined): PageModel[] {
-  const size = (p: PageModel) => p.sets.length + p.states.length
   const plain = (p: PageModel) => (recordOf(p)?.props ? 0 : 1)
   const keys = (p: PageModel) => [...p.sets.map((s) => `v:${s.key}`), ...p.states.map((s) => `s:${s.key}`)]
   const componentOf = (p: PageModel) => recordOf(p)?.component
@@ -71,14 +71,14 @@ export function foldRoutes(pages: PageModel[], recordOf: (p: PageModel) => { com
 // keeps it, the first in the router on a tie, so the links written before stay its own. Each other one takes its route
 // path as a suffix ("gallery-demo-new") and keeps the old slug as an alias, so an old link to what it lists still opens.
 function uniqueSlugs(pages: PageModel[]): PageModel[] {
-  const size = (p: PageModel) => p.sets.length + p.states.length
   const keeper = new Map<string, PageModel>()
   for (const p of pages) if (!keeper.has(p.slug) || size(p) > size(keeper.get(p.slug)!)) keeper.set(p.slug, p)
   const taken = new Set(pages.map((p) => p.slug))
   return pages.map((p) => {
     if (keeper.get(p.slug) === p) return p
-    let slug = `${p.slug}-${slugOf(p.path) || 'home'}`
-    for (let n = 2; taken.has(slug); n++) slug = `${p.slug}-${slugOf(p.path) || 'home'}-${n}`
+    const base = `${p.slug}-${slugOf(p.path) || 'home'}`
+    let slug = base
+    for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`
     taken.add(slug)
     return { ...p, slug, aliases: [...p.aliases, { path: p.path, slug: p.slug }] }
   })
