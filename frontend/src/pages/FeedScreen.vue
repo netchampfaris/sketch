@@ -12,14 +12,20 @@
  *
  * The one thing a Guest cannot see is what Sketch is, so a small hero stays above
  * the grid, only while there is no session: what it is, the one way in, and
- * what is new. Past ten public prototypes a search and an owner picker sit
- * above the grid, and the two filters combine.
+ * what is new. A signed-in reader gets a search and an owner picker above the
+ * grid, and the two filters combine.
+ *
+ * The picked owner is in the address, `?owner=<username>`, so a link keeps it:
+ * /u/<username>/ redirects here with it (`sketch/profile_link.py`). A Guest who
+ * arrives that way gets the picker too, so the pick can be cleared. An owner
+ * with nothing public is ignored and the page shows everyone.
  *
  * The cards come from `sketch.api.public_prototypes` and are the whole set:
  * the server sorts on a stat walk over every public tree, so a page size would
  * save nothing and would hide rows the page no longer has a line to admit to.
  */
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Avatar, Button, Combobox, Skeleton, TextInput } from 'frappe-ui'
 import FeedCard from '../components/FeedCard.vue'
 import FeedHero from '../components/FeedHero.vue'
@@ -44,10 +50,9 @@ const firstLoad = computed(() => !settled.value)
  */
 const showIntro = computed(() => sessionSettled.value && !signedIn.value)
 
-/** The toolbar shows to a signed-in reader whenever there is anything public; a signed-out visitor gets the hero and the grid only. */
+const route = useRoute()
+const router = useRouter()
 const query = ref('')
-const owner = ref<string | null>(null)
-const showFilters = computed(() => signedIn.value && items.value.length > 0)
 
 /** Owners of what is public, most prototypes first, with how many each has. */
 const owners = computed(() => {
@@ -60,8 +65,50 @@ const owners = computed(() => {
   return [...byName.values()].sort((a, b) => b.count - a.count || a.full_name.localeCompare(b.full_name))
 })
 
+/** The owner the address names, when they have anything public. Anyone else in `?owner=` is ignored. */
+const picked = computed(() => {
+  const username = route.query.owner
+  return typeof username === 'string' ? (owners.value.find((one) => one.username === username) ?? null) : null
+})
+
+const owner = computed(() => picked.value?.username ?? null)
+
+/** The address is the pick: picking replaces `?owner=`, and clearing drops it. Other parameters stay. */
+function setOwner(username: string | null): void {
+  const { owner: _drop, ...rest } = route.query
+  router.replace({ query: username ? { ...rest, owner: username } : rest })
+}
+
+const cameWithOwner = ref(false)
+watch(picked, (one) => {
+  if (one) cameWithOwner.value = true
+}, { immediate: true })
+
+/**
+ * The toolbar shows whenever there is anything public, to a signed-in reader, and to a Guest who came with an owner
+ * in the address. That Guest keeps it after clearing the pick, so it does not vanish under the pointer. Any other
+ * signed-out visitor gets the hero and the grid only.
+ */
+const showFilters = computed(() => items.value.length > 0 && (signedIn.value || cameWithOwner.value))
+
+const pickedCount = computed(() => {
+  const count = picked.value?.count ?? 0
+  return `${count} public ${count === 1 ? 'prototype' : 'prototypes'}`
+})
+
+/**
+ * "Everyone" is a real option, picked while nobody is. The button shows a pick's `label`, so this one's label is
+ * "Created by" and the list draws its `listLabel`; the Combobox's one `placeholder` is left to the search box. The
+ * search matches `label`. The value cannot be a username, which is `[a-z0-9-]`.
+ */
+const ANYONE = '__anyone__'
+const pickerValue = computed<string>({
+  get: () => owner.value ?? ANYONE,
+  set: (value) => setOwner(value === ANYONE ? null : value),
+})
+
 const ownerOptions = computed(() => [
-  { type: 'custom' as const, key: 'anyone', label: 'Anyone', onClick: () => (owner.value = null) },
+  { label: 'Created by', listLabel: 'Everyone', value: ANYONE },
   ...owners.value.map((one) => ({
     label: one.full_name,
     value: one.username,
@@ -72,16 +119,15 @@ const ownerOptions = computed(() => [
 ])
 
 const needle = computed(() => (showFilters.value ? query.value.trim().toLowerCase() : ''))
-const who = computed(() => (showFilters.value ? owner.value : null))
 const visible = computed(() =>
   items.value.filter(
     (item) =>
-      (!who.value || item.username === who.value) && (!needle.value || item.title.toLowerCase().includes(needle.value)),
+      (!owner.value || item.username === owner.value) && (!needle.value || item.title.toLowerCase().includes(needle.value)),
   ),
 )
 
 const nothingMatches = computed(() => {
-  const name = owners.value.find((one) => one.username === who.value)?.full_name
+  const name = picked.value?.full_name
   if (needle.value && name) return `No prototypes by ${name} match "${query.value.trim()}"`
   if (needle.value) return `No prototypes match "${query.value.trim()}"`
   return `No prototypes by ${name}`
@@ -89,7 +135,7 @@ const nothingMatches = computed(() => {
 
 function clearFilters(): void {
   query.value = ''
-  owner.value = null
+  setOwner(null)
 }
 
 watch(
@@ -119,7 +165,7 @@ onMounted(() => {
 
   <div class="px-3 pb-10 sm:px-5" :class="showIntro ? '' : 'pt-6'">
     <!--
-      The toolbar, signed in and whenever anything is public, on the left: a search by title,
+      The toolbar, signed in (or arrived with an owner picked) and whenever anything is public, on the left: a search by title,
       then an owner picker (avatar, name, and how many they have public), both 28px. On a phone each takes its own line.
     -->
     <div v-if="showFilters" class="mb-4 flex flex-col gap-2 sm:flex-row">
@@ -127,19 +173,41 @@ onMounted(() => {
         <template #prefix><span class="lucide-search size-4 text-ink-gray-5" aria-hidden="true" /></template>
       </TextInput>
       <Combobox
-        v-model="owner"
+        v-model="pickerValue"
         class="w-full sm:w-52"
+        :class="owner ? '' : '!text-ink-gray-4'"
         :options="ownerOptions"
-        placeholder="Anyone"
+        placeholder="Search people"
         trigger="button"
       >
+        <!-- While nobody is picked the button reads "Created by" in the muted grey of a prompt (`:class` above). -->
         <template #item-prefix="{ item }">
           <Avatar v-if="item.username" :image="item.image" :label="item.label" size="sm" />
+        </template>
+        <!-- The list grows to its longest name, so a long one is cut here or the list runs off a phone. -->
+        <!--
+          "Everyone" has no avatar, and its words start where the avatars do. frappe-ui still draws its prefix box,
+          empty, and the row's 8px gap after it, so `-ml-2` takes that gap back. Only the list draws this slot; the
+          button shows its pick's label on its own.
+        -->
+        <template #item-label="{ item }">
+          <span class="block max-w-60 truncate leading-tighter" :class="item.username ? '' : '-ml-2'" :title="item.listLabel ?? item.label">
+            {{ item.listLabel ?? item.label }}
+          </span>
         </template>
         <template #item-suffix="{ item }">
           <span v-if="item.count" class="text-xs tabular-nums text-ink-gray-5">{{ item.count }}</span>
         </template>
       </Combobox>
+    </div>
+
+    <!-- Whose prototypes these are, and how many they have public, while an owner is picked. -->
+    <div v-if="picked && !firstLoad" class="mb-4 flex min-w-0 items-center gap-3">
+      <Avatar :image="picked.user_image" :label="picked.full_name" size="2xl" />
+      <div class="min-w-0">
+        <h2 class="truncate text-lg-semibold text-ink-gray-8">{{ picked.full_name }}</h2>
+        <p class="mt-0.5 text-p-sm text-ink-gray-5">{{ pickedCount }}</p>
+      </div>
     </div>
 
     <!--
