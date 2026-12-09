@@ -9,9 +9,10 @@ import { computed } from 'vue'
 import AgentsRow from './AgentsRow.vue'
 import ConnectStatus from './ConnectStatus.vue'
 import PromptCard from './PromptCard.vue'
-import type { ConnectStep, Prototype } from '../types'
+import type { FirstUseStep } from '../firstUse'
+import type { Prototype } from '../types'
 
-const props = defineProps<{ step: 'Not connected' | ConnectStep; prototype?: Prototype | null }>()
+const props = defineProps<{ step: FirstUseStep; prototype?: Prototype | null }>()
 const emit = defineEmits<{ copy: []; open: [] }>()
 
 const showSetup = computed(() => props.step === 'Not connected' || props.step === 'Waiting')

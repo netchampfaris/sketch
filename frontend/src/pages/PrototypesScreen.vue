@@ -21,12 +21,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Skeleton, TabButtons, TextInput, useCall } from 'frappe-ui'
 import FirstUseConnect from '../components/FirstUseConnect.vue'
+import { useFirstUse } from '../firstUse'
 import NewPrototypeDialog from '../components/NewPrototypeDialog.vue'
 import PrototypeCard from '../components/PrototypeCard.vue'
 import SharedCard from '../components/SharedCard.vue'
 import { usePoll } from '../poll'
 import { agentToken, conversationPrototypes, method, prototypes, session, sharedPrototypes } from '../store'
-import type { ConnectStep, Prototype, SharedPrototype } from '../types'
+import type { Prototype, SharedPrototype } from '../types'
 
 const showPicker = ref(false)
 
@@ -181,81 +182,29 @@ const emptyBody = computed(() => {
 const emptyHere = computed(() => connected.value && !tabItems.value.length && tab.value !== 'shared')
 
 // ------------------------------------------------------------------ first use
-// Until the first prototype is open, the gallery is a short guided column instead of a grid:
-//
-// - Not connected: no agent has reached /mcp. The connect card.
-// - Waiting: "Copy prompt" was clicked and still no agent. The card, and a waiting line under it.
-// - Connected, nothing built: the ordinary empty state, "Create your first prototype".
-// - Building: the only prototype is still being written. Either the agent made it over MCP and has not committed yet
-//   (`committed` false), or this person is watching their first one and the agent has written since its last commit.
-//   Either only while the agent wrote in the last half hour (`building`), so a build it abandoned does not spin forever.
-// - Arrival: the first prototype is committed. Its card with Open, until it is opened or removed.
-//
-// Arrival needs to know that this person was in first use, and that they have not opened it yet. The server keeps
-// neither, so the browser does, per user: "watching" from the first time this screen showed first use, "done" once
-// Open was clicked. Without the mark a person who has had one prototype for weeks would be greeted as new.
-
-type FirstUseMark = 'watching' | 'done'
-
-const markKey = computed(() => `sketch-first-use:${session.data?.user ?? ''}`)
-const mark = ref<FirstUseMark | null>(null)
-
-function readMark(key: string): FirstUseMark | null {
-  try {
-    const value = window.localStorage.getItem(key)
-    return value === 'watching' || value === 'done' ? value : null
-  } catch {
-    return null
-  }
-}
-
-function setMark(value: FirstUseMark): void {
-  mark.value = value
-  try {
-    window.localStorage.setItem(markKey.value, value)
-  } catch {
-    // A blocked store only means the arrival may not show again after a reload.
-  }
-}
-
-watch(markKey, (key) => (mark.value = readMark(key)), { immediate: true })
-
-/** The person's only prototype, while nothing is shared with them. */
-const only = computed(() => (items.value.length === 1 && !shared.value.length ? items.value[0] : null))
-
-const firstUse = computed<'Not connected' | ConnectStep | null>(() => {
-  if (firstLoad.value) return null
-  if (setup.value) return connected.value ? null : waiting.value ? 'Waiting' : 'Not connected'
-  const first = only.value
-  if (!first) return null
-  if (first.building && (!first.committed || mark.value === 'watching')) return 'Building'
-  return mark.value === 'watching' ? 'Arrival' : null
+// Until the first prototype is open, the gallery is a guided column instead of a grid. The steps are in `firstUse.ts`.
+const {
+  step: firstUse,
+  only,
+  cardShown,
+  open: openFirst,
+} = useFirstUse({
+  items,
+  sharedCount: computed(() => shared.value.length),
+  connected,
+  firstLoad,
+  waiting,
+  user: computed(() => session.data?.user ?? ''),
 })
-
-watch(
-  () => !firstLoad.value && (setup.value || firstUse.value === 'Building'),
-  (inFirstUse) => {
-    if (inFirstUse && !mark.value) setMark('watching')
-  },
-  { immediate: true },
-)
 
 // The connect card needs the token for its prompt. Only while the card is on screen, so it is minted only there.
 watch(
-  () => firstUse.value === 'Not connected' || firstUse.value === 'Waiting',
+  cardShown,
   (card) => {
     if (card && !agentToken.data?.token) agentToken.reload()
   },
   { immediate: true },
 )
-
-/** Open the first prototype in a new tab, like every other way into the Viewer, and end the arrival. */
-function openFirst(): void {
-  const first = only.value
-  if (!first) return
-  setMark('done')
-  window.open(first.viewer_path, '_blank', 'noopener')
-}
 
 // ------------------------------------------------------------------ polling
 // A Prototype the agent has just written must appear here without a reload
@@ -272,8 +221,9 @@ function openFirst(): void {
 // loop used to reload `session` on every tick too, so an unconnected user, who
 // is exactly the user that leaves this screen open, paid two requests every
 // four seconds. `connected` is read once at boot instead (`App.vue`,
-// `session.reload()`), and the token is read on a tick only between "Copy
-// prompt" and the agent's first request (`waiting`).
+// `session.reload()`), and the token is read on a tick only while the connect
+// card shows: between "Copy prompt" and the agent's first request (`waiting`),
+// or to retry the card's own load.
 //
 // The backoff and the visibility rule live in `poll.ts`.
 const POLL_MS = 4000
@@ -373,7 +323,9 @@ usePoll(
     // is, because the rows on screen are the last good answer, and reports
     // false (silent, like the Viewer's poller) so the poll backs off.
     let ok = true
-    if (waiting.value && !connected.value) {
+    // The token is read while the card waits for the agent, or after the card's own load failed, and never once the
+    // card is gone: reading it mints one.
+    if (cardShown.value && (waiting.value || !agentToken.data?.token)) {
       await agentToken.reload()
       if (!alive()) return
       // `reload()` resolves on a failed request, so the error ref is the only signal.
@@ -410,10 +362,7 @@ onMounted(() => {
       has no toolbar at all. It waits for the first list only so the row does not offer an action over skeleton cards,
       and first use has no toolbar: its column is the whole page.
     -->
-    <div
-      v-if="!firstLoad && !firstUse && !(emptyHere && setup)"
-      class="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
-    >
+    <div v-if="!firstLoad && !setup && !firstUse" class="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <TabButtons v-if="showTabs" v-model="tabModel" :options="tabs" size="sm">
         <template #suffix="{ button }">
           <span class="ml-1 tabular-nums text-ink-gray-5">{{ counts[button.value as Tab] }}</span>
