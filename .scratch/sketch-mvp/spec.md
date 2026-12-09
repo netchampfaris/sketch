@@ -844,8 +844,12 @@ What to build:
   `[a-z0-9-]`. Record that limit in the code.
 
 Builder's `PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26")` is superseded.
-Builder silently downgrades an unknown version to `2025-06-18` with no error;
-Sketch must not.
+Builder silently downgrades an unknown version to `2025-06-18` everywhere and
+never reads the header. Sketch answers an unknown version with `2025-06-18` only
+on a legacy `initialize`, as the spec's negotiation rule says: the server offers
+a version it supports and the client decides. Clients that open with
+`2025-11-25` (OpenCode, Gemini CLI, VS Code, Zed) connect that way. Every other
+request naming an unknown version, in either era, is `-32022` with HTTP 400.
 
 **Known gap:** the modern path is unverified against a running client. No
 `2026-07-28`-only server was built, and only the legacy fallback was captured
@@ -1136,7 +1140,8 @@ To build:
   Prototype.
 - **The Runtime error classes.** Port `runtime-prototype/test-errors.mjs`.
 - **The MCP era switch.** A legacy `initialize` and a modern `_meta` request
-  both work against the one endpoint, and an unsupported version returns
+  both work against the one endpoint. A legacy `initialize` naming an
+  unsupported version gets `2025-06-18`; any other request naming one returns
   `-32022` with HTTP 400.
 
 ---

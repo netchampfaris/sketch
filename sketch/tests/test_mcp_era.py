@@ -9,7 +9,8 @@ revision `2026-07-28`. The switch is the presence of
 
 Trap 2: `rpc.handle` must be able to return HTTP 400. Builder answers 200 for
 every protocol error, which leaves a client with no transport-level signal. An
-unsupported version is `-32022` **with HTTP 400**.
+unsupported version is `-32022` **with HTTP 400**, except on a legacy
+`initialize`, which answers `2025-06-18` instead.
 
 Every case runs twice: once against `rpc.handle` on its own, and once over HTTP
 against the live server, because only the live path proves the status code
@@ -28,6 +29,7 @@ from sketch.tests import utils
 MODERN = rpc.MODERN_VERSION
 LEGACY = rpc.LEGACY_VERSION
 UNSUPPORTED = "2024-11-05"
+NEWER = "2025-11-25"
 
 META_VERSION = rpc.META_PROTOCOL_VERSION
 META_CAPS = rpc.META_CLIENT_CAPABILITIES
@@ -106,28 +108,50 @@ class TestMcpEraSwitch(IntegrationTestCase):
 		self.assertEqual(result["supportedVersions"], [MODERN, LEGACY])
 		self.assertEqual(result["resultType"], "complete")
 
+	def test_initialize_offers_the_legacy_version_for_one_it_does_not_serve(self):
+		"""The spec: answer with a supported version, and let the client decide.
+
+		OpenCode, Gemini CLI, VS Code and Zed open with `2025-11-25`, and a
+		refusal here kept every one of them out.
+		"""
+		for requested in (NEWER, UNSUPPORTED, MODERN, None):
+			with self.subTest(requested=requested):
+				params = {"capabilities": {}}
+				if requested:
+					params["protocolVersion"] = requested
+				status, payload = self.call(legacy_message("initialize", params))
+				self.assertEqual(status, 200, payload)
+				self.assertEqual(payload["result"]["protocolVersion"], LEGACY)
+
+	def test_initialize_is_not_refused_over_its_own_version_header(self):
+		"""Some clients send the version they hope for as a header on `initialize` too."""
+		status, payload = self.call(
+			legacy_message("initialize", {"protocolVersion": NEWER}),
+			{rpc.HEADER_PROTOCOL_VERSION: NEWER},
+		)
+		self.assertEqual(status, 200, payload)
+		self.assertEqual(payload["result"]["protocolVersion"], LEGACY)
+
 	def test_an_unsupported_version_is_32022_with_400(self):
-		"""Trap 2, in both eras and from both places a version can arrive."""
+		"""Trap 2, in both eras, on any request but a legacy `initialize`."""
 		cases = {
-			"legacy initialize param": (
-				legacy_message("initialize", {"protocolVersion": UNSUPPORTED}),
-				{},
-			),
 			"legacy header": (
 				legacy_message("tools/list"),
-				{rpc.HEADER_PROTOCOL_VERSION: UNSUPPORTED},
+				{rpc.HEADER_PROTOCOL_VERSION: NEWER},
+				NEWER,
 			),
 			"modern _meta": (
 				modern_message("tools/list", version=UNSUPPORTED),
 				modern_headers("tools/list", version=UNSUPPORTED),
+				UNSUPPORTED,
 			),
 		}
-		for label, (message, headers) in cases.items():
+		for label, (message, headers, requested) in cases.items():
 			with self.subTest(case=label):
 				status, payload = self.call(message, headers)
 				self.assertEqual(status, 400, payload)
 				self.assertEqual(payload["error"]["code"], rpc.UNSUPPORTED_PROTOCOL_VERSION)
-				self.assertEqual(payload["error"]["data"]["requested"], UNSUPPORTED)
+				self.assertEqual(payload["error"]["data"]["requested"], requested)
 				self.assertEqual(payload["error"]["data"]["supported"], [MODERN, LEGACY])
 
 	def test_a_method_removed_in_the_modern_era_says_so(self):
@@ -211,11 +235,20 @@ class TestMcpEraSwitch(IntegrationTestCase):
 		self.assertEqual(modern.status_code, 200, modern.text[:400])
 		self.assertEqual(modern.json()["result"]["resultType"], "complete")
 
+	def test_http_initialize_offers_the_legacy_version(self):
+		utils.require_webserver()
+		response = self.post(
+			legacy_message("initialize", {"protocolVersion": NEWER}),
+			{rpc.HEADER_PROTOCOL_VERSION: NEWER},
+		)
+		self.assertEqual(response.status_code, 200, response.text[:400])
+		self.assertEqual(response.json()["result"]["protocolVersion"], LEGACY)
+
 	def test_http_answers_400_for_an_unsupported_version(self):
 		"""Trap 2 over the wire. A 200 here is the Builder bug."""
 		utils.require_webserver()
 		for label, (message, headers) in {
-			"legacy": (legacy_message("initialize", {"protocolVersion": UNSUPPORTED}), {}),
+			"legacy": (legacy_message("tools/list"), {rpc.HEADER_PROTOCOL_VERSION: NEWER}),
 			"modern": (
 				modern_message("tools/list", version=UNSUPPORTED),
 				modern_headers("tools/list", version=UNSUPPORTED),
