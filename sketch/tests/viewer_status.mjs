@@ -226,6 +226,8 @@ try {
 	// Opening and Show N more never move the buttons up or down, and Copied holds the copy button's width.
 	for (const n of ['1', '8']) {
 		const { ctx, page, frame } = await open('owner', config.paths[`fix${n}`], 'desktop', { screen: 'fix', reader: 'owner' })
+		// Measure after Inter has loaded: the fallback font draws the labels at another width.
+		await frame.locator('body').evaluate(() => document.fonts.ready)
 		const box = async (sel) => frame.locator(sel).boundingBox()
 		const top = async (sel) => Math.round((await box(sel)).y)
 		const before = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose') }
