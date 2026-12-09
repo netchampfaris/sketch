@@ -9,6 +9,7 @@ import Frame from './Frame.vue'
 import Tile from './Tile.vue'
 import { bridge, findTile, landed, pagesOf, spotOf } from './bridge'
 import { heldOpen } from './dialogs'
+import { forget } from './badges'
 import { tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
@@ -329,6 +330,11 @@ const lines = computed(() => {
 })
 // The shell hears which tile is live: Delete on the keyboard acts on it.
 watch(liveId, (id) => (bridge.live = id ?? ''), { immediate: true })
+// Clicking a tile is looking at it: its New badge goes at once. The others keep theirs for the visit (badges.ts).
+watch(liveId, (id) => {
+  const option = id ? layout.value.tiles.find((t) => t.id === id)?.option : undefined
+  if (option) forget(option)
+})
 // A write that reloaded the page (Make default, Keep only this, Undo) leaves the option it landed on ringed once it is drawn.
 // Only once its own frame has measured it: until then the live tile shows the slice the default option measured, which on
 // another option is the wrong part of the page.
