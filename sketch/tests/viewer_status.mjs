@@ -223,16 +223,16 @@ try {
 		await ctx.close()
 	}
 
-	// The buttons stay where the click landed: opening, Show N more, and Copied do not move or resize them.
+	// Opening and Show N more never move the buttons up or down, and Copied holds the copy button's width.
 	for (const n of ['1', '8']) {
 		const { ctx, page, frame } = await open('owner', config.paths[`fix${n}`], 'desktop', { screen: 'fix', reader: 'owner' })
 		const box = async (sel) => frame.locator(sel).boundingBox()
 		const top = async (sel) => Math.round((await box(sel)).y)
-		const before = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose'), copyX: (await box('.sk-copy')).x, discloseX: (await box('.sk-disclose')).x, discloseWidth: (await box('.sk-disclose')).width }
+		const before = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose') }
 		const copyWidth = (await box('.sk-copy')).width
 		const x = (await box('.sk-disclose')).x
 		await frame.locator('.sk-disclose').click()
-		const opened = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose'), copyX: (await box('.sk-copy')).x, discloseX: (await box('.sk-disclose')).x, discloseWidth: (await box('.sk-disclose')).width }
+		const opened = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose') }
 		let more = null
 		if (n === '8') {
 			await frame.locator('.sk-more').click()

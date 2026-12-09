@@ -359,9 +359,11 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 		for count in ("1", "8"):
 			got = self.answer["stable"][count]
 			with self.subTest(count=count):
-				self.assertEqual(
-					got["opened"], got["before"], "opening the list moves or resizes nothing in the row"
-				)
+				# The disclosure hugs its label, so the row may shift sideways; it never moves up or down.
+				for button in ("copy", "disclose"):
+					self.assertEqual(
+						got["opened"][button], got["before"][button], f"opening moves {button} vertically"
+					)
 				if got["more"]:
 					self.assertEqual(got["more"]["copy"], got["before"]["copy"])
 					self.assertEqual(got["more"]["disclose"], got["before"]["disclose"])

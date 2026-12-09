@@ -537,16 +537,12 @@ function fixOwner(box, data) {
   const openLabel = one ? 'Hide error' : 'Hide errors'
   const disclose = button('ghost', '')
   disclose.classList.add('sk-disclose')
-  // Both labels sit in one grid cell and the unused one is invisible, so the button is as wide as the longer of
-  // the two and opening or closing never moves what is beside it.
-  const setDisclose = (isOpen) => {
-    const label = (text, shown) => el('span', `col-start-1 row-start-1 text-center ${shown ? '' : 'invisible'}`, text)
+  // The button hugs its label, so it narrows a little when it opens and the row shifts sideways by that much.
+  const setDisclose = (isOpen) =>
     disclose.replaceChildren(
       icon(isOpen ? 'lucide-chevron-up' : 'lucide-chevron-down', 'size-4'),
-      el('span', 'inline-grid'),
+      el('span', '', isOpen ? openLabel : closedLabel),
     )
-    disclose.lastChild.append(label(closedLabel, !isOpen), label(openLabel, isOpen))
-  }
   setDisclose(false)
   disclose.setAttribute('aria-controls', list.id)
   disclose.setAttribute('aria-expanded', 'false')
