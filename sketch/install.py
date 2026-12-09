@@ -14,6 +14,9 @@ GITHUB_LOGIN_KEY = "github"
 APP_NAME = "Sketch"
 APP_LOGO = "/assets/sketch/images/sketch-logo.svg"
 FAVICON = "/assets/sketch/images/sketch-favicon.svg"
+#: The tab icon tag for every page Sketch writes its own <head> for. Pages Frappe renders read `FAVICON` from
+#: Website Settings instead; the SPA's frontend/index.html carries the same tag as static HTML.
+ICON_LINK = f'<link rel="icon" type="image/svg+xml" href="{FAVICON}" />'
 
 
 def after_install() -> None:
