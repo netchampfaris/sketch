@@ -299,27 +299,38 @@ function save() {
 // layer whose control did not get focus back, or a frame that went before it closed, takes the step back off the note,
 // with the steps outside it (they were found from it): the note then has no way to its element.
 const verdicts = new Map<string, boolean>()
-const waiting = new Map<string, string[]>()
+// Per layer, the notes waiting on it, each with how many of its saved steps lie inside that layer's step: a false
+// verdict cuts the way down to those, whichever layer was judged first.
+const waiting = new Map<string, { id: string; inside: number }[]>()
 // A way as it is saved: no layer names, and a step not yet known to open its layer only when one is waiting on it.
 function savedWay(way: RevealStep[] | undefined, keepPending = true): RevealStep[] | undefined {
 	if (!way?.length) return undefined
-	let from = 0
-	way.forEach((s, i) => s.layer && (verdicts.get(s.layer) === false || (!keepPending && !verdicts.has(s.layer))) && (from = i + 1))
-	const out = way.slice(from).map(({ layer, ...s }) => s)
+	const out = way.slice(cutOf(way, keepPending)).map(({ layer, ...s }) => s)
 	return out.length ? out : undefined
 }
+// Where a saved way starts: after the last step whose layer is known not to be its, or, without keepPending, not yet known.
+function cutOf(way: RevealStep[], keepPending: boolean): number {
+	let from = 0
+	way.forEach((s, i) => s.layer && (verdicts.get(s.layer) === false || (!keepPending && !verdicts.has(s.layer))) && (from = i + 1))
+	return from
+}
 function awaitOpeners(id: string, way: RevealStep[] | undefined) {
-	for (const s of way ?? []) if (s.layer && !verdicts.has(s.layer)) waiting.set(s.layer, [...(waiting.get(s.layer) ?? []), id])
+	if (!way) return
+	const from = cutOf(way, true)
+	way.forEach((s, i) => {
+		if (i < from || !s.layer || verdicts.has(s.layer)) return
+		waiting.set(s.layer, [...(waiting.get(s.layer) ?? []), { id, inside: way.length - i - 1 }])
+	})
 }
 function judged(layer: string, ok: boolean) {
 	verdicts.set(layer, ok)
-	const ids = waiting.get(layer) ?? []
+	const waits = waiting.get(layer) ?? []
 	waiting.delete(layer)
-	if (ok || !ids.length) return
+	if (ok || !waits.length) return
 	notes.value = notes.value.map((n) => {
-		if (!ids.includes(n.id) || !n.reveal) return n
-		const at = n.reveal.findIndex((s) => s.kind === 'press')
-		const reveal = at < 0 ? n.reveal : n.reveal.slice(at + 1)
+		const w = waits.find((w) => w.id === n.id)
+		if (!w || !n.reveal || w.inside >= n.reveal.length) return n
+		const reveal = n.reveal.slice(n.reveal.length - w.inside)
 		return { ...n, reveal: reveal.length ? reveal : undefined }
 	})
 }
