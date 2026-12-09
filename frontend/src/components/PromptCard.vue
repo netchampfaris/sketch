@@ -13,7 +13,7 @@
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from 'frappe-ui'
-import { FIRST_USE_SENTENCE, fillPrompt, firstUsePrompt } from '../setupPrompt'
+import { FIRST_USE_SENTENCE, fillPrompt, SETUP_PROMPT } from '../setupPrompt'
 import { agentToken, copyText } from '../store'
 
 const emit = defineEmits<{ copy: [] }>()
@@ -32,13 +32,13 @@ const areas = computed(() =>
 
 /** The mask is the token's own length, so revealing it cannot rewrap the block. */
 const shown = computed(() =>
-  fillPrompt(firstUsePrompt(), endpoint.value, revealed.value ? token.value : '•'.repeat(token.value.length)),
+  fillPrompt(SETUP_PROMPT, endpoint.value, revealed.value ? token.value : '•'.repeat(token.value.length)),
 )
 
 async function copy(): Promise<void> {
   // `copyText` shows its own error toast and rethrows, so a refused copy changes nothing here.
   try {
-    await copyText(fillPrompt(firstUsePrompt(), endpoint.value, token.value))
+    await copyText(fillPrompt(SETUP_PROMPT, endpoint.value, token.value))
   } catch {
     return
   }

@@ -28,14 +28,10 @@ Use this client's own way to add an MCP server: its CLI command if it has one, o
 
 When that works, onboard me. Call \`get_skill\` to read how Sketch works. Then tell me in a few lines what a prototype is, how I ask you to build or change one, and where I open it. Offer to build a small one now.`
 /**
- * The first-use card's prompt: the same setup, with its last line asking for a first prototype instead of offering one,
- * so the agent does the whole first-use journey in one go. The card's own sentence says the same in plain words.
+ * The first-use card's sentence. The card copies the same setup prompt Settings does: it sets up and onboards, and
+ * the person starts their first prototype from the empty gallery.
  */
-export const FIRST_USE_SENTENCE = "Set up Sketch's MCP server with my token, then make me a first prototype."
-
-export function firstUsePrompt(): string {
-  return SETUP_PROMPT.replace('Offer to build a small one now.', 'Then build me a small first prototype.')
-}
+export const FIRST_USE_SENTENCE = "Set up Sketch's MCP server with my token."
 
 /** Put the live endpoint and token into a prompt. A missing value leaves its placeholder. */
 export function fillPrompt(text: string, endpoint: string, token: string): string {
