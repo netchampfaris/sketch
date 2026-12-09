@@ -14,7 +14,7 @@ import { onFrame, post } from './frame'
 
 // How long an Undo toast stays: the frame takes a moment to reload, and the person then looks for the change before
 // reaching for Undo.
-export const UNDO_MS = 10000
+export const UNDO_MS = 8000
 
 type Answer = { file: string; set: string; option: string; label: string; sequence?: number | null; removed?: number; replaced?: boolean }
 
