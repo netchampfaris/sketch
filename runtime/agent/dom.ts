@@ -208,16 +208,12 @@ export function agrees(el: Element, s: Seek, bySelector = false, near = s.at): b
   if (!alike(el, s) || !!layerOf(el) !== s.layer) return false
   return !s.comp || componentOf(el).component === s.comp
 }
-// The pin's element on the page now, or null: the selector's element when it agrees; else, its places having shifted,
-// the drawn element of that tag that agrees, inside what the selector's last stable handle finds (scopeOf), within
-// NEAR_PX of `near` (where the pin's element was last seen), the nearest one. Never a guess: a selector that now finds
-// some other element finds nothing, and with no words and no label, or no place it was seen, the selector is all there
-// is. Without a tag (a pin from before any of this was kept) the selector is all there is too.
+// The pin's element on the page now, or null: what the selector finds first (firstChoice); else, its places having
+// shifted, the nearest look-alike (isLookAlike). With no words and no label, or no place it was seen, the selector is
+// all there is. Without a tag (a pin from before any of this was kept) the selector is all there is too.
 export function findOn(selector: string, s: Seek | undefined, near = s?.at): Element | null {
-  const at = resolve(selector)
-  if (!s?.tag) return at
-  if (at && agrees(at, s, true, near)) return at
-  if ((!s.text && !s.label) || !near) return null
+  const first = firstChoice(selector, s, near)
+  if (first || !s?.tag || (!s.text && !s.label) || !near) return first
   const scope = scopeOf(selector)
   if (!scope) return null
   // Most elements of a tag share no words with the pin's: their raw text rules them out before any layout is read.
@@ -230,14 +226,28 @@ export function findOn(selector: string, s: Seek | undefined, near = s?.at): Ele
     return null
   }
   let best: Element | null = null
-  let far = NEAR_PX
+  let far = Infinity
   for (const el of all) {
     if (needle && !squash(el.textContent ?? '').includes(needle)) continue
-    if (!drawn(el) || !alike(el, s)) continue
+    if (!isLookAlike(el, selector, s, near, scope)) continue
     const d = distance(el, near)
-    if (d <= far && agrees(el, s)) [best, far] = [el, d]
+    if (d <= far) [best, far] = [el, d]
   }
   return best
+}
+// What findOn takes before any look-alike: the selector's element when it agrees with the pin, or, for a pin with no
+// tag, whatever it finds. A selector that now finds some other element gives nothing.
+export function firstChoice(selector: string, s: Seek | undefined, near = s?.at): Element | null {
+  const at = resolve(selector)
+  if (!s?.tag) return at
+  return at && agrees(at, s, true, near) ? at : null
+}
+// A look-alike findOn may take when the selector gives nothing: drawn, of the pin's tag and words, inside what the
+// selector's last stable handle finds (scopeOf), within NEAR_PX of `near` (where the pin's element was last seen), and
+// agreeing with the rest of what the pin kept.
+export function isLookAlike(el: Element, selector: string, s: Seek, near: Point | undefined, scope = scopeOf(selector)): boolean {
+  if (!near || (!s.text && !s.label) || !scope?.contains(el) || !drawn(el) || !alike(el, s)) return false
+  return distance(el, near) <= NEAR_PX && agrees(el, s)
 }
 const distance = (el: Element, p: Point) => {
   const r = el.getBoundingClientRect()

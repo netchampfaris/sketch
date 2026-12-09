@@ -8,16 +8,17 @@
 // parent, a pin's place) while it lives; once it is gone, its selector finds it, but only an element that agrees with
 // what the pin kept of it (dom.ts findOn).
 import {
-	agrees,
 	analyzeBox,
 	childOf,
 	clamp,
 	componentOf,
 	drawn,
 	findOn,
+	firstChoice,
 	fracRect,
 	infoOf,
 	isBehind,
+	isLookAlike,
 	isOpen,
 	isOpener,
 	isOurs,
@@ -260,13 +261,16 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		found.set(id, at)
 		return at
 	}
-	// What findOn would take first: the id's ref while it lives, else its selector's element when it agrees.
+	// The element is what a fresh look would take: the id's ref while it lives; else the selector's first choice when
+	// there is one (dom.ts firstChoice); else a look-alike findOn takes, the nearest to where it was last seen: itself.
 	function stillIts(id: string, el: Element): boolean {
 		const r = elOf(tracked.refs[id])
 		if (r) return r === el
 		const s = tracked.seek?.[id]
-		const at = resolve(tracked.map[id])
-		return s?.tag ? agrees(el, s, at === el, seen.get(id) ?? s.at) : at === el
+		const near = seen.get(id) ?? s?.at
+		const first = firstChoice(tracked.map[id], s, near)
+		if (first) return first === el
+		return !!s?.tag && isLookAlike(el, tracked.map[id], s, near)
 	}
 	function measure() {
 		const map: Record<string, Rect | null> = {}
