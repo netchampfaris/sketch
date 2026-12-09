@@ -9,6 +9,7 @@ import { applyPicks, picksShown } from './canvas'
 import { menuBind } from '../shared/menus'
 import { picksWords } from '../shared/picks'
 import { host } from './host'
+import { UNDO_MS } from './actions'
 import {
 	MAX_BYTES,
 	ago,
@@ -62,8 +63,6 @@ const root = ref<HTMLElement | null>(null)
 providePortalTarget(() => props.menuHost ?? undefined)
 const { height } = useElementSize(root, { width: 0, height: 220 }, { box: 'border-box' })
 const WIDTH = 300
-// How long the toast after a delete offers Undo.
-const UNDO_MS = 8000
 const GAP = 12
 const EDGE = 12
 
