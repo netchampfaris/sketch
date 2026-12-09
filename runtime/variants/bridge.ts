@@ -8,7 +8,7 @@ import { ofOption, slugOf } from './state'
 
 // A canvas tile in plain data, the tile's words (whereOf, tileLabel) and sameTile live in runtime/shared/tiles.ts,
 // which the Viewer shell shares.
-import { sameTile, type TileHit, type TileRef, type TileSpot } from '../shared/tiles'
+import { sameSpot, type TileHit, type TileRef, type TileSpot } from '../shared/tiles'
 import type { CanvasPage, CanvasTile, EmptyView, FromFrame, Pill, PickItem as ShownItem, ZoomTo } from '../shared/protocol'
 
 export { sameTile, tileLabel, whereOf } from '../shared/tiles'
@@ -87,9 +87,10 @@ export const spotOf = (t: TileBox, view: string): TileSpot | null => {
 }
 
 export function findTile(tiles: TileBox[], spot: TileSpot, view: string): TileBox | undefined {
+  const pages = pagesOf(bridge.model) ?? []
   return tiles.find((t) => {
     const s = spotOf(t, view)
-    return !!s && sameTile(s, spot)
+    return !!s && sameSpot(pages, spot, s)
   })
 }
 
@@ -142,6 +143,7 @@ export const pagesOf = (model: PageModel[] | null): CanvasPage[] | null =>
     states: p.states.map((s) => ({ key: s.key, options: s.options })),
     // A component state stands while its set's option does: the options as `of` names them ("Supplier card/Compact").
     ofs: p.sets.flatMap((s) => s.options.map((o) => slugOf(ofOption(s.label, o.label)))),
+    ...(p.main ? { main: p.main } : {}),
   }))
 
 // The option a write has just put in place (Make default, Keep only this, or their Undo, saved by the shell): the canvas

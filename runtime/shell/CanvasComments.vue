@@ -6,6 +6,8 @@ import { query, type Thread } from './comments'
 import CommentsList from './CommentsList.vue'
 import ResolvedMenu from './ResolvedMenu.vue'
 
+// The canvas panel shows its own hide button by the tabs; the phone's list has only this one.
+withDefaults(defineProps<{ hideButton?: boolean }>(), { hideButton: true })
 const emit = defineEmits<{ choose: [thread: Thread, el: HTMLElement]; hide: [] }>()
 </script>
 
@@ -19,7 +21,7 @@ const emit = defineEmits<{ choose: [thread: Thread, el: HTMLElement]; hide: [] }
 				</template>
 			</TextInput>
 			<ResolvedMenu />
-			<Tooltip text="Hide panel">
+			<Tooltip v-if="hideButton" text="Hide panel">
 				<Button variant="ghost" icon="lucide-panel-right" aria-label="Hide panel" @click="emit('hide')" />
 			</Tooltip>
 		</div>

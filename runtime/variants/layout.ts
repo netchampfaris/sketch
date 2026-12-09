@@ -28,6 +28,8 @@ export type PageModel = {
   title: string
   // Other routes of the same page component that list nothing more (picker.ts foldRoutes). Their links open this page.
   aliases: { path: string; slug: string }[]
+  // A route that lists more than its component's main page: that page's path. What both list is on the main page only.
+  main?: string
   states: StateInfo[]
   sets: { key: string; label: string; name: string; file: string; options: Opt[]; meta: Crop | null }[]
 }

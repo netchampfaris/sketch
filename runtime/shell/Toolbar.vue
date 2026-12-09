@@ -774,7 +774,7 @@ watch(mode, (_m, was) => {
 	close(was)
 })
 // The panel's tab and the tool follow each other. Comment mode is the Comments tab, Note mode the Notes tab, and
-// anything else Browse; picking a tab picks the tool, and Escape or the Browse tab puts the tool down.
+// anything else the Variants tab; picking a tab picks the tool, and Escape or the Variants tab puts the tool down.
 watch(
 	[canvasOpen, enabled, active, mode],
 	() => {

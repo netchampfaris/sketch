@@ -3,7 +3,7 @@
 // in page order (top to bottom, then left to right). The order is worked out when the shell asks (`measureDemo`, as the
 // card opens) and when the page or its sets change, never as a person picks, so rows hold still under the pointer.
 import { shallowRef } from 'vue'
-import { hasItems } from './picker'
+import { hasItems, setView } from './picker'
 import { pagesModel } from './snapshot'
 import {
   currentOf,
@@ -66,10 +66,17 @@ export function measureDemo(route: any) {
 // The rows' make-up: a set that came or went, or a dialog that opened over the page, sorts them again.
 const sortKey = (route: any, list: Row[]) => `${route.path}|${list.map((r) => r.copies.map((s) => `${setId(s)}${sets.includes(s) ? '' : '?'}`).join('+')).join(',')}`
 
-// The canvas view that shows this set, as the Demo card's foot opens it: `set:<page slug>/<key>`.
+// The canvas view that shows this set, as the Demo card's foot opens it: `set:<page slug>/<key>`. Once the canvas has
+// named its pages, by their slugs. Before, by the route's title slug, which the canvas resolves through the old slugs its
+// pages kept; unless two page components share that title, when only the canvas knows which keeps it, so 'auto'.
 function viewOf(router: any, s: VSet) {
-  const record = (router.options.routes as any[]).find((r) => r.path === s.path)
-  return `set:${record ? slugOfRoute(record) : ''}/${s.key}`
+  if (pagesModel.value) return setView(pagesModel.value, s.path, s.key) || 'auto'
+  const routes = (router.options.routes as any[]).filter((r) => r.component)
+  const record = routes.find((r) => r.path === s.path)
+  if (!record) return 'auto'
+  const slug = slugOfRoute(record)
+  const shared = routes.some((r) => r.component !== record.component && slugOfRoute(r) === slug)
+  return shared ? 'auto' : `set:${slug}/${s.key}`
 }
 
 export function demoModel(router: any) {

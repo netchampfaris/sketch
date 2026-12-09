@@ -432,8 +432,9 @@ export type CanvasTile = {
 	branches: number
 }
 // What the canvas found on a page, enough to tell whether a pinned tile still exists (sets by key with their option
-// values, states by key with their options, and the set options a component state can name, as slugs).
-export type CanvasPage = { path: string; title: string; sets: { key: string; options: string[] }[]; states: { key: string; options: string[] }[]; ofs: string[] }
+// values, states by key with their options, and the set options a component state can name, as slugs). `main`: the path
+// of its component's main page, on a route that lists only what it adds to it (runtime/variants/picker.ts foldRoutes).
+export type CanvasPage = { path: string; title: string; sets: { key: string; options: string[] }[]; states: { key: string; options: string[] }[]; ofs: string[]; main?: string }
 // An option's States view that has nothing to show (runtime/variants/Canvas.vue): the shell says so and offers Ask
 // agent, a note on `spot` that opens with the set, the option and its file.
 export type EmptyView = { spot: TileSpot; set: string; option: string; file: string }
@@ -513,16 +514,17 @@ const canvasTile = (v: unknown): CanvasTile | null =>
 			})
 		: null
 const keyed = (v: unknown) => (isObj(v) ? all<{ key: string; options: string[] }>({ key: str(v.key), options: strings(v.options, CAPS.options) }) : null)
-const canvasPage = (v: unknown): CanvasPage | null =>
-	isObj(v)
-		? all<CanvasPage>({
-				path: str(v.path, CAPS.route),
-				title: str(v.title),
-				sets: list(v.sets, CAPS.sets, keyed),
-				states: list(v.states, CAPS.sets, keyed),
-				ofs: strings(v.ofs ?? [], CAPS.tiles),
-			})
-		: null
+const canvasPage = (v: unknown): CanvasPage | null => {
+	if (!isObj(v)) return null
+	const base = all<Omit<CanvasPage, 'main'>>({
+		path: str(v.path, CAPS.route),
+		title: str(v.title),
+		sets: list(v.sets, CAPS.sets, keyed),
+		states: list(v.states, CAPS.sets, keyed),
+		ofs: strings(v.ofs ?? [], CAPS.tiles),
+	})
+	return base && some<CanvasPage>({ ...base, main: str(v.main, CAPS.route) })
+}
 const pickItem = (v: unknown): PickItem | null =>
 	isObj(v)
 		? all<PickItem>({

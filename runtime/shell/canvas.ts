@@ -8,7 +8,7 @@ import { shallowReactive, shallowRef, watch, type Component } from 'vue'
 import { badges, lookAt } from './badges'
 import { onFrame, onGone, page, post } from './frame'
 import { picksShownIn, reachableIn, type DemoPick } from '../shared/picks'
-import { sameTile, type TileSpot, type TileTarget } from '../shared/tiles'
+import { sameSpot, type TileSpot, type TileTarget } from '../shared/tiles'
 import type { CanvasPage, EmptyView, PickItem, Pill, Rect, TileTracked } from '../shared/protocol'
 
 export type Tab = 'browse' | 'comments' | 'notes'
@@ -111,7 +111,8 @@ watch(
 )
 
 // ---- Tiles as data
-export const findTile = (tiles: ShellTile[], spot: TileSpot) => tiles.find((t) => sameTile(t.spot, spot))
+// A pin made on a route that now lists only what it adds is found on its main page (shared/tiles.ts spotOn).
+export const findTile = (tiles: ShellTile[], spot: TileSpot) => tiles.find((t) => sameSpot(canvas.model ?? [], spot, t.spot))
 
 // A spot on a tile on the screen now: pan + its place on the tile * zoom. Null when the canvas does not show the tile.
 export function pointOf(spot: TileSpot, at: TileAt) {
