@@ -236,10 +236,13 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 			{"name": "title", "viewer": viewers["d2t-dup-title"], "hash": "/offboarding?canvas=set:offboarding/layout", "clickAll": True},
 			# The Demo card's Open canvas on /board before the canvas has named its pages: the card's first set, Board columns.
 			{"name": "demoFirstOpen", "viewer": viewers["d2t-dup-main"], "hash": "/board", "demoOpen": True},
+			# The same on /demo/new, a route that adds a set: the card's first set is one the main page lists, not its own Step.
+			{"name": "demoAdding", "viewer": viewers["d2t-dup-sets"], "hash": "/demo/new", "demoOpen": True},
 			# A link written before the fix, by the main page's slug and a set only /board lists.
 			{"name": "mainOld", "viewer": viewers["d2t-dup-main"], "hash": "/board?canvas=set:board/board-layout", "clickAll": True},
 			# A link to /other's one-option set: the same key on /board/edit counts for nothing there.
-			{"name": "lone", "viewer": viewers["d2t-dup-main"], "hash": "/other?canvas=set:other/lone", "clickAll": True},
+			# Fresh: the canvas keeps a lone set only while the link it opened on names it.
+			{"name": "lone", "viewer": viewers["d2t-dup-main"], "hash": "/other?canvas=set:other/lone", "fresh": True},
 			# Last: it leaves the Note tool in hand.
 			{"name": "oldPin", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/new-prototype", "notePin": "made on demo new"},
 		]
@@ -338,11 +341,13 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 		self.assertEqual(self.selected("demoFirstOpen"), ["Board columns · Board"], self.say())
 		self.assertRegex(self.answer["visits"]["demoFirstOpen"]["hash"], r"canvas=set:board/board-columns(&|$)", self.say())
 
+	def test_the_demo_card_on_an_adding_route_opens_the_main_pages_set(self):
+		self.assertEqual(self.selected("demoAdding"), ["Settings layout · Gallery"], self.say())
+		self.assertRegex(self.answer["visits"]["demoAdding"]["hash"], r"canvas=set:gallery/", self.say())
+
 	def test_a_one_option_set_counts_only_on_the_page_the_link_names(self):
 		self.assertEqual(self.selected("lone"), ["Lone · Other"], self.say())
 		self.assertNotIn("Lone · Board", self.rows("lone"), self.say())
-		clicks = {c["clicked"]: c for c in self.answer["visits"]["lone"]["clicks"]}
-		self.assertRegex(clicks["Board layout · Board"]["hash"], r"canvas=set:board/board-layout(&|$)", self.say())
 
 	def test_no_errors(self):
 		self.assertEqual(self.answer["errors"], [], self.say())

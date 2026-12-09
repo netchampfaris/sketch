@@ -4,8 +4,9 @@
 //
 //   node canvas_duplicate_sets.mjs <playwright entry> <host> <port> <sid> <visits JSON>
 //
-// A visit is `{ name, viewer, hash, demoOpen?, clickAll?, empty?, notePin? }`. With `demoOpen`, the page loads afresh with
-// the canvas shut, and the canvas opens from the Demo card's Open canvas. With `clickAll`, it then clicks every row in turn
+// A visit is `{ name, viewer, hash, fresh?, demoOpen?, clickAll?, empty?, notePin? }`. With `fresh`, the page loads afresh,
+// so the canvas names its pages again. With `demoOpen`, the page loads afresh with the canvas shut, and the canvas opens
+// from the Demo card's Open canvas. With `clickAll`, it then clicks every row in turn
 // and records the selected rows, the frame's hash and the tiles after each click. With `notePin`, it picks the Note tool
 // and counts the pins of the note with those words.
 import { pathToFileURL } from 'node:url'
@@ -53,11 +54,18 @@ try {
 
   for (const v of JSON.parse(visitsJson)) {
     // A hash change alone keeps the canvas that opened before, and what it learnt.
-    if (v.demoOpen) await page.goto('about:blank')
+    if (v.fresh || v.demoOpen) await page.goto('about:blank')
     await page.goto(`${ORIGIN}${v.viewer}#${v.hash}`, { waitUntil: 'load', timeout: BOOT_MS })
     const frame = await frameOf()
     if (v.demoOpen) {
-      await page.locator('[data-pill="demo"] button').first().click({ timeout: BOOT_MS })
+      const pill = page.locator('[data-pill="demo"] button').first()
+      await pill.waitFor({ timeout: BOOT_MS })
+      // A dialog the route opens covers the pill: shut it first, as a person would.
+      if (await pill.getAttribute('inert').then((x) => x !== null)) {
+        await frame.locator('body').press('Escape')
+        await sleep(SETTLE_MS)
+      }
+      await pill.click({ timeout: BOOT_MS })
       // The card sorts its rows by where the sets sit once the page has drawn them.
       await sleep(SETTLE_MS)
       await page.locator('#sketch-demo-card').getByRole('button', { name: 'Open canvas' }).click()
@@ -74,8 +82,10 @@ try {
       }
     }
     if (v.notePin) {
-      await page.getByRole('button', { name: 'Annotate' }).first().click()
-      await page.getByRole('toolbar', { name: 'Annotate' }).getByText('Note', { exact: true }).first().click()
+      // The canvas keeps the toolbar out, so the Annotate button shows only when it is not.
+      const bar = page.getByRole('toolbar', { name: 'Annotate' })
+      if (!(await bar.isVisible().catch(() => false))) await page.getByRole('button', { name: 'Annotate' }).first().click()
+      await bar.getByText('Note', { exact: true }).first().click()
       await sleep(SETTLE_MS)
       seen.notePins = await page.locator(`button[data-annotate-pin][aria-label$=": ${v.notePin}"]`).count()
     }
