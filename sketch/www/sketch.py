@@ -74,8 +74,10 @@ def get_context():
 		# this page, so no Guest is handed the bundle for a screen that needs
 		# a session.
 		_redirect_guest()
-
-	_forget_sign_in_try()
+	else:
+		# Only a signed-in visitor proves the last trip to the provider worked.
+		# A Guest reading /feed has not, and the guard must outlive that visit.
+		_forget_sign_in_try()
 
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()

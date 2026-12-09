@@ -21,6 +21,10 @@ The Viewer is a different renderer and must not move. A public Prototype
 belongs to whoever holds the link, signed in or not (spec 6.3).
 """
 
+import re
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+
 from frappe.tests import IntegrationTestCase
 
 from sketch import api as sketch_api
@@ -129,3 +133,44 @@ class TestSpaAccess(IntegrationTestCase):
 		response = utils.request("GET", path)
 
 		self.assertEqual(response.status_code, 200)
+
+
+class TestSignInTriedCookie(IntegrationTestCase):
+	"""The loop guard `sketch_sign_in_tried` is dropped by a signed-in visit, and by nothing else.
+
+	A Guest who comes back from GitHub still signed out lands on /feed. If that
+	visit cleared the guard, the next Sign in would go straight back to GitHub
+	and round again, which is the loop the guard is there to break.
+	"""
+
+	TRIED = f"{sketch_page.SIGN_IN_TRIED_COOKIE}=1"
+
+	def setUp(self):
+		utils.require_webserver()
+
+	def tried_headers(self, response) -> list[str]:
+		"""Every Set-Cookie line on the response that names the guard."""
+		lines = response.raw.headers.getlist("Set-Cookie")
+		return [line for line in lines if line.startswith(f"{sketch_page.SIGN_IN_TRIED_COOKIE}=")]
+
+	def test_a_signed_in_visit_drops_the_guard(self):
+		user = utils.make_user("tried", "d2ttried")
+		self.addCleanup(utils.drop_user, user)
+		headers = {**utils.api_auth_header(user), "Cookie": self.TRIED}
+
+		response = utils.request("GET", "/settings", headers=headers)
+
+		self.assertEqual(response.status_code, 200, response.text[:400])
+		(line,) = self.tried_headers(response)
+		self.assertIn(f"{sketch_page.SIGN_IN_TRIED_COOKIE}=;", line)
+		# Core deletes a cookie by writing it empty with yesterday's date
+		# (`CookieManager.flush_cookies`), not with Max-Age=0.
+		expires = re.search(r"Expires=([^;]+)", line)
+		self.assertIsNotNone(expires, line)
+		self.assertLess(parsedate_to_datetime(expires.group(1)), datetime.now(UTC))
+
+	def test_a_guest_on_the_feed_keeps_the_guard(self):
+		response = utils.request("GET", "/feed", headers={"Cookie": self.TRIED})
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(self.tried_headers(response), [])

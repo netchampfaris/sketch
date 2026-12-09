@@ -294,7 +294,21 @@ export async function goToLogin(): Promise<void> {
   window.location.href = await signInLocation()
 }
 
-async function signInLocation(): Promise<string> {
+/**
+ * The answer a sign-in still waiting on the server will get. A second click shares it: `signInUrl` aborts the request
+ * already in flight when it runs again, so the first click would come back empty and go to /login while the second
+ * went to the provider.
+ */
+let pendingSignIn: Promise<string> | null = null
+
+function signInLocation(): Promise<string> {
+  pendingSignIn ??= findSignInLocation().finally(() => {
+    pendingSignIn = null
+  })
+  return pendingSignIn
+}
+
+async function findSignInLocation(): Promise<string> {
   if (document.cookie.split('; ').some((one) => one.startsWith(`${SIGN_IN_TRIED_COOKIE}=`))) return '/login'
 
   const url = await signInUrl.reload()
