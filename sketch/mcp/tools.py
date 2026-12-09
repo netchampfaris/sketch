@@ -26,7 +26,7 @@ from frappe.utils import strip_html
 from jsonschema import Draft202012Validator
 
 from sketch import annotations as page_annotations
-from sketch import assets, checkd, comments, events, prototype, prototype_files, sharing, thumbnails, versions
+from sketch import assets, build_state, checkd, comments, events, prototype, prototype_files, sharing, thumbnails, versions
 
 logger = frappe.logger("sketch.mcp")
 
@@ -173,6 +173,8 @@ def reachable(args: dict):
 		frappe.throw(frappe._("prototype is required. It is the slug, not the title."))
 
 	doc = prototype.resolve_agent(slug)
+	# Every tool call that names a Prototype passes here, so this is where the Viewer learns the agent is at work.
+	build_state.touch(doc.name)
 	return doc, sharing.role_of(doc.name, frappe.session.user)
 
 

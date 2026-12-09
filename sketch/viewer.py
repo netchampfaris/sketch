@@ -34,6 +34,7 @@ from frappe.website.page_renderers.template_page import TemplatePage
 from sketch import (
 	annotations,
 	badges,
+	build_state,
 	comments,
 	prototype,
 	prototype_files,
@@ -427,6 +428,10 @@ class SketchViewerRenderer(BaseRenderer):
 			"variant_seen": variant_order.first_seen(self.doc.name),
 			"theme": url_theme(),
 			"chrome": "off" if self.mode == "check" else "shell",
+			# Whether the agent is still at work (sketch/build_state.py): a Prototype that does not open
+			# paints "building" instead of its errors. A fact about the Prototype, the same for every
+			# reader. `check` is the agent itself asking, so it always sees the settled screen.
+			"building": self.mode != "check" and build_state.building(self.doc.name),
 		}
 
 	def shell_payload(self) -> dict:
@@ -474,6 +479,9 @@ class SketchViewerRenderer(BaseRenderer):
 			if live
 			else 0,
 			"rev": prototype_files.revision(self.doc.name) if live else "",
+			# The build state at load (sketch/build_state.py). The owner's poller keeps it current; a
+			# visitor keeps this one.
+			"building": build_state.building(self.doc.name),
 			"csrf_token": csrf_token,
 			# The theme this person's prototypes open in (`sketch.prototype_theme`), apart from Sketch's own UI theme. The
 			# shell hands it to the frame in its URL, and saves the Prototype's own switch over the session. A Guest
