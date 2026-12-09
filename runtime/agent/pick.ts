@@ -8,6 +8,7 @@
 // parent, a pin's place) while it lives; once it is gone, its selector finds it, but only an element that agrees with
 // what the pin kept of it (dom.ts findOn).
 import {
+	agrees,
 	analyzeBox,
 	childOf,
 	clamp,
@@ -237,21 +238,31 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 
 	// ---- Tracking: the rects of what the shell draws on, kept fresh ------------------------------
 	// Finding an element again reads its words and walks the component tree, so it is done when the page changed, not
-	// on every scroll: until then each id keeps the element it found.
+	// on every scroll: until then each id keeps the element it found. Once the page changed, an element still drawn
+	// that still agrees with its pin is kept, and an id with none looks again only when elements came or went.
 	let tracked: ToFrame['track'] = { map: {}, refs: {}, near: {} }
 	let lastTrack = ''
 	let found = new Map<string, Element | null>()
 	let stale = true
+	let added = true
 	const labels = new WeakMap<Element, string>()
 	function elementOf(id: string): Element | null {
-		if (!stale && found.has(id)) {
+		if (found.has(id)) {
 			const el = found.get(id)!
-			if (!el || drawn(el)) return el
+			if (!stale && (!el || drawn(el))) return el
+			if (el ? drawn(el) && stillIts(id, el) : !added) return el
 		}
 		const el = elOf(tracked.refs[id]) ?? findOn(tracked.map[id], tracked.seek?.[id])
 		const at = drawn(el) ? el : null
 		found.set(id, at)
 		return at
+	}
+	// What findOn would take first: the id's ref while it lives, else its selector's element when it agrees.
+	function stillIts(id: string, el: Element): boolean {
+		const r = elOf(tracked.refs[id])
+		if (r) return r === el
+		const s = tracked.seek?.[id]
+		return s?.tag ? agrees(el, s) : resolve(tracked.map[id]) === el
 	}
 	function measure() {
 		const map: Record<string, Rect | null> = {}
@@ -272,7 +283,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 			const on = el ?? stand
 			if (modal && on && isBehind(on, modal)) behind.push(id)
 		}
-		stale = false
+		stale = added = false
 		const key = JSON.stringify([map, near, behind])
 		if (key !== lastTrack) {
 			lastTrack = key
@@ -306,6 +317,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	new MutationObserver((list) => {
 		if (list.every((m) => isOurs(m.target))) return
 		stale = true
+		if (list.some((m) => m.type === 'childList' && !isOurs(m.target))) added = true
 		if (wait) return
 		wait = window.setTimeout(() => {
 			wait = 0
@@ -336,7 +348,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		track(d: ToFrame['track']) {
 			tracked = d
 			lastTrack = ''
-			stale = true
+			stale = added = true
 			measure()
 		},
 		resolve(d: ToFrame['resolve']) {

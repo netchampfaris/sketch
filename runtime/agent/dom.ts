@@ -11,6 +11,7 @@ let source: Record<string, string> = {}
 export function setSourceFiles(files: Record<string, string>) {
   source = files
   fileMap = null
+  named = new WeakMap()
 }
 
 // The tree itself, for Tweak's hard-coded copy (tweakDom.ts copySource). Never sent on.
@@ -195,7 +196,7 @@ export const seekOf = (el: Element): Seek => ({ ...traitsOf(el), comp: component
 // An element counts as the pin's only when everything the pin kept of it agrees: the tag, the words and the aria-label,
 // the floating layer (when the pin knows whether it was in one), and, last because it walks the component tree, the
 // component of ours that drew it.
-function agrees(el: Element, s: Seek): boolean {
+export function agrees(el: Element, s: Seek): boolean {
   if (isOurs(el) || !alike(el, s)) return false
   if (s.layer !== undefined && !!layerOf(el) !== s.layer) return false
   return !s.comp || componentOf(el).component === s.comp
@@ -371,7 +372,18 @@ function authorsOf(el: Element): any[] {
 
 export type ComponentInfo = { component: string; chain: string[]; file?: string }
 
+// Naming an element walks the vnode tree from the app root, and a pin is found again on every change to the page: the
+// name of an element on the page is kept until the source files change (the writer of a live element never does).
+let named = new WeakMap<Element, ComponentInfo>()
 export function componentOf(el: Element): ComponentInfo {
+  let c = named.get(el)
+  if (!c) {
+    c = componentNow(el)
+    if (el.isConnected) named.set(el, c)
+  }
+  return { ...c, chain: [...c.chain] }
+}
+function componentNow(el: Element): ComponentInfo {
   const names: string[] = []
   for (const inst of authorsOf(el)) {
     const name = nameOfType(inst.type)
