@@ -3,8 +3,8 @@
  * The first-use connect card: one plain sentence, "Copy prompt", and the full setup prompt behind "See what your agent
  * will read".
  *
- * Closed, the link and Copy share a row. Open, the setup prompt sits between them and the link drops to the card's
- * bottom left, so it stays the last row in both states.
+ * The link and Copy share a row in both states, so the link never moves under the pointer that clicked it. Open, the
+ * setup prompt appears below that row.
  *
  * The token is read from `agentToken`, which the gallery loads only while this card is on screen, so it is minted only
  * where the setup is shown. Copy waits for it: a copy sent early carries the literal `<token>` placeholder, and the agent
@@ -27,7 +27,7 @@ const token = computed(() => agentToken.data?.token ?? '')
 const endpoint = computed(() => agentToken.data?.endpoint ?? '')
 
 const areas = computed(() =>
-  open.value ? '"sentence sentence" ". copy" "block block" "link link"' : '"sentence sentence" "link copy"',
+  open.value ? '"sentence sentence" "link copy" "block block"' : '"sentence sentence" "link copy"',
 )
 
 /** The mask is the token's own length, so revealing it cannot rewrap the block. */
@@ -60,8 +60,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
     <Button
       :aria-expanded="open"
-      class="-ml-2 min-w-0 justify-self-start"
-      :class="open ? 'mt-3' : 'mt-4'"
+      class="-ml-2 mt-4 min-w-0 justify-self-start"
       style="grid-area: link"
       theme="gray"
       variant="ghost"

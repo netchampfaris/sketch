@@ -66,7 +66,7 @@ const written = computed(() => props.prototype?.writing ?? [])
         </div>
         <div class="min-w-0">
           <p class="truncate text-base-medium text-ink-gray-8">{{ prototype.title }}</p>
-          <p class="mt-0.5 text-xs text-ink-gray-5">Made by your agent &middot; {{ prototype.updated }}</p>
+          <p class="mt-0.5 text-xs text-ink-gray-5">Made {{ prototype.updated }}</p>
           <Button class="mt-3" label="Open" theme="gray" variant="solid" @click="emit('open')" />
         </div>
       </div>
