@@ -12,7 +12,7 @@
 import frappe
 from frappe.tests import set_user
 
-from sketch import api, viewer_api
+from sketch import api, shared_list, viewer_api
 from sketch.tests.test_comments import CommentCase
 
 
@@ -34,7 +34,7 @@ class TestRemoveFromShared(CommentCase):
 
 	def setUp(self):
 		super().setUp()
-		self.addCleanup(setattr, frappe.local.flags, "commit", False)
+		self.addCleanup(setattr, frappe.flags, "commit", False)
 
 	def reply(self, username, thread, text="Agreed"):
 		return self.call(viewer_api.comment_reply, username, thread=thread, text=text)
@@ -106,7 +106,7 @@ class TestRemoveFromShared(CommentCase):
 		self.reply(self.owner_name, thread)
 		self.assertEqual(self.listed(self.reader), [self.doc.name])
 		self.assertFalse(self.removed_rows(), "the read that found it back dropped the row")
-		self.assertTrue(frappe.local.flags.commit, "a GET read must commit that delete")
+		self.assertTrue(frappe.flags.commit, "a GET read must commit that delete")
 
 		self.remove(self.reader)
 		self.assertEqual(len(self.removed_rows()), 1)
@@ -114,10 +114,28 @@ class TestRemoveFromShared(CommentCase):
 
 	def test_a_read_that_changes_nothing_writes_nothing(self):
 		self.removed_after_a_comment()
-		frappe.local.flags.commit = False
+		frappe.flags.commit = False
 		self.assertEqual(self.listed(self.reader), [])
 		self.assertEqual(len(self.removed_rows()), 1)
-		self.assertFalse(frappe.local.flags.commit)
+		self.assertFalse(frappe.flags.commit)
+
+	def test_read_only_mode_shows_it_back_and_writes_nothing(self):
+		thread = self.removed_after_a_comment()
+		self.reply(self.owner_name, thread)
+		self.addCleanup(setattr, frappe.flags, "read_only", False)
+		frappe.flags.read_only = True
+		self.assertEqual(self.listed(self.reader), [self.doc.name])
+		self.assertEqual(len(self.removed_rows()), 1)
+		self.assertFalse(frappe.flags.commit)
+
+	def test_a_removal_made_after_the_read_is_kept(self):
+		self.removed_after_a_comment()
+		where = {"prototype": self.doc.name, "kind": "Removed"}
+		frappe.db.set_value("Sketch Seen", where, "seen_at", frappe.utils.add_to_date(None, minutes=-1))
+		read = frappe.db.get_value("Sketch Seen", where, "seen_at")
+		self.remove(self.reader)  # removed again since that read: seen_at moves on
+		shared_list._forget_returned({self.doc.name: read}, self.reader)
+		self.assertEqual(len(self.removed_rows()), 1)
 
 	def test_a_comment_in_another_thread_does_not(self):
 		self.removed_after_a_comment()
