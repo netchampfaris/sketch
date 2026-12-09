@@ -126,7 +126,7 @@ const CHOICES = [
               <FlowQuestion v-if="question" :key="question" :brief="brief" :step="question" @next="next" />
               <div v-else>
                 <FlowHeading focusable help="Copy it and paste it into your agent." title="Your brief is ready." />
-                <AnswerLines class="-mx-2" :brief="brief" clamp :labels="{ handle: 'Also' }" @edit="(one) => go(STEPS.indexOf(one))" />
+                <AnswerLines class="-mx-2" :brief="brief" @edit="(one) => go(STEPS.indexOf(one))" />
               </div>
             </div>
 
@@ -136,7 +136,6 @@ const CHOICES = [
               :can-go="isAnswered(question, brief)"
               :copied="justCopied"
               :hint="hint"
-              inset
               :next="returning || step === DONE - 1 ? 'Done' : 'Next'"
               :ready="ready"
               :skip="!returning && step > 0 && step < DONE - 1"

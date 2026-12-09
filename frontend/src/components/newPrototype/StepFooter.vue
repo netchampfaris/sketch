@@ -2,10 +2,9 @@
 import { Button } from 'frappe-ui'
 
 /**
- * Under a question: Back and Copy on the left, the ways forward on the right. Back's label lines up with the content above it,
- * unless `inset` keeps its hover surface inside that edge instead.
+ * Under a question: Back and Copy on the left, the ways forward on the right. Back keeps its hover surface inside the content's edge.
  */
-defineProps<{ ready: boolean; copied: boolean; hint: string; next: string; canGo: boolean; skip?: boolean; inset?: boolean }>()
+defineProps<{ ready: boolean; copied: boolean; hint: string; next: string; canGo: boolean; skip?: boolean }>()
 defineEmits<{ back: []; copy: []; skip: []; next: [] }>()
 </script>
 
@@ -13,7 +12,7 @@ defineEmits<{ back: []; copy: []; skip: []; next: [] }>()
   <div class="mt-3 shrink-0">
     <p v-if="hint" aria-live="polite" class="mb-2 text-p-xs text-ink-gray-6 sm:text-right">{{ hint }}</p>
     <div class="flex items-center gap-1 sm:gap-2">
-      <Button class="shrink-0" :class="inset ? '' : '-ml-2'" icon-left="lucide-chevron-left" label="Back" theme="gray" variant="ghost" @click="$emit('back')" />
+      <Button class="shrink-0" icon-left="lucide-chevron-left" label="Back" theme="gray" variant="ghost" @click="$emit('back')" />
       <Button
         class="shrink-0"
         :disabled="!ready"
