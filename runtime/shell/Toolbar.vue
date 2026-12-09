@@ -891,7 +891,7 @@ function use(m: Mode) {
 // One key, from this page or from the frame (where the focus is while a person works in the page). `layer` is what
 // the page had open. While a tool is on, Escape is ours and the page never hears it (the frame holds it back); with
 // no tool on, a page dialog, menu, popover or list takes its own Escape.
-type Key = { key: string; meta: boolean; ctrl: boolean; alt: boolean; repeat: boolean; layer: '' | 'dialog' | 'layer'; fromFrame: boolean }
+type Key = { key: string; meta: boolean; ctrl: boolean; alt: boolean; repeat: boolean; layer: boolean; fromFrame: boolean }
 function onKey(k: Key, prevent: () => void) {
 	if (k.key === 'Escape') {
 		// One of our dialogs or menus takes its own Escape first. Then our box closes, then the tool goes off; only with
@@ -926,7 +926,7 @@ function onKey(k: Key, prevent: () => void) {
 }
 // One of our own menus is open (a comment's ⋯, the panel's ⋯).
 const ownMenuOpen = () => !!document.querySelector('[role="menu"][data-state="open"]')
-const layerNow = (): Key['layer'] => (page.dialogOpen ? 'dialog' : page.pageLayerOpen ? 'layer' : '')
+const layerNow = () => page.dialogOpen || page.pageLayerOpen
 
 useEventListener(document, 'keydown', (e: KeyboardEvent) => {
 	keys.value = { alt: e.altKey, shift: e.shiftKey }
@@ -936,7 +936,7 @@ useEventListener(document, 'keydown', (e: KeyboardEvent) => {
 		if (e.defaultPrevented) return
 		return onKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, repeat: e.repeat, layer: layerNow(), fromFrame: false }, () => e.preventDefault())
 	}
-	if (!typing(e.target)) onKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, repeat: e.repeat, layer: '', fromFrame: false }, () => e.preventDefault())
+	if (!typing(e.target)) onKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, repeat: e.repeat, layer: false, fromFrame: false }, () => e.preventDefault())
 	if (e.defaultPrevented) return
 	// Parent and child, only while nothing is typed. Enter on a focused button stays that button's.
 	const d = draft.value

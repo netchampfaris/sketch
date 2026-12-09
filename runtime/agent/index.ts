@@ -130,10 +130,10 @@ function forwardKeys() {
 					e.preventDefault()
 					e.stopImmediatePropagation()
 				}
-				return post('key', { key: 'Escape', mods: modsOf(e), layer: dialogOpen() ? 'dialog' : pageLayerOpen() ? 'layer' : '' })
+				return post('key', { key: 'Escape', mods: modsOf(e), layer: dialogOpen() || pageLayerOpen() })
 			}
 			if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !SHORTCUTS.includes(e.key.toLowerCase()) || typing(e.target)) return
-			post('key', { key: e.key, mods: modsOf(e), layer: '' })
+			post('key', { key: e.key, mods: modsOf(e), layer: false })
 		},
 		true,
 	)

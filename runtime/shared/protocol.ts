@@ -323,9 +323,9 @@ export type FromFrame = {
 	down: Obj
 	// The answer to `canvas:reveal`: where the spot is on the screen now, or null when the canvas has no such tile.
 	'canvas:revealed': { req: string; point: { x: number; y: number } | null }
-	// `layer` says what was open in the page when the key went down: a dialog, another layer (a menu, a popover,
-	// a list), or nothing. That layer takes Escape itself, before the shell hears of it.
-	key: { key: string; mods: string[]; layer: '' | 'dialog' | 'layer' }
+	// `layer` says whether the page had a layer open when the key went down (a dialog, a menu, a popover, a list).
+	// That layer takes Escape itself, before the shell hears of it.
+	key: { key: string; mods: string[]; layer: boolean }
 	// Tweak's answers: what the selected elements are and hold (`sels`, with the count of alike elements and how many of
 	// them could join), the tokens this Runtime styles, how many things each tweaked stack holds, a word next to the
 	// pointer (a pick that cannot join), and whether a list row's elements were found. Each part comes only when it
@@ -676,7 +676,7 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 		all({
 			key: oneOf(d.key, ['Escape', 'n', 't', 'c', 'N', 'T', 'C']),
 			mods: list(d.mods, 4, (m) => oneOf(m, ['shift', 'alt', 'ctrl', 'meta'] as const)),
-			layer: oneOf(d.layer ?? '', ['', 'dialog', 'layer'] as const),
+			layer: bool(d.layer ?? false),
 		}),
 	'tweak:info': (d) => {
 		const req = str(d.req ?? '', 40)
