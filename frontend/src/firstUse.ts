@@ -13,9 +13,8 @@
  *
  * Arrival needs to know that this person watched the build, and that they have not opened it yet. The server keeps
  * neither, so the browser does, per user: "watching" from the first Not connected, Waiting or Building step, "done"
- * once Open was clicked, once the gallery holds more than that one prototype, or once the person made one by hand with
- * New prototype (`madeByHand`): that one was not built by the agent. The connected empty state does not start the
- * watch either. Without the mark a person who has had one prototype for weeks would be greeted as new.
+ * once Open was clicked, or once the gallery holds more than that one prototype. The connected empty state does not
+ * start the watch. Without the mark a person who has had one prototype for weeks would be greeted as new.
  */
 import { computed, ref, watch, type Ref } from 'vue'
 import type { ConnectStep, Prototype } from './types'
@@ -109,10 +108,5 @@ export function useFirstUse({ items, sharedCount, connected, firstLoad, waiting,
     window.open(first.viewer_path, '_blank', 'noopener')
   }
 
-  /** A prototype made with New prototype is the person's own work, not an arrival. */
-  function madeByHand(): void {
-    if (mark.value !== 'done') setMark('done')
-  }
-
-  return { step, only, cardShown, open, madeByHand }
+  return { step, only, cardShown, open }
 }

@@ -188,7 +188,6 @@ const {
   only,
   cardShown,
   open: openFirst,
-  madeByHand,
 } = useFirstUse({
   items,
   sharedCount: computed(() => shared.value.length),
@@ -469,5 +468,5 @@ onMounted(() => {
     </div>
   </div>
 
-  <NewPrototypeDialog v-model:open="showPicker" @created="madeByHand(), prototypes.reload()" />
+  <NewPrototypeDialog v-model:open="showPicker" />
 </template>
