@@ -21,9 +21,8 @@ Only the attribute changes; the rest of each file stays byte for byte.
 
 import re
 
-from sketch import prototype_files, sharing, versions
+from sketch import prototype_files, sharing, variant_default, versions
 
-BRANCHES_ATTR = re.compile(r"""(\s+)branches\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 FROM_ATTR = re.compile(r"""(\s+)from\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
@@ -31,7 +30,7 @@ def slug_of(text: str) -> str:
 	return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
 
 
-# ------------------------------------------------------------- the tag's prop
+# ---------------------------------------------- the tag's prop (read and written in variant_default)
 
 
 def parse(text: str) -> list[tuple[str, str]]:
@@ -46,46 +45,15 @@ def parse(text: str) -> list[tuple[str, str]]:
 	return pairs
 
 
-def recorded(source: str, entry: dict) -> list[tuple[str, str]]:
-	"""The set's `branches` entries, in the order written."""
-	start, end = entry["tag"]
-	attr = BRANCHES_ATTR.search(source, start, end)
-	if not attr:
-		return []
-
-	return parse(attr.group(2) if attr.group(2) is not None else attr.group(3))
-
-
-def with_branches(source: str, entry: dict, pairs: list[tuple[str, str]]) -> str:
-	"""`source` with the set's `branches` prop holding `pairs`, or with no prop when there are none."""
-	start, end = entry["tag"]
-	attr = BRANCHES_ATTR.search(source, start, end)
-	text = ", ".join(f"{child}: {parent}" for child, parent in pairs)
-	if attr:
-		replacement = f'{attr.group(1)}branches="{text}"' if pairs else ""
-		return source[: attr.start()] + replacement + source[attr.end() :]
-
-	if not pairs:
-		return source
-
-	from sketch.variant_default import DEFAULT_ATTR, NAME_ATTR
-
-	after = DEFAULT_ATTR.search(source, start, end) or NAME_ATTR.search(source, start, end)
-	at = after.end() if after else start + len("<Variants")
-	return source[:at] + f' branches="{text}"' + source[at:]
-
-
 def relink_tags(source: str, set_name: str, fix) -> str:
 	"""`source` with `fix` applied to the `branches` of every `<Variants>` named `set_name`."""
-	from sketch.variant_default import find_sets
-
-	entries = [e for e in find_sets(source, None) if slug_of(e["label"]) == slug_of(set_name)]
+	entries = [e for e in variant_default.find_sets(source, None) if slug_of(e["label"]) == slug_of(set_name)]
 	# The last tag first, so the spans of the ones before it hold.
 	for entry in sorted(entries, key=lambda e: e["tag"][0], reverse=True):
-		pairs = recorded(source, entry)
+		pairs = variant_default.recorded_branches(source, entry)
 		fixed = [pair for pair in (fix(child, parent) for child, parent in pairs) if pair]
 		if fixed != pairs:
-			source = with_branches(source, entry, fixed)
+			source = variant_default.with_branches(source, entry, fixed)
 
 	return source
 
@@ -195,12 +163,10 @@ def parent_of(option: str, hosts: dict, variants: dict, set_name: str) -> str | 
 		if own:
 			return own
 
-	from sketch.variant_default import find_sets
-
 	for source in hosts.values():
-		for entry in find_sets(source, None):
+		for entry in variant_default.find_sets(source, None):
 			if slug_of(entry["label"]) == slug_of(set_name):
-				for child, parent in recorded(source, entry):
+				for child, parent in variant_default.recorded_branches(source, entry):
 					if child == option:
 						return parent
 

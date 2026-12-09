@@ -30,6 +30,7 @@ TAG_NAME = re.compile(r"[A-Za-z][\w:.-]*")
 SLOT_ATTR = re.compile(r"""(?:^|\s)(?:#|v-slot:)([^\s=/>"']+)""")
 NAME_ATTR = re.compile(r"""(?:^|\s)name\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 DEFAULT_ATTR = re.compile(r"""(\s+)default\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+BRANCHES_ATTR = re.compile(r"""(\s+)branches\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
 class Tag:
@@ -186,33 +187,60 @@ def only_set(source: str, name: str) -> tuple[dict, list[dict]]:
 	return sets[0], [s for s in sets[0]["slots"] if s["key"] != "default" and s["end"] is not None]
 
 
-def recorded_default(source: str, entry: dict) -> str | None:
-	"""The value of the set's `default="…"` prop, or None when it has none."""
+def recorded_prop(source: str, entry: dict, attr_re: re.Pattern) -> str | None:
+	"""The value of the set's prop that `attr_re` finds on its opening tag, or None when it has none."""
 	start, end = entry["tag"]
-	attr = DEFAULT_ATTR.search(source, start, end)
+	attr = attr_re.search(source, start, end)
 	if not attr:
 		return None
 
 	return attr.group(2) if attr.group(2) is not None else attr.group(3)
 
 
+def with_prop(source: str, entry: dict, attr_re: re.Pattern, prop: str, value: str | None, after: list) -> str:
+	"""`source` with the set's `prop` holding `value`, or with no such prop when `value` is None.
+
+	Only the opening tag changes. A new prop goes right after the first of `after` the tag has, else after `<Variants`.
+	"""
+	start, end = entry["tag"]
+	attr = attr_re.search(source, start, end)
+	if attr:
+		replacement = "" if value is None else f'{attr.group(1)}{prop}="{value}"'
+		return source[: attr.start()] + replacement + source[attr.end() :]
+
+	if value is None:
+		return source
+
+	anchor = next((m for m in (a.search(source, start, end) for a in after) if m), None)
+	at = anchor.end() if anchor else start + len("<Variants")
+	return source[:at] + f' {prop}="{value}"' + source[at:]
+
+
+def recorded_default(source: str, entry: dict) -> str | None:
+	"""The value of the set's `default="…"` prop, or None when it has none."""
+	return recorded_prop(source, entry, DEFAULT_ATTR)
+
+
 def with_default(source: str, entry: dict, option: str | None) -> str:
 	"""`source` with the set's `default` prop naming `option`, or with no `default` prop when `option` is None.
 
-	Only the opening tag changes. A new prop goes right after `name="…"`.
+	A new prop goes right after `name="…"`.
 	"""
-	start, end = entry["tag"]
-	attr = DEFAULT_ATTR.search(source, start, end)
-	if attr:
-		replacement = "" if option is None else f'{attr.group(1)}default="{option}"'
-		return source[: attr.start()] + replacement + source[attr.end() :]
+	return with_prop(source, entry, DEFAULT_ATTR, "default", option, [NAME_ATTR])
 
-	if option is None:
-		return source
 
-	name = NAME_ATTR.search(source, start, end)
-	at = name.end() if name else start + len("<Variants")
-	return source[:at] + f' default="{option}"' + source[at:]
+def recorded_branches(source: str, entry: dict) -> list[tuple[str, str]]:
+	"""The set's `branches` entries, in the order written (variant_branches)."""
+	return variant_branches.parse(recorded_prop(source, entry, BRANCHES_ATTR) or "")
+
+
+def with_branches(source: str, entry: dict, pairs: list[tuple[str, str]]) -> str:
+	"""`source` with the set's `branches` prop holding `pairs`, or with no prop when there are none.
+
+	A new prop goes right after `default="…"`, else `name="…"`.
+	"""
+	text = ", ".join(f"{child}: {parent}" for child, parent in pairs)
+	return with_prop(source, entry, BRANCHES_ATTR, "branches", text or None, [DEFAULT_ATTR, NAME_ATTR])
 
 
 def record_slot(source: str, name: str, option: str, leading: bool = False) -> str:
@@ -397,7 +425,7 @@ def keep_only(doc, file: str, name: str, option: str) -> dict:
 		changed = drop_slots(source, gone)
 		# One option is left, or none of the owner's: a recorded default and branches have nothing to name.
 		changed = with_default(changed, find_sets(changed, name)[0], None)
-		changed = variant_branches.with_branches(changed, find_sets(changed, name)[0], [])
+		changed = with_branches(changed, find_sets(changed, name)[0], [])
 		dropped = len(gone)
 	elif not extra and option != "original":
 		frappe.throw(frappe._('"{0}" has no option "{1}".').format(name, option), frappe.ValidationError)

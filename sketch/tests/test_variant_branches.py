@@ -19,7 +19,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import set_user
 
-from sketch import api, sharing, variant_branches, versions
+from sketch import api, sharing, variant_branches, variant_default, versions
 from sketch.tests.test_share import ShareCase
 from sketch.variant_default import find_sets
 
@@ -59,18 +59,18 @@ class TestTheText(unittest.TestCase):
 	def test_the_prop_is_rewritten_in_place_and_goes_with_its_last_entry(self):
 		source = home("tall: wide, deep: tall")
 		entry = find_sets(source, "KPI strip")[0]
-		self.assertEqual(variant_branches.recorded(source, entry), [("tall", "wide"), ("deep", "tall")])
+		self.assertEqual(variant_default.recorded_branches(source, entry), [("tall", "wide"), ("deep", "tall")])
 		self.assertEqual(
-			variant_branches.with_branches(source, entry, [("deep", "wide")]), home("deep: wide")
+			variant_default.with_branches(source, entry, [("deep", "wide")]), home("deep: wide")
 		)
-		self.assertEqual(variant_branches.with_branches(source, entry, []), home(None))
+		self.assertEqual(variant_default.with_branches(source, entry, []), home(None))
 
 	def test_a_new_prop_goes_after_default_or_name(self):
 		source = home(None).replace('name="KPI strip"', 'name="KPI strip" default="tall"')
 		entry = find_sets(source, "KPI strip")[0]
 		self.assertIn(
 			'name="KPI strip" default="tall" branches="deep: tall">',
-			variant_branches.with_branches(source, entry, [("deep", "tall")]),
+			variant_default.with_branches(source, entry, [("deep", "tall")]),
 		)
 
 	def test_deleting_a_parent_moves_its_branches_up_a_level(self):
