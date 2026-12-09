@@ -16,7 +16,7 @@ export type Extra = {
   // An adopted variant the owner made the default of its set.
   lead: boolean
   // The option this one is a take on (`<variant from="compact">`), or ''.
-  from?: string
+  from: string
   // Evaluates the module (once) and returns the Vue component. Throws when the file's own code fails.
   load: () => unknown
 }
