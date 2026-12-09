@@ -13,6 +13,9 @@ Cancel on Rename's: same tag, words, component and layer. Now an element inside 
 only when the control that opened it is the one the pin kept, and a look-alike found when the path misses must sit near
 where the pin's element was last seen. Delete's Cancel, moved by a line above it on its second opening, keeps its pin.
 
+A button that keeps focus in a field by preventing its press (a password's Show, an editor's Copy) keeps it there: the
+frame focuses a pressed control only when the page let the press through, and never away from a field being typed in.
+
 `dialog_pins.mjs` drives the page. Skips when node, Playwright, the web server or the built shell is absent, and the
 WebKit case when Playwright's WebKit is not installed. A skip is not a pass.
 """
@@ -174,3 +177,46 @@ class TestTwinDialogs(IntegrationTestCase):
 
 	def test_the_page_threw_nothing(self):
 		self.assertEqual(self.made["errors"] + self.answer["errors"], [], self.say())
+
+
+class FieldCase:
+	"""Words typed into a field around a press of a button that keeps focus there, in `browser`."""
+
+	browser = ""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		if why := reason():
+			raise unittest.SkipTest(why)
+
+		cls.owner = utils.make_user(f"dlgfield{cls.browser[:3]}", f"d2tdlgfield{cls.browser[:3]}")
+		cls.addClassCleanup(utils.drop_user, cls.owner)
+		cls.doc = utils.make_prototype(cls.owner, f"d2t-dialog-field-{cls.browser}", files=twins())
+		cls.addClassCleanup(utils.drop_prototype, cls.doc.name)
+		frappe.db.commit()
+
+		sid, _ = open_session(cls.owner)
+		cls.addClassCleanup(delete_session, sid)
+		cls.answer = run_phase(cls.owner, sid, cls.doc, "field", cls.browser)
+		if "skip" in cls.answer:
+			raise unittest.SkipTest(cls.answer["skip"])
+
+	def test_a_press_that_keeps_focus_leaves_it_in_the_field(self):
+		"""Show prevents its pointerdown, Copy its mousedown: the frame must not focus either."""
+		self.assertEqual(
+			self.answer["field"],
+			{"value": "abcdef", "focused": "Password"},
+			json.dumps(self.answer, indent=1),
+		)
+
+	def test_the_page_threw_nothing(self):
+		self.assertEqual(self.answer["errors"], [], json.dumps(self.answer, indent=1))
+
+
+class TestFieldInChromium(FieldCase, IntegrationTestCase):
+	browser = "chromium"
+
+
+class TestFieldInWebKit(FieldCase, IntegrationTestCase):
+	browser = "webkit"

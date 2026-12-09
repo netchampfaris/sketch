@@ -138,7 +138,9 @@ def tree(wired: bool = False, filters: bool = False) -> dict:
 
 #: One page that writes two dialogs alike, each opened by a plain button and each with a Cancel: a note on Delete's
 #: Cancel must never sit on Rename's. From its second opening on, Delete's dialog says so above its buttons, which moves
-#: its Cancel down, and offers a plain button before it, so the path saved to Cancel finds it no more.
+#: its Cancel down, and offers a plain button before it, so the path saved to Cancel finds it no more. Below the card, a
+#: password field whose Show button keeps focus in it by preventing its pointerdown, as frappe-ui's Password does, and a
+#: Copy button that prevents its mousedown, as the editor's code block does.
 TWINS = """<script setup lang="ts">
 import { ref } from 'vue'
 import { Button, Dialog } from 'frappe-ui'
@@ -146,6 +148,8 @@ import { Button, Dialog } from 'frappe-ui'
 const remove = ref(false)
 const rename = ref(false)
 const opens = ref(0)
+const secret = ref('')
+const shown = ref(false)
 function askDelete() {
   opens.value++
   remove.value = true
@@ -158,6 +162,11 @@ function askDelete() {
       <p class="flex-1 text-base font-medium text-ink-gray-9">Onboarding revamp</p>
       <Button label="Rename" @click="rename = true" />
       <Button label="Delete" @click="askDelete" />
+    </div>
+    <div class="mt-4 flex items-center gap-2">
+      <input v-model="secret" aria-label="Password" type="password" class="rounded border border-outline-gray-2 px-2 py-1.5 text-base" />
+      <button type="button" class="px-2 text-base text-ink-gray-6" @pointerdown.prevent @click="shown = !shown">Show</button>
+      <button type="button" class="px-2 text-base text-ink-gray-6" @mousedown.prevent>Copy</button>
     </div>
 
     <Dialog v-model="remove">

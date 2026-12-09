@@ -17,7 +17,8 @@
 // the pins on the page and the notes list. Safari never focuses a button it clicks, so this one runs in WebKit too.
 // Phase `twins-make`, on a page whose one component writes a Delete and a Rename dialog alike (dialog_tree.py twins): a
 // note on Delete's Cancel. Phase `twins`: the pins with Rename open, then with Delete open again, its Cancel moved, and
-// what the note's saved path (<twin path>, empty in other phases) finds there.
+// what the note's saved path (<twin path>, empty in other phases) finds there. Phase `field`, on the same page: words
+// typed into its password field around a press of Show and of Copy, which prevent their press to keep focus there.
 // Each pin is reported with the words of the element under its tip, in the frame.
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -324,6 +325,17 @@ try {
 		await tool()
 		answer.remove = await pins()
 		await shot('twins-delete')
+	} else if (phase === 'field') {
+		// Typing, then Show and Copy pressed between words: both keep focus in the field, so every word lands there.
+		await boot(plainPath)
+		const field = frame.getByLabel('Password')
+		await field.click()
+		await page.keyboard.type('ab')
+		await frame.getByRole('button', { name: 'Show', exact: true }).click()
+		await page.keyboard.type('cd')
+		await frame.getByRole('button', { name: 'Copy', exact: true }).click()
+		await page.keyboard.type('ef')
+		answer.field = { value: await field.inputValue(), focused: await frame.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName) }
 	} else if (phase === 'behind-make') {
 		await boot(plainPath)
 		await leave(frame.getByText('Onboarding revamp'), 'card note')
