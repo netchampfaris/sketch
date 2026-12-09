@@ -138,9 +138,10 @@ class TestSpaAccess(IntegrationTestCase):
 class TestSignInTriedCookie(IntegrationTestCase):
 	"""The loop guard `sketch_sign_in_tried` is dropped by a signed-in visit, and by nothing else.
 
-	A Guest who comes back from GitHub still signed out lands on /feed. If that
-	visit cleared the guard, the next Sign in would go straight back to GitHub
-	and round again, which is the loop the guard is there to break.
+	A Guest who comes back from GitHub still signed out is sent on to /login,
+	and may open /feed from there. If that visit cleared the guard, the next
+	Sign in would go straight back to GitHub and round again, which is the
+	loop the guard is there to break.
 	"""
 
 	TRIED = f"{sketch_page.SIGN_IN_TRIED_COOKIE}=1"
