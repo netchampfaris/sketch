@@ -3,8 +3,9 @@
 // (`display.newOptions`); this keeps them for the visit, for the tile's "New" badge. Nothing here talks to the server.
 //
 // A badge stays on screen for the visit it was loaded in, so it never vanishes under the pointer, until its tile is
-// clicked: that tile is then the one being looked at, and its badge goes at once. What counts as seen on the server is
-// the shell's business; this says nothing to it.
+// clicked: that tile is then the one being looked at, and its badge goes at once. The shell hears which tile is live and
+// leaves it out when it names the new options to a reloaded frame, so the badge stays gone for the visit. What counts as
+// seen on the server is the shell's business; this says nothing to it.
 import { reactive } from 'vue'
 
 export const badges = reactive({

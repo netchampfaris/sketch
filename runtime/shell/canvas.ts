@@ -5,7 +5,7 @@
 // The canvas's tiles, pan and zoom are the frame's; the shell draws the panel, the toolbar and the pins on the
 // tiles over it (CanvasLayer.vue), from the tiles' boxes in the canvas's own coordinates and the pan and zoom.
 import { shallowReactive, shallowRef, watch, type Component } from 'vue'
-import { lookAt } from './badges'
+import { badges, lookAt } from './badges'
 import { onFrame, onGone, page, post } from './frame'
 import { picksShownIn, reachableIn, type DemoPick } from '../shared/picks'
 import { sameTile, type TileSpot, type TileTarget } from '../shared/tiles'
@@ -73,6 +73,9 @@ onFrame('canvas', (d) => {
 	Object.assign(canvas, { open: d.open, phone: d.phone, view: d.view, zoom: d.zoom, pan: d.pan, corner: d.corner, pills: d.pills, live: d.live, empty: d.empty ?? null })
 	if (d.tiles)
 		canvas.tiles = d.tiles.map(({ rect, route, tile, ...t }) => ({ ...t, ...rect, spot: { route, tile } }))
+	// The live tile is one the person clicked: a reload of the frame does not bring back its New badge (badges.ts clicked).
+	const live = d.live ? canvas.tiles.find((t) => t.id === d.live)?.spot.tile : undefined
+	if (live?.kind === 'set' && live.option) badges.clicked[live.option] = true
 	if (d.pages) canvas.model = d.pages
 	if (d.items) canvas.items = d.items
 	// Closed, the canvas has no tiles: a pin list or a count must not read the last ones.

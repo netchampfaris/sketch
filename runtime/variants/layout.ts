@@ -387,48 +387,52 @@ function zones(descs: Desc[], dims: Dim[], up: (number | undefined)[], cols: num
   return { tiles, heads: [] as Head[], lines, bounds, rest: rest.length }
 }
 
-// Where a tree too big to read whole opens: at the readable zoom, on the newest option with as much around it as fits,
-// the top row in view when it can be. Clear of the title pill (TOP) and of the toolbar and zoom pill at the bottom.
+// Where a tree too big to read whole opens, at zoom `z`: from the top-left, where a set's grid starts (left padding, the top
+// row clear of the title pill), then moved only as far as it takes to show the newest option's tile whole, its name row
+// and "by …" row too, clear of the pill, the toolbar and zoom pill at the bottom and the panel. Already in view: no move.
+// Moving down goes on, if it must, until no name row is left in the band of the title pill: each is clear below it, or
+// wholly off the top of the screen.
 const BOTTOM = 64
-function openOn(t: TileBox, b: { w: number; h: number }, ctx: LayoutCtx, z: number, inv: number): Fit {
+const ROW = 24
+function openOn(t: TileBox, tiles: TileBox[], ctx: LayoutCtx, z: number, inv: number): Fit {
   const side = ctx.phone ? 16 : PAD
-  const right = ctx.vp.w - side
-  const bottom = ctx.vp.h - BOTTOM
-  let x: number
-  if (b.w * z <= right - side) x = ctx.phone ? side : (ctx.vp.w - b.w * z) / 2
-  else x = Math.min(side, Math.max(right - b.w * z, (side + right) / 2 - (t.x + t.w / 2) * z))
-  let y = TOP
-  if (b.h * z <= bottom - TOP) y = TOP + (bottom - TOP - b.h * z) / 2
-  else {
-    const below = t.y + t.h + AUTHOR * inv
-    if (y + below * z > bottom) y = bottom - below * z
-    y = Math.min(TOP, Math.max(y, TOP - (t.y - LABEL * inv) * z))
-  }
-  return { x, y, z }
+  // How far past the room's far edge the tile reaches, at most as far as keeps its near edge in view.
+  const shift = (near: number, far: number, room: number) => Math.max(0, Math.min(far * z - room, near * z))
+  const x = side - shift(t.x, t.x + t.w, ctx.vp.w - side * 2)
+  const down = shift(t.y - LABEL * inv, t.y + t.h + AUTHOR * inv, ctx.vp.h - BOTTOM - TOP)
+  if (down <= 0) return { x, y: TOP, z }
+  // Each name row's top, below the canvas's top edge on screen; moved by `by`, it sits at TOP - by + row.
+  const rows = tiles.map((u) => (u.y - LABEL * inv) * z)
+  const clear = (by: number) => rows.every((r) => TOP - by + r <= -ROW || TOP - by + r >= TOP - 8)
+  const most = (t.y - LABEL * inv) * z
+  const tries = [down, ...rows, ...rows.map((r) => r + TOP + ROW)].filter((by) => by >= down - 0.5 && by <= most + 0.5)
+  const by = tries.sort((a, b) => a - b).find(clear) ?? most
+  return { x, y: TOP - by, z }
+}
+
+// The whole tree on screen. A phone's grid fits its width only; a tree's whole fit counts the height too.
+function wholeOf(b: { w: number; h: number }, ctx: LayoutCtx): Fit {
+  const f = fitOf(b, ctx, false)
+  return ctx.phone ? { ...f, z: Math.max(MIN_ZOOM, Math.min(f.z, (ctx.vp.h - TOP - PAD) / b.h)) } : f
 }
 
 function layoutTree(descs: Desc[], dims: Dim[], up: (number | undefined)[], ctx: LayoutCtx): Layout {
-  // The rest's column count: the one that lets the whole canvas fit at the largest zoom.
+  // The rest wraps as the set's own grid would in this window (layoutPick): one column on a phone.
   const { rest } = familiesOf(up)
-  let cols = 1
-  let bestZ = -1
-  for (let c = 1; c <= Math.max(1, rest.length); c++) {
-    const z = fitOf(zones(descs, dims, up, c, 1).bounds, ctx, false).z
-    if (z >= bestZ - 0.005) {
-      bestZ = Math.max(bestZ, z)
-      cols = c
-    }
-  }
+  const cols = ctx.phone ? 1 : Math.max(1, Math.min(rest.length, Math.round(ctx.vp.w / 400)))
   // Labels keep their on-screen size at the zoom the view opens at: the whole fit, never under the readable zoom.
+  // Opened whole, its bottom row's "by …" stays clear of the toolbar and zoom pill as well.
+  const clear = { ...ctx, vp: { w: ctx.vp.w, h: ctx.vp.h - (BOTTOM - PAD) } }
   let inv = 1
   let out = zones(descs, dims, up, cols, inv)
   for (let i = 0; i < 4; i++) {
-    inv = Math.max(1, 1 / Math.max(READABLE, fitOf(out.bounds, ctx, false).z))
+    inv = Math.max(1, 1 / Math.max(READABLE, wholeOf(out.bounds, clear).z))
     out = zones(descs, dims, up, cols, inv)
   }
-  const whole = fitOf(out.bounds, ctx, false)
+  const whole = wholeOf(out.bounds, ctx)
+  const opened = wholeOf(out.bounds, clear)
   const newest = out.tiles.reduce((a, t) => ((t.n ?? 0) > (a.n ?? 0) ? t : a), out.tiles[0])
-  const fit = whole.z >= READABLE ? whole : openOn(newest, out.bounds, ctx, READABLE, inv)
+  const fit = opened.z >= READABLE ? opened : openOn(newest, out.tiles, ctx, READABLE, inv)
   inv = Math.max(inv, 1 / fit.z)
   const sig = `tree|${cols}|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d, i) => `${d.id}<${up[i] ?? ''}`).join(',')}`
   return { tiles: out.tiles, heads: out.heads, lines: out.lines, bounds: out.bounds, fit, all: whole.z, invFit: inv, sig }

@@ -98,6 +98,9 @@ def story(name: str, keys: list[str], branches: str | None) -> str:
 	return page(name, keys, branches, size=story_size)
 
 
+# Too tall to read whole: option 2 is a take on option 1, and the newest, 12, ends the rest far below the fold.
+TALL = page("Tall", [f"t{i}" for i in range(1, 13)], "t2: t1", size=lambda k: "w-64 h-64")
+
 STORY_1 = story("Story 1", STORY_KEYS, None)
 STORY_2 = story("Story 2", [*STORY_KEYS, *STORY_TAKES_ON_3], "s11: s3, s12: s3, s13: s3")
 STORY_3 = story("Story 3", STORY_3_KEYS, "s11: s3, s12: s3, s13: s3, s15: s8, s16: s8")
@@ -116,6 +119,7 @@ ROUTES = [
 	("/story-2", "Story2"),
 	("/story-3", "Story3"),
 	("/small", "Small"),
+	("/tall", "Tall"),
 ]
 TREE = {
 	"src/App.vue": "<script setup>\nimport { RouterView } from 'vue-router'\n</script>\n\n<template>\n  <RouterView />\n</template>\n",
@@ -126,6 +130,7 @@ TREE = {
 	"src/pages/Story2.vue": STORY_2,
 	"src/pages/Story3.vue": STORY_3,
 	"src/pages/Small.vue": page("Pair", ["one", "two", "three"], "two: one", size=lambda k: "w-64 h-24"),
+	"src/pages/Tall.vue": TALL,
 	"src/router.ts": (
 		"import type { RouteRecordRaw } from 'vue-router'\n"
 		+ "".join(f"import {t} from './pages/{t}.vue'\n" for _, t in ROUTES)
@@ -369,20 +374,92 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 		self.assertIn("Squeezed into one line for dense boards with every field kept", rest, self.say())
 		self.assertEqual(self.answer["undoneTop"]["source"], HOME, self.say())
 
-	# ---- Opening zoom: the whole canvas when it reads at 50% or more, else 50% on the newest option.
+	# ---- Opening: the whole canvas when it reads at 50% or more. Else 50%, from the top-left, moved only as far as shows
+	# the newest option whole: right for a family on the right, down for one below the fold, not at all when in view.
 
-	def test_a_tree_opens_whole_or_at_half_on_its_newest_option(self):
-		for key in ("desktop", "story2", "story3", "small", "phone", "phoneStory3", "many", "phoneMany"):
+	OPENINGS = (
+		"desktop",
+		"story2",
+		"story3",
+		"small",
+		"tall",
+		"many",
+		"phone",
+		"phoneStory2",
+		"phoneStory3",
+		"phoneTall",
+		"phoneMany",
+	)
+
+	def room(self, view):
+		"""The screen less the title pill, the toolbar and zoom pill, the panel and the usual padding."""
+		w, h = view["window"]["w"], view["window"]["h"]
+		side = 16 if w < 640 else 32
+		return {"x": side, "y": 60, "r": w - (0 if w < 640 else 312) - side, "b": h - 64}
+
+	def test_a_tree_opens_whole_or_at_half_with_its_newest_option_whole_in_view(self):
+		for key in self.OPENINGS:
 			view = self.answer[key]
-			boxes = view["boxes"]
-			panel = 0 if view["window"]["w"] < 640 else 312
-			room = {"x": 0, "y": 60, "r": view["window"]["w"] - panel, "b": view["window"]["h"] - 60}
+			boxes, room = view["boxes"], self.room(view)
+			# The card with its name row above and its "by …" row under it.
+			whole = lambda b: {**b, "b": b["b"] + 32}  # noqa: E731
 			with self.subTest(view=key):
 				self.assertGreaterEqual(view["zoom"], 50, self.say())
-				newest = max(boxes.values(), key=lambda b: b["n"])
-				self.assertTrue(in_room(newest, room), self.say())
+				self.assertTrue(in_room(whole(max(boxes.values(), key=lambda b: b["n"])), room), self.say())
 				if view["zoom"] > 50:
-					self.assertTrue(all(in_room(b, room) for b in boxes.values()), self.say())
+					self.assertTrue(all(in_room(whole(b), room) for b in boxes.values()), self.say())
+
+	def test_a_tree_whose_newest_is_in_view_opens_at_the_top_left(self):
+		view = self.answer["story2"]
+		self.assertEqual(view["zoom"], 50, self.say())
+		self.assertEqual((round(view["view"]["x"]), round(view["view"]["y"])), (32, 60), self.say())
+
+	def test_a_family_on_the_right_moves_the_view_right_only(self):
+		for key, side in (("story3", 32), ("phoneStory2", 16), ("phoneStory3", 16)):
+			view = self.answer[key]
+			with self.subTest(view=key):
+				self.assertEqual(view["zoom"], 50, self.say())
+				self.assertLess(view["view"]["x"], side - 1, self.say())
+				self.assertEqual(round(view["view"]["y"]), 60, self.say())
+
+	def test_an_option_below_the_fold_moves_the_view_down_only(self):
+		for key, side in (("tall", 32), ("phoneTall", 16)):
+			view = self.answer[key]
+			with self.subTest(view=key):
+				self.assertEqual(view["zoom"], 50, self.say())
+				self.assertEqual(round(view["view"]["x"]), side, self.say())
+				self.assertLess(view["view"]["y"], 59, self.say())
+
+	def test_nothing_sits_under_the_chrome_as_a_canvas_opens(self):
+		# The title pill, the toolbar and the zoom pill. A canvas wider than the room runs on under the panel, as any does.
+		for key in (*self.OPENINGS, "story1", "flat"):
+			with self.subTest(view=key):
+				under = [c for c in self.answer[key]["covered"] if c["by"] != "panel"]
+				self.assertEqual(under, [], self.say())
+
+	# ---- The rest wraps as the set's own grid would in the same window.
+
+	def test_the_rest_wraps_at_the_flat_grids_column_count(self):
+		def columns(view, captions):
+			rows = {}
+			for c in captions:
+				rows.setdefault(round(view["boxes"][c]["top"]), []).append(c)
+			return max(len(r) for r in rows.values())
+
+		flat = self.answer["flat"]
+		grid = columns(flat, list(flat["boxes"]))
+		self.assertGreaterEqual(grid, 2, self.say())
+		for key, want in (
+			("story2", grid),
+			("story3", grid),
+			("tall", grid),
+			("phoneStory3", 1),
+			("phoneTall", 1),
+		):
+			view = self.answer[key]
+			rest, _ = self.zones(view)
+			with self.subTest(view=key):
+				self.assertEqual(columns(view, rest), want, self.say())
 
 	def test_a_tree_that_reads_whole_opens_whole(self):
 		small = self.answer["small"]
@@ -400,6 +477,9 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 		flat = self.answer["flatClicked"]
 		self.assertEqual(flat["Tight"]["badges"], [], self.say())
 		self.assertEqual(flat["Airy"]["badges"], [{"label": "New", "shown": True}], self.say())
+
+	def test_a_clicked_tiles_new_stays_gone_through_reloads_of_the_frame(self):
+		self.assertEqual(self.answer["newAfterReload"], [], self.say())
 
 	def test_the_live_tiles_path_to_the_top_is_lit(self):
 		self.assertEqual(

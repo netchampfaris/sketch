@@ -181,19 +181,73 @@ const measure = (frame) =>
 			),
 			zoom: Number.parseFloat([...document.querySelectorAll('button.tabular-nums')].map((b) => b.textContent.trim()).find((t) => /^\d+%$/.test(t)) ?? 'NaN'),
 			window: { w: innerWidth, h: innerHeight },
+			// The canvas's pan and zoom, from the transform it draws the world with.
+			view: (() => {
+				const el = [...document.querySelectorAll('[style*="scale("]')].find((e) => /translate\(/.test(e.style.transform))
+				const m = el?.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/)
+				return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) } : null
+			})(),
 			stroke: first ? [first.getAttribute('stroke-width'), first.getAttribute('vector-effect')] : [],
 		}
 	})
 
+// What sits over a tile's name row (its number, name and badges) as the canvas opens: the shell's chrome (the toolbar,
+// the panel) or the frame's own (the title and zoom pills). A point off the window is not covered, only out of view.
+async function covered(page, frame) {
+	const at = await page.evaluate(() => {
+		const r = document.querySelector('iframe').getBoundingClientRect()
+		return { x: r.left, y: r.top, panel: innerWidth < 640 ? innerWidth : innerWidth - 312 }
+	})
+	const pts = await frame.evaluate(() =>
+		[...document.querySelectorAll('[data-tile-id]')].flatMap((el) => {
+			const row = el.querySelector('[data-tile-row="1"]')
+			const caption = row.querySelector('span.truncate')?.textContent.trim() ?? ''
+			const line = row.querySelector('[data-tile-name]').parentElement.getBoundingClientRect().bottom - 1
+			// The number, the name, and the badges still on the name's line (one with no room wraps out of sight).
+			const ink = [...row.querySelectorAll('span.tabular-nums, [data-tile-name], [data-tile-name] ~ *')].filter((c) => c.getBoundingClientRect().top < line)
+			return ink.flatMap((c) => {
+				const r = c.getBoundingClientRect()
+				if (!r.width || !r.height) return []
+				const y = r.top + r.height / 2
+				return [r.left + 1, r.left + r.width / 2, r.right - 1].map((x) => ({ id: el.dataset.tileId, caption, x, y }))
+			})
+		}).filter((p) => p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight),
+	)
+	const shell = await page.evaluate(
+		([pts, at]) => pts.map((p) => {
+			const e = document.elementFromPoint(p.x + at.x, p.y + at.y)
+			if (!e || e.tagName === 'IFRAME') return ''
+			return p.x + at.x >= at.panel ? 'panel' : 'toolbar'
+		}),
+		[pts, at],
+	)
+	const own = await frame.evaluate(
+		(pts) => pts.map((p) => {
+			const e = document.elementFromPoint(p.x, p.y)
+			return e?.closest('[data-tile-id]')?.dataset.tileId === p.id ? '' : p.y < 60 ? 'title pill' : 'zoom pill'
+		}),
+		pts,
+	)
+	const out = new Map()
+	pts.forEach((p, i) => {
+		const by = shell[i] || own[i]
+		if (by) out.set(`${p.caption}|${by}`, { caption: p.caption, by })
+	})
+	return [...out.values()]
+}
+const opening = async (page, frame) => ({ ...(await measure(frame)), covered: await covered(page, frame) })
+
 async function makeLive(frame, caption) {
 	const tile = frame.locator('[data-tile-id]').filter({ has: frame.locator('[data-tile-row="1"] span.truncate', { hasText: new RegExp(`^${caption}$`) }) })
-	// A tree opened at half size can leave the tile out of view: zoom out (as far as the whole canvas) until it is in.
-	for (let i = 0; i < 8; i++) {
+	// A tree opened at half size can leave the tile out of view, or under the panel: pan it into the room.
+	for (let i = 0; i < 4; i++) {
 		const box = await tile.locator('[data-tile]').boundingBox()
 		const size = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight }))
-		if (box && box.x >= 0 && box.y >= 60 && box.x + box.width <= size.w - (size.w < 640 ? 0 : 312) && box.y + box.height <= size.h - 64) break
-		await frame.locator('body').press('-')
-		await sleep(300)
+		const room = { r: size.w - (size.w < 640 ? 0 : 312), b: size.h - 64 }
+		if (box && box.x >= 0 && box.y >= 60 && box.x + box.width <= room.r && box.y + box.height <= room.b) break
+		await frame.page().mouse.move(room.r / 2, size.h / 2)
+		await frame.page().mouse.wheel(box.x + box.width / 2 - room.r / 2, box.y + box.height / 2 - size.h / 2)
+		await sleep(400)
 	}
 	await tile.locator('[data-tile]').click()
 	await frame.locator('[data-live]').waitFor({ state: 'attached', timeout: BOOT_MS })
@@ -236,7 +290,7 @@ try {
 	const { context, page } = await open(ownerSid)
 	current = page
 	let frame = await goto(page, 'set:home/deal-card', 10)
-	answer.desktop = await measure(frame)
+	answer.desktop = await opening(page, frame)
 	await page.screenshot({ path: `${shots}/desktop-tree.png` })
 
 	// Zoom in and out: the ends follow the zoom, the strokes stay thin.
@@ -289,20 +343,23 @@ try {
 	await page.locator('[data-sonner-toast]', { hasText: 'Deleted Compact' }).locator('button', { hasText: 'Undo' }).click()
 	frame = await afterWrite(page, 10, 'Restored Compact')
 	answer.undoneTop = { ...(await measure(frame)), source: await source(page) }
+	// Three reloads of the frame later, in the same visit, the tile clicked before them still has no New.
+	answer.newAfterReload = answer.undoneTop.labels['Value first'].badges
 
 	// The story: no branches, then option 3's takes, then option 8's and an unrelated 14.
-	for (const [key, n] of [['story1', 10], ['story2', 13], ['story3', 16], ['small', 3]]) {
-		frame = await goto(page, key === 'small' ? 'set:small/pair' : `set:${key}/${key.replace('story', 'story-')}`, n)
-		answer[key] = await measure(frame)
+	const sets = { story1: ['set:story1/story-1', 10], story2: ['set:story2/story-2', 13], story3: ['set:story3/story-3', 16], small: ['set:small/pair', 3], tall: ['set:tall/tall', 12] }
+	for (const [key, [view, n]] of Object.entries(sets)) {
+		frame = await goto(page, view, n)
+		answer[key] = await opening(page, frame)
 		await page.screenshot({ path: `${shots}/${key}.png` })
 	}
 
 	// Many items, and a set with no branches.
 	frame = await goto(page, 'set:many/grid', 20)
-	answer.many = await measure(frame)
+	answer.many = await opening(page, frame)
 	await page.screenshot({ path: `${shots}/many.png` })
 	frame = await goto(page, 'set:flat/layout', 5)
-	answer.flat = await measure(frame)
+	answer.flat = await opening(page, frame)
 	await page.screenshot({ path: `${shots}/flat.png` })
 	// A flat set too: the clicked tile's New goes, the other keeps its own.
 	await makeLive(frame, 'Tight')
@@ -314,7 +371,7 @@ try {
 		const { context, page } = await open(ownerSid, { width: 390, height: 844 })
 		current = page
 		let frame = await goto(page, 'set:home/deal-card', 10)
-		answer.phone = await measure(frame)
+		answer.phone = await opening(page, frame)
 		await page.screenshot({ path: `${shots}/phone-tree.png` })
 		// The live tile's ⋯ takes room from the name, not the name's four letters.
 		await makeLive(frame, 'Compact')
@@ -326,10 +383,15 @@ try {
 		answer.phoneZoomedIn = await measure(frame)
 		await page.screenshot({ path: `${shots}/phone-zoomed-in.png` })
 		frame = await goto(page, 'set:story3/story-3', 16)
-		answer.phoneStory3 = await measure(frame)
+		answer.phoneStory3 = await opening(page, frame)
 		await page.screenshot({ path: `${shots}/phone-story3.png` })
+		frame = await goto(page, 'set:story2/story-2', 13)
+		answer.phoneStory2 = await opening(page, frame)
+		frame = await goto(page, 'set:tall/tall', 12)
+		answer.phoneTall = await opening(page, frame)
+		await page.screenshot({ path: `${shots}/phone-tall.png` })
 		frame = await goto(page, 'set:many/grid', 20)
-		answer.phoneMany = await measure(frame)
+		answer.phoneMany = await opening(page, frame)
 		await page.screenshot({ path: `${shots}/phone-many.png` })
 		await context.close()
 	}
