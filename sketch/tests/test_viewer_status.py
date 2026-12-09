@@ -36,8 +36,7 @@ APP = (
 	"<template>\n  <div class='h-screen w-full bg-surface-base text-ink-gray-8'>\n    <RouterView />\n  </div>\n</template>\n"
 )
 ROUTER = (
-	"import Home from './pages/Home.vue'\n\n"
-	"export default [{ path: '/', name: 'Home', component: Home }]\n"
+	"import Home from './pages/Home.vue'\n\nexport default [{ path: '/', name: 'Home', component: Home }]\n"
 )
 HOME = "<template>\n  <div class='p-5'><h1>Home</h1></div>\n</template>\n"
 #: Throws from its own file once it has drawn, so a runtime error from the Prototype has a known source.
@@ -291,7 +290,11 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 			("1", "Copy error", "Copy the error for your agent. This page reloads when it's fixed."),
 			("3", "Copy 3 errors", "Copy the errors for your agent. This page reloads when they're fixed."),
 			("8", "Copy 8 errors", "Copy the errors for your agent. This page reloads when they're fixed."),
-			("200", "Copy 200 errors", "Copy the errors for your agent. This page reloads when they're fixed."),
+			(
+				"200",
+				"Copy 200 errors",
+				"Copy the errors for your agent. This page reloads when they're fixed.",
+			),
 		):
 			total = int(count)
 			show = "Show error" if total == 1 else f"Show {total} errors"
@@ -314,12 +317,14 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 				more = [f"Show {total - 3} more"] if total > 3 else []
 				self.assertEqual(seen["buttons"], [label, hide, *more])
 				self.assertEqual(seen["rows"], min(total, 3))
-				self.assertTrue(all(w and w.startswith("src/broken/part") for w in seen["wheres"]), seen["wheres"])
+				self.assertTrue(
+					all(w and w.startswith("src/broken/part") for w in seen["wheres"]), seen["wheres"]
+				)
 				self.assertFalse(seen["sideways"], size)
 
 	def test_the_path_is_not_repeated_in_the_message(self):
 		for size, seen in self.each("fix-3-owner-open"):
-			for where, message in zip(seen["wheres"], seen["messages"]):
+			for where, message in zip(seen["wheres"], seen["messages"], strict=True):
 				self.assertNotIn("Error transforming", message, (size, where, message))
 		strip = self.answer["strip"]
 		self.assertEqual(strip["same"], "Unexpected token (1:22)")
@@ -327,14 +332,18 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 		self.assertEqual(strip["nofile"], "Error transforming src/pages/Home.vue: Unexpected token (1:22)")
 		self.assertEqual(strip["onlyLead"], "Error transforming src/pages/Home.vue: ")
 		self.assertEqual(strip["plain"], "Unexpected token (1:22)")
-		self.assertEqual(strip["frame"], "[vue/compiler-sfc] Unexpected token (1:22)\n\n1  |  a\n2  |  b\n   |  ^")
+		self.assertEqual(
+			strip["frame"], "[vue/compiler-sfc] Unexpected token (1:22)\n\n1  |  a\n2  |  b\n   |  ^"
+		)
 		# What the agent gets is never shortened: the copied line carries the whole message.
 		self.assertIn("Error transforming", strip["sent"])
 
 	def test_a_vue_code_frame_keeps_its_lines_and_drops_the_repeated_file(self):
 		for size, seen in self.each("fix-vue-owner-open"):
 			self.assertEqual(seen["wheres"], ["src/pages/Home.vue:2"])
-			self.assertTrue(seen["messages"][0].startswith("[vue/compiler-sfc] Unexpected token"), seen["messages"])
+			self.assertTrue(
+				seen["messages"][0].startswith("[vue/compiler-sfc] Unexpected token"), seen["messages"]
+			)
 			self.assertNotIn("Home.vue", seen["messages"][0])
 			frame = seen["frames"][0]
 			self.assertIsNotNone(frame, "the frame sits apart from the message")
@@ -350,12 +359,16 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 		for count in ("1", "8"):
 			got = self.answer["stable"][count]
 			with self.subTest(count=count):
-				self.assertEqual(got["opened"], got["before"], "opening the list moves or resizes nothing in the row")
+				self.assertEqual(
+					got["opened"], got["before"], "opening the list moves or resizes nothing in the row"
+				)
 				if got["more"]:
 					self.assertEqual(got["more"]["copy"], got["before"]["copy"])
 					self.assertEqual(got["more"]["disclose"], got["before"]["disclose"])
 				self.assertEqual(got["copied"]["width"], got["copyWidth"], "Copied holds the width")
-				self.assertEqual(got["copied"]["discloseX"], got["after"]["discloseX"], "the neighbour does not slide")
+				self.assertEqual(
+					got["copied"]["discloseX"], got["after"]["discloseX"], "the neighbour does not slide"
+				)
 				self.assertEqual(got["after"]["width"], got["copyWidth"])
 
 	def test_a_long_path_wraps_and_none_of_it_is_hidden(self):
@@ -383,8 +396,14 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 				got = self.answer["copy"][count]
 				lines = got["clip"].split("\n")
 				total = int(count)
-				ask = "Please fix this error and commit:" if total == 1 else f"Please fix these {total} errors and commit:"
-				self.assertEqual(lines[0], f'My Sketch prototype "{doc.title}" ({doc.slug}) doesn\'t open. {ask}')
+				ask = (
+					"Please fix this error and commit:"
+					if total == 1
+					else f"Please fix these {total} errors and commit:"
+				)
+				self.assertEqual(
+					lines[0], f'My Sketch prototype "{doc.title}" ({doc.slug}) doesn\'t open. {ask}'
+				)
 				self.assertEqual(lines[1], "")
 				self.assertEqual(len(lines[2:]), total, "every error, not only the shown ones")
 				for line in lines[2:]:
@@ -394,8 +413,12 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 
 	def test_show_more_and_show_less(self):
 		more = self.answer["more"]
-		self.assertEqual(more["fix8"]["before"], {"label": "Show 5 more", "rows": 3, "expanded": "false"}, self.report())
-		self.assertEqual(more["fix8"]["open"], {"label": "Show less", "rows": 8, "expanded": "true"}, self.report())
+		self.assertEqual(
+			more["fix8"]["before"], {"label": "Show 5 more", "rows": 3, "expanded": "false"}, self.report()
+		)
+		self.assertEqual(
+			more["fix8"]["open"], {"label": "Show less", "rows": 8, "expanded": "true"}, self.report()
+		)
 		self.assertEqual(more["fix8"]["closed"], {"label": "Show 5 more", "rows": 3}, self.report())
 		self.assertEqual(more["fix200"]["rows"], 200, self.report())
 		self.assertTrue(more["fix200"]["tall"], "the list scrolls with the page")
@@ -436,4 +459,7 @@ class TestStatusScreensInABrowser(IntegrationTestCase):
 		self.assertEqual(len(errors), 1, self.report())
 		self.assertIn("thrown by the prototype", errors[0]["message"])
 		self.assertEqual(errors[0]["file"], "src/pages/Home.vue")
-		self.assertTrue(any("noise from outside" in line for line in self.answer["filter"]["consoleErrors"]), self.report())
+		self.assertTrue(
+			any("noise from outside" in line for line in self.answer["filter"]["consoleErrors"]),
+			self.report(),
+		)

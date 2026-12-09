@@ -26,7 +26,18 @@ from frappe.utils import strip_html
 from jsonschema import Draft202012Validator
 
 from sketch import annotations as page_annotations
-from sketch import assets, build_state, checkd, comments, events, prototype, prototype_files, sharing, thumbnails, versions
+from sketch import (
+	assets,
+	build_state,
+	checkd,
+	comments,
+	events,
+	prototype,
+	prototype_files,
+	sharing,
+	thumbnails,
+	versions,
+)
 
 logger = frappe.logger("sketch.mcp")
 
