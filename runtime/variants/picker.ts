@@ -89,7 +89,10 @@ function uniqueSlugs(pages: PageModel[]): PageModel[] {
 const suffixed = (slug: string, path: string) => `${slug}-${slugOf(path) || 'home'}`
 // Whether `slug` may name the page of route `path`, whose title slug is `was`, before uniqueSlugs has run: `was`, or the
 // slug uniqueSlugs would rename it to.
-export const mayName = (slug: string, was: string, path: string) => slug === was || slug.startsWith(suffixed(was, path))
+export function mayName(slug: string, was: string, path: string) {
+  const base = suffixed(was, path)
+  return slug === was || slug === base || (slug.startsWith(`${base}-`) && /^\d+$/.test(slug.slice(base.length + 1)))
+}
 
 // The page a `set:` or `opt:` link names: by slug, else by an old slug it kept, and of those the one that lists the set.
 function pageWithSet(pages: PageModel[], slug: string, key: string) {
