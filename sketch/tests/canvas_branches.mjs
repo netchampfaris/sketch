@@ -60,6 +60,26 @@ async function goto(page, view, n) {
 const measure = (frame) =>
 	frame.evaluate(() => {
 		const caption = (el) => el.querySelector('[data-tile-row="1"] span.truncate')?.textContent.trim() ?? ''
+		const name = (row) => row.querySelector('span.truncate')
+		const box = (row) => name(row)?.parentElement
+		const onLine = (c, row) => c.getBoundingClientRect().top < box(row).getBoundingClientRect().bottom - 1
+		const shown = (row) => [
+			...[...row.children].filter((c) => getComputedStyle(c).position !== 'absolute' && c !== box(row)),
+			...[...box(row).children].filter((c) => onLine(c, row)),
+		]
+		const badgesOf = (row) => [...box(row).children].filter((c) => c !== name(row)).map((c) => ({ label: c.textContent.trim(), shown: onLine(c, row) }))
+		// The name shows whole, or at least its first four letters and the ellipsis (in layout px, before the label's scale).
+		const fourLetters = (row) => {
+			const el = name(row)
+			if (el.scrollWidth <= el.clientWidth) return true
+			const probe = el.cloneNode()
+			probe.textContent = `${el.textContent.trim().slice(0, 4)}…`
+			Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', flex: 'none', maxWidth: 'none', width: 'auto' })
+			box(row).append(probe)
+			const need = probe.getBoundingClientRect().width
+			probe.remove()
+			return el.getBoundingClientRect().width + 0.5 >= need
+		}
 		const tiles = [...document.querySelectorAll('[data-tile-id]')].map((el) => {
 			const author = el.querySelector('[data-tile-row="2"] > span')
 			const row = el.querySelector('[data-tile-row="1"]')
@@ -69,8 +89,11 @@ const measure = (frame) =>
 				n: Number(row.querySelector('span.tabular-nums')?.textContent ?? 0),
 				card: el.querySelector('[data-tile]').getBoundingClientRect(),
 				row: row.getBoundingClientRect(),
-				// What the row shows: the number, the name and the badges, not the ⋯ (absolute, at the tile's edge).
-				ink: [...row.children].filter((c) => getComputedStyle(c).position !== 'absolute').map((c) => c.getBoundingClientRect()),
+				// What the row shows: the number, the name and the badges still on its one line, not the ⋯ (absolute, at the
+				// tile's edge) and not a badge that had no room (wrapped onto the hidden line).
+				ink: shown(row).map((c) => c.getBoundingClientRect()),
+				badges: badgesOf(row),
+				fourLetters: fourLetters(row),
 				author: author?.getBoundingClientRect() ?? null,
 			}
 		})
@@ -122,6 +145,7 @@ const measure = (frame) =>
 			crossings: crossings.slice(0, 20),
 			gaps,
 			labelClashes,
+			labels: Object.fromEntries(tiles.map((t) => [t.caption, { fourLetters: t.fourLetters, badges: t.badges }])),
 			stroke: first ? [first.getAttribute('stroke-width'), first.getAttribute('vector-effect')] : [],
 		}
 	})
@@ -224,6 +248,15 @@ try {
 		let frame = await goto(page, 'set:home/deal-card', 10)
 		answer.phone = await measure(frame)
 		await page.screenshot({ path: `${shots}/phone-tree.png` })
+		// The live tile's ⋯ takes room from the name, not the name's four letters.
+		await makeLive(frame, 'Compact')
+		answer.phoneLive = await measure(frame)
+		await page.screenshot({ path: `${shots}/phone-live.png` })
+		// Zoomed in, there is room again: the badges are back.
+		for (let i = 0; i < 5; i++) await frame.locator('body').press('+')
+		await sleep(SETTLE_MS)
+		answer.phoneZoomedIn = await measure(frame)
+		await page.screenshot({ path: `${shots}/phone-zoomed-in.png` })
 		frame = await goto(page, 'set:many/grid', 20)
 		answer.phoneMany = await measure(frame)
 		await page.screenshot({ path: `${shots}/phone-many.png` })

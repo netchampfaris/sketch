@@ -221,6 +221,31 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 			with self.subTest(view=key):
 				self.assertEqual(view["labelClashes"], [], self.say())
 
+	def test_a_name_keeps_four_letters_before_any_badge_shows(self):
+		for key, view in self.views():
+			for caption, label in view["labels"].items():
+				if any(b["shown"] for b in label["badges"]):
+					with self.subTest(view=key, tile=caption):
+						self.assertTrue(label["fourLetters"], self.say())
+
+	def test_on_a_phone_the_name_wins_over_the_badge(self):
+		for key in ("phone", "phoneLive"):
+			labels = self.answer[key]["labels"]
+			with self.subTest(view=key):
+				self.assertTrue(labels["Compact"]["fourLetters"], self.say())
+				self.assertTrue(labels["Value first"]["fourLetters"], self.say())
+
+	def test_the_badges_are_back_when_there_is_room(self):
+		for key in ("desktop", "zoomedIn", "phoneZoomedIn"):
+			labels = self.answer[key]["labels"]
+			with self.subTest(view=key):
+				self.assertEqual(
+					labels["Compact"]["badges"], [{"label": "Default", "shown": True}], self.say()
+				)
+				self.assertEqual(
+					labels["Value first"]["badges"], [{"label": "New", "shown": True}], self.say()
+				)
+
 	def test_the_live_tiles_path_to_the_top_is_lit(self):
 		self.assertEqual(
 			sorted(self.answer["lit"]),
