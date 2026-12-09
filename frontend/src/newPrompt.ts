@@ -26,8 +26,6 @@ export interface Brief {
   kinds: string[]
   kindNote: string
   states: string[]
-  /** Asks the agent for 2–3 options of the main screen. The dialog always asks. */
-  options: boolean
 }
 
 export function newBrief(): Brief {
@@ -38,7 +36,6 @@ export function newBrief(): Brief {
     kinds: [],
     kindNote: '',
     states: STATES.filter((one) => one.on).map((one) => one.value),
-    options: true,
   }
 }
 
@@ -89,11 +86,12 @@ export function promptParts(b: Brief): PromptParts {
   add('Job', b.job)
   add('Screens', screensLine(b))
   add('States', listed.join(', '))
-  if (b.options) add('Options', 'Show 2–3 options of the main screen with Variants, so I can compare them.')
-  return { lines, design: designRules(listed.length > 0, b.options) }
+  // Every brief asks for options of the main screen.
+  add('Options', 'Show 2–3 options of the main screen with Variants, so I can compare them.')
+  return { lines, design: designRules(listed.length > 0) }
 }
 
-function designRules(hasStates: boolean, options: boolean): string[] {
+function designRules(hasStates: boolean): string[] {
   return [
     'Make it look like a finished product, not a demo.',
     'Realistic content, no lorem ipsum.',
@@ -102,7 +100,7 @@ function designRules(hasStates: boolean, options: boolean): string[] {
     'One main action per screen.',
     'Progressive disclosure: advanced options behind a click.',
     'frappe-ui components and tokens only.',
-    ...(options ? ['Name each option after its idea.'] : []),
+    'Name each option after its idea.',
     'Check every screen at desktop and phone width, and fix what looks off.',
   ]
 }
@@ -127,7 +125,7 @@ export function answerLines(b: Brief): { step: Step; label: string; value: strin
     { step: 'what', label: 'What', value: b.idea.trim() },
     { step: 'who', label: 'Who', value: [b.who.trim(), b.job.trim()].filter(Boolean).join(' · ') },
     { step: 'screens', label: 'Screens', value: screensLine(b).replace(/^./, (first) => first.toUpperCase()) },
-    { step: 'handle', label: 'Handles', value: b.states.join(', ') },
+    { step: 'handle', label: 'Also', value: b.states.join(', ') },
   ]
 }
 
