@@ -6,8 +6,9 @@ import type { InjectionKey } from 'vue'
 import { matchedRouteKey } from 'vue-router'
 
 // `author` is the username of the teammate who made the option, and absent for the owner's own.
-// `isDefault` marks the set's default, wherever it sits.
-export type Opt = { value: string; label: string; author?: string; isDefault?: boolean }
+// `isDefault` marks the set's default, wherever it sits. `from` is the option this one is a take on, as written: the
+// canvas draws it as that option's branch when the set has it (tree.ts).
+export type Opt = { value: string; label: string; author?: string; isDefault?: boolean; from?: string }
 // The option a set shows when nothing is picked.
 export const defaultOf = (o: readonly Opt[]) => (o.find((x) => x.isDefault) ?? o[0])?.value
 export type VSet = {

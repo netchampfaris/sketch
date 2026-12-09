@@ -37,7 +37,7 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
     },
     // runtime/shell and runtime/shared sit outside this folder, so their imports resolve from here: one of each.
-    dedupe: ['vue', 'frappe-ui', 'vue-router', '@vueuse/core'],
+    dedupe: ['vue', 'frappe-ui', 'vue-router', '@vueuse/core', 'reka-ui'],
   },
   build: {
     rollupOptions: {

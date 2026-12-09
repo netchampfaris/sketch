@@ -4,6 +4,7 @@ import { defaultOf, type DGroup, type Opt } from './state'
 import { MIN_ZOOM } from './panzoom'
 import type { Pick } from './picker'
 import type { Crop } from './snapshot'
+import { layoutTree, parentsOf } from './tree'
 
 export const GAP = 48
 // The tile's labels, in on-screen px at the fit zoom. Above: the name row (24, it holds the ⋯), 8 below it. Under: 8, the author row (24).
@@ -62,6 +63,13 @@ export type TileBox = {
   isDefault?: boolean
   // Set tiles: the set's box when the page was first drawn.
   meta?: Crop
+  // The option it is a take on, as written (Opt `from`). In a set drawn as a tree: the parent's tile and name, how many
+  // branches hang from it, and `tree` on every tile.
+  from?: string
+  parent?: string
+  parentLabel?: string
+  branches?: number
+  tree?: boolean
   // The set draws its own card (lift.ts `ownCard`): its corner radius. The tile drops its frame and shows it as it is.
   card?: string
   x: number
@@ -74,7 +82,10 @@ export type Fit = { x: number; y: number; z: number }
 export type Head = { text: string; x: number; y: number; small?: boolean }
 // `all`: the zoom that fits the whole layout on screen, width and height. `fit` is where the view opens, which for a
 // set fits the width only; `all` is how far out the view may go (Canvas.vue).
-export type Layout = { tiles: TileBox[]; heads: Head[]; bounds: { w: number; h: number }; fit: Fit; all: number; invFit: number; sig: string }
+// One connector, parent to branch (their tile ids), in canvas units: the parent's bottom centre (and whether a "by …" row shows under it),
+// the branch's top centre, the across between them and the corner radius. `linePath` sets the ends for the zoom.
+export type Line = { child: string; parent: string; x0: number; bottom: number; author: boolean; x1: number; top: number; mid: number; r: number }
+export type Layout = { tiles: TileBox[]; heads: Head[]; lines: Line[]; bounds: { w: number; h: number }; fit: Fit; all: number; invFit: number; sig: string }
 export type LayoutCtx = {
   win: { w: number; h: number }
   // The room the grid has on screen.
@@ -89,9 +100,9 @@ export type LayoutCtx = {
 // The drawing an option's own view reads its states from: the set at its full height.
 export const fullOptionId = (path: string, setKey: string, value: string) => `${path}|v|${setKey}|${value}|full`
 
-type Desc = Omit<TileBox, 'x' | 'y' | 'w' | 'h'>
+export type Desc = Omit<TileBox, 'x' | 'y' | 'w' | 'h'>
 
-const empty: Layout = { tiles: [], heads: [], bounds: { w: 0, h: 0 }, fit: { x: 0, y: 0, z: 1 }, all: 1, invFit: 1, sig: '' }
+const empty: Layout = { tiles: [], heads: [], lines: [], bounds: { w: 0, h: 0 }, fit: { x: 0, y: 0, z: 1 }, all: 1, invFit: 1, sig: '' }
 
 // The tiles of some state switches, in sections: one per switch, or per group of a grouped switch. A switch's first option
 // is the default, so it has no tile of its own. A state that belongs to a set nobody has any more is headed by that
@@ -131,6 +142,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
       setFile: set.file,
       setOptions: set.options,
       option: o.value,
+      from: o.from,
       isDefault: o.value === defaultOf(set.options),
       meta: set.meta ?? undefined,
     }))
@@ -180,7 +192,7 @@ function runsOf(descs: Desc[]) {
 // Each tile's size: a set's own box (its real size only once every option has been drawn, so the grid settles once)
 // with the margin around it (none for a card that draws itself), else the whole window. A set that draws its own card
 // says so (`card`).
-type Dim = { w: number; h: number; card?: string }
+export type Dim = { w: number; h: number; card?: string }
 function dimsOf(descs: Desc[], ctx: LayoutCtx): Dim[] {
   const sizes = descs.map((d) => (d.setKey ? ctx.sizeOf(d.cacheId, d.setKey) : null))
   const known = sizes.every((s, i) => s || !descs[i].setKey)
@@ -195,7 +207,7 @@ function dimsOf(descs: Desc[], ctx: LayoutCtx): Dim[] {
 // The grid: sections one under another, a heading over each that has one, the same column count in all of them. Each tile
 // is its own size: a row's tiles sit left to right with a gap between, sharing the row's top edge, and the row is as tall
 // as its tallest tile. The grid is as wide as its widest row.
-function build(descs: Desc[], dims: Dim[], cols: number, inv: number) {
+export function build(descs: Desc[], dims: Dim[], cols: number, inv: number) {
   const rowGap = GAP + (LABEL + AUTHOR) * inv
   const sections = runsOf(descs)
   const tiles: TileBox[] = []
@@ -225,7 +237,7 @@ function build(descs: Desc[], dims: Dim[], cols: number, inv: number) {
   return { tiles, heads, bounds: { w, h: y } }
 }
 
-function fitOf(b: { w: number; h: number }, ctx: LayoutCtx, byWidth: boolean): Fit {
+export function fitOf(b: { w: number; h: number }, ctx: LayoutCtx, byWidth: boolean): Fit {
   const { vp } = ctx
   if (ctx.phone) return { x: 16, y: TOP, z: Math.max(MIN_ZOOM, Math.min(1, (vp.w - 32) / b.w)) }
   const room = vp.h - TOP - PAD
@@ -239,7 +251,7 @@ function fitOf(b: { w: number; h: number }, ctx: LayoutCtx, byWidth: boolean): F
 // One option's states: one row per state group, side by side in the order they are declared, each tile its own size
 // (the set at its full content height) and the row's tiles sharing its top edge. A group's name labels its row's start.
 // The view opens on the start of the rows, fitted to the tallest tile when that is readable, and pans along them.
-const READABLE = 0.5
+export const READABLE = 0.5
 function layoutRows(descs: Desc[], ctx: LayoutCtx): Layout {
   const dims = dimsOf(descs, ctx)
   const tallest = Math.max(...dims.map((d) => d.h))
@@ -270,7 +282,7 @@ function layoutRows(descs: Desc[], ctx: LayoutCtx): Layout {
     y += Math.max(...row.map((i) => dims[i].h)) + AUTHOR * inv
   })
   const sig = `rows|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d) => d.id).join(',')}`
-  return { tiles, heads, bounds: { w, h: y }, fit, all: fitOf({ w, h: y }, ctx, false).z, invFit: inv, sig }
+  return { tiles, heads, lines: [], bounds: { w, h: y }, fit, all: fitOf({ w, h: y }, ctx, false).z, invFit: inv, sig }
 }
 
 export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
@@ -280,6 +292,11 @@ export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
   const isSet = !!descs[0].setKey
   const dims = dimsOf(descs, ctx)
   const n = descs.length
+  // A set with recorded branches is a tree (tree.ts). One with none is the grid below, as it always was.
+  if (pick?.kind === 'set') {
+    const up = parentsOf(descs)
+    if (up.some((p) => p !== undefined)) return layoutTree(descs, dims, up, ctx)
+  }
 
   let cols = 1
   if (!ctx.phone) {
@@ -307,5 +324,5 @@ export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
   }
   const fit = fitOf(out.bounds, ctx, isSet)
   inv = Math.max(inv, 1 / fit.z)
-  return { ...out, fit, all: fitOf(out.bounds, ctx, false).z, invFit: inv, sig: `${cols}|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${n}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d) => d.id).join(',')}` }
+  return { ...out, lines: [], fit, all: fitOf(out.bounds, ctx, false).z, invFit: inv, sig: `${cols}|${dims.map((d) => `${d.w}x${d.h}${d.card === undefined ? '' : 'c'}`).join(',')}|${n}|${ctx.vp.w}x${ctx.vp.h}|${ctx.phone}|${descs.map((d) => d.id).join(',')}` }
 }

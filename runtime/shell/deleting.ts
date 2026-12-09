@@ -27,7 +27,8 @@ export type Commented = { label: string; n: number }
 type Asked = { tileId: string; option: string; set: string; file: string; label: string; setLabel: string; comments: Commented[] }
 // `comments` holds the options with open threads that would be marked resolved, in canvas order: the option for a
 // delete, every other option for a keep. `others` is how many options a keep removes.
-export type Asking = (Asked & Deletable & { kind: 'delete' }) | (Asked & { kind: 'keep'; others: number })
+// `branches` is how many options the canvas draws as the deleted one's branches: they stay, and move up a level.
+export type Asking = (Asked & Deletable & { kind: 'delete'; branches: number }) | (Asked & { kind: 'keep'; others: number })
 export const asking = shallowRef<Asking | null>(null)
 
 const sameSet = (t: ShellTile) => (x: ShellTile) => x.spot.route === t.spot.route && x.spot.tile.kind === 'set' && x.spot.tile.groupKey === t.spot.tile.groupKey
@@ -77,7 +78,7 @@ export function askDelete(tileId: string): boolean {
 	const t = askable(tileId)
 	if (!t || !mayDelete(t)) return false
 	const option = t.spot.tile.option
-	asking.value = { ...asked(t), kind: 'delete', inline: !t.author, next: nextOf(t), comments: openThreads(t, (o) => o === option) }
+	asking.value = { ...asked(t), kind: 'delete', inline: !t.author, next: nextOf(t), branches: t.branches, comments: openThreads(t, (o) => o === option) }
 	return true
 }
 

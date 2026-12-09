@@ -469,7 +469,8 @@ function variantsOf(data, compiled, blocks, skip, loader) {
       skip(path, `${component} is not a component of this prototype.`)
       continue
     }
-    out.push({ value: path.slice('src/variants/'.length, -'.vue'.length), label: name, author, set, component, lead, load: () => loader(path) })
+    // `from`: the option this one is a take on, which the canvas draws it as a branch of.
+    out.push({ value: path.slice('src/variants/'.length, -'.vue'.length), label: name, author, set, component, from: text('from'), lead, load: () => loader(path) })
   }
   return out
 }

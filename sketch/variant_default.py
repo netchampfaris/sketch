@@ -21,7 +21,7 @@ import re
 
 import frappe
 
-from sketch import editor_variants, prototype_files, sharing, versions
+from sketch import editor_variants, prototype_files, sharing, variant_branches, versions
 
 #: HTML elements with no closing tag, so they never open a depth.
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -30,6 +30,7 @@ TAG_NAME = re.compile(r"[A-Za-z][\w:.-]*")
 SLOT_ATTR = re.compile(r"""(?:^|\s)(?:#|v-slot:)([^\s=/>"']+)""")
 NAME_ATTR = re.compile(r"""(?:^|\s)name\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 DEFAULT_ATTR = re.compile(r"""(\s+)default\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+BRANCHES_ATTR = re.compile(r"""(\s+)branches\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
 class Tag:
@@ -186,33 +187,60 @@ def only_set(source: str, name: str) -> tuple[dict, list[dict]]:
 	return sets[0], [s for s in sets[0]["slots"] if s["key"] != "default" and s["end"] is not None]
 
 
-def recorded_default(source: str, entry: dict) -> str | None:
-	"""The value of the set's `default="…"` prop, or None when it has none."""
+def recorded_prop(source: str, entry: dict, attr_re: re.Pattern) -> str | None:
+	"""The value of the set's prop that `attr_re` finds on its opening tag, or None when it has none."""
 	start, end = entry["tag"]
-	attr = DEFAULT_ATTR.search(source, start, end)
+	attr = attr_re.search(source, start, end)
 	if not attr:
 		return None
 
 	return attr.group(2) if attr.group(2) is not None else attr.group(3)
 
 
+def with_prop(source: str, entry: dict, attr_re: re.Pattern, prop: str, value: str | None, after: list) -> str:
+	"""`source` with the set's `prop` holding `value`, or with no such prop when `value` is None.
+
+	Only the opening tag changes. A new prop goes right after the first of `after` the tag has, else after `<Variants`.
+	"""
+	start, end = entry["tag"]
+	attr = attr_re.search(source, start, end)
+	if attr:
+		replacement = "" if value is None else f'{attr.group(1)}{prop}="{value}"'
+		return source[: attr.start()] + replacement + source[attr.end() :]
+
+	if value is None:
+		return source
+
+	anchor = next((m for m in (a.search(source, start, end) for a in after) if m), None)
+	at = anchor.end() if anchor else start + len("<Variants")
+	return source[:at] + f' {prop}="{value}"' + source[at:]
+
+
+def recorded_default(source: str, entry: dict) -> str | None:
+	"""The value of the set's `default="…"` prop, or None when it has none."""
+	return recorded_prop(source, entry, DEFAULT_ATTR)
+
+
 def with_default(source: str, entry: dict, option: str | None) -> str:
 	"""`source` with the set's `default` prop naming `option`, or with no `default` prop when `option` is None.
 
-	Only the opening tag changes. A new prop goes right after `name="…"`.
+	A new prop goes right after `name="…"`.
 	"""
-	start, end = entry["tag"]
-	attr = DEFAULT_ATTR.search(source, start, end)
-	if attr:
-		replacement = "" if option is None else f'{attr.group(1)}default="{option}"'
-		return source[: attr.start()] + replacement + source[attr.end() :]
+	return with_prop(source, entry, DEFAULT_ATTR, "default", option, [NAME_ATTR])
 
-	if option is None:
-		return source
 
-	name = NAME_ATTR.search(source, start, end)
-	at = name.end() if name else start + len("<Variants")
-	return source[:at] + f' default="{option}"' + source[at:]
+def recorded_branches(source: str, entry: dict) -> list[tuple[str, str]]:
+	"""The set's `branches` entries, in the order written (variant_branches)."""
+	return variant_branches.parse(recorded_prop(source, entry, BRANCHES_ATTR) or "")
+
+
+def with_branches(source: str, entry: dict, pairs: list[tuple[str, str]]) -> str:
+	"""`source` with the set's `branches` prop holding `pairs`, or with no prop when there are none.
+
+	A new prop goes right after `default="…"`, else `name="…"`.
+	"""
+	text = ", ".join(f"{child}: {parent}" for child, parent in pairs)
+	return with_prop(source, entry, BRANCHES_ATTR, "branches", text or None, [DEFAULT_ATTR, NAME_ATTR])
 
 
 def record_slot(source: str, name: str, option: str, leading: bool = False) -> str:
@@ -395,8 +423,9 @@ def keep_only(doc, file: str, name: str, option: str) -> dict:
 			gone = [s for s in slots if s["key"] != option]
 
 		changed = drop_slots(source, gone)
-		# One option is left, or none of the owner's: a recorded default has nothing to name.
+		# One option is left, or none of the owner's: a recorded default and branches have nothing to name.
 		changed = with_default(changed, find_sets(changed, name)[0], None)
+		changed = with_branches(changed, find_sets(changed, name)[0], [])
 		dropped = len(gone)
 	elif not extra and option != "original":
 		frappe.throw(frappe._('"{0}" has no option "{1}".').format(name, option), frappe.ValidationError)
@@ -500,7 +529,8 @@ def delete_option(doc, file: str, name: str, option: str) -> dict:
 	The other slots keep their order, and only the slot goes, as Keep only this cuts
 	its slots. When the slot was the set's default, the owner's first remaining option,
 	in the order the options show, takes its place: written as `default="…"`, or with
-	no prop when that is the first slot already. The last slot of the file is refused:
+	no prop when that is the first slot already. Its branches move up a level
+	(variant_branches.when_gone). The last slot of the file is refused:
 	a `<Variants>` with none would draw nothing. One version records it, for `undo_delete_option`.
 	"""
 	_check_vue(file)
@@ -525,9 +555,14 @@ def delete_option(doc, file: str, name: str, option: str) -> dict:
 		left = [k for k in keys if k != option]
 		changed = with_default(changed, find_sets(changed, name)[0], _first_shown(doc.name, file, name, left))
 
-	versions.commit_before(doc, "Changes before an option was deleted", [file])
+	# Its branches move up a level: on the tag, and in any variant that names it in `from`.
+	links = variant_branches.when_gone(doc.name, option, {"set": name, "component": ""}, host=(file, changed))
+	changed = links.pop(file, changed)
+
+	versions.commit_before(doc, "Changes before an option was deleted", [file, *links])
 	prototype_files.write_files(doc.name, [{"path": file, "content": changed}])
 	versions.note(doc.name, file, versions.MODIFIED)
+	variant_branches.write(doc.name, links)
 	version = versions.commit(
 		doc,
 		f"Deleted “{label}” from {name}",
@@ -559,7 +594,7 @@ def _first_shown(prototype: str, file: str, name: str, keys: list[str]) -> str |
 
 
 def undo_delete_option(doc, file: str, sequence, name: str, option: str) -> dict:
-	"""Put `file` back exactly as it was before version `sequence` deleted `option`. Refused when it changed since."""
+	"""Put back every file version `sequence` changed: `file`, and any variant whose `from` named `option`. Refused when one changed since."""
 	_check_vue(file)
 	sequence = editor_variants._int(sequence)
 	done = versions.action_of(doc.name, sequence)
@@ -567,7 +602,7 @@ def undo_delete_option(doc, file: str, sequence, name: str, option: str) -> dict
 		frappe.throw(frappe._("That version did not delete an option."), frappe.ValidationError)
 
 	label = done.label or label_of(option)
-	result = versions.undo(doc, sequence, f"Undid deleting “{label}” from {name}", only=[file])
+	result = versions.undo(doc, sequence, f"Undid deleting “{label}” from {name}")
 	return {"file": file, "name": name, "set": name, "option": option, "label": label, **result}
 
 
