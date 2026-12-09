@@ -21,13 +21,9 @@ Only the attribute changes; the rest of each file stays byte for byte.
 
 import re
 
-from sketch import prototype_files, sharing, variant_default, versions
+from sketch import editor_variants, prototype_files, sharing, variant_default, versions
 
 FROM_ATTR = re.compile(r"""(\s+)from\s*=\s*(?:"([^"]*)"|'([^']*)')""")
-
-
-def slug_of(text: str) -> str:
-	return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
 
 
 # ---------------------------------------------- the tag's prop (read and written in variant_default)
@@ -47,7 +43,8 @@ def parse(text: str) -> list[tuple[str, str]]:
 
 def relink_tags(source: str, set_name: str, fix) -> str:
 	"""`source` with `fix` applied to the `branches` of every `<Variants>` named `set_name`."""
-	entries = [e for e in variant_default.find_sets(source, None) if slug_of(e["label"]) == slug_of(set_name)]
+	slug = editor_variants.slug_of(set_name)
+	entries = [e for e in variant_default.find_sets(source, None) if editor_variants.slug_of(e["label"]) == slug]
 	# The last tag first, so the spans of the ones before it hold.
 	for entry in sorted(entries, key=lambda e: e["tag"][0], reverse=True):
 		pairs = variant_default.recorded_branches(source, entry)
@@ -119,8 +116,6 @@ def _read(prototype: str, path: str) -> str:
 
 def _variant_files(prototype: str, target: dict) -> dict:
 	"""{path: source} of every variant file, an editor's or an adopted one, of the set or component `target`."""
-	from sketch import editor_variants
-
 	out = {}
 	for row in prototype_files.list_files(prototype):
 		path = row["path"]
@@ -141,8 +136,6 @@ def _variant_files(prototype: str, target: dict) -> dict:
 
 def _host_files(prototype: str) -> dict:
 	"""{path: source} of the owner's .vue files that record branches on a tag."""
-	from sketch import editor_variants
-
 	out = {}
 	for row in prototype_files.list_files(prototype):
 		path = row["path"]
@@ -156,8 +149,6 @@ def _host_files(prototype: str) -> dict:
 
 def parent_of(option: str, hosts: dict, variants: dict, set_name: str) -> str | None:
 	"""The option `option` is a take on, as the Runtime reads it: a variant's own `from` first, else the tag's entry."""
-	from sketch import editor_variants
-
 	if editor_variants.is_extra(option):
 		own = from_of(variants.get(editor_variants.path_of(option), ""))
 		if own:
@@ -165,7 +156,7 @@ def parent_of(option: str, hosts: dict, variants: dict, set_name: str) -> str | 
 
 	for source in hosts.values():
 		for entry in variant_default.find_sets(source, None):
-			if slug_of(entry["label"]) == slug_of(set_name):
+			if editor_variants.slug_of(entry["label"]) == editor_variants.slug_of(set_name):
 				for child, parent in variant_default.recorded_branches(source, entry):
 					if child == option:
 						return parent
@@ -175,8 +166,6 @@ def parent_of(option: str, hosts: dict, variants: dict, set_name: str) -> str | 
 
 def plan(hosts: dict, variants: dict, set_name: str, fix, skip: str = "") -> dict:
 	"""{path: new source} for each file whose links `fix` changes. `skip` is a file that is going anyway."""
-	from sketch import editor_variants
-
 	out = {}
 	for path, source in hosts.items():
 		changed = relink_tags(source, set_name, fix)
@@ -209,16 +198,12 @@ def when_gone(prototype: str, option: str, target: dict, host: tuple[str, str] |
 		hosts = {host[0]: host[1]}
 
 	fix = moved_up(option, parent_of(option, hosts, variants, set_name))
-	from sketch import editor_variants
-
 	skip = editor_variants.path_of(option) if editor_variants.is_extra(option) else ""
 	return plan(hosts, variants, set_name, fix, skip)
 
 
 def when_renamed(prototype: str, old: str, new: str, target: dict) -> dict:
 	"""{path: new source} that points every link naming `old` at `new`."""
-	from sketch import editor_variants
-
 	hosts = {} if target.get("component") else _host_files(prototype)
 	variants = _variant_files(prototype, target)
 	return plan(hosts, variants, target.get("set") or "", renamed(old, new), editor_variants.path_of(old))
