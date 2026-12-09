@@ -232,7 +232,6 @@ try {
 		const top = async (sel) => Math.round((await box(sel)).y)
 		const before = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose') }
 		const copyWidth = (await box('.sk-copy')).width
-		const x = (await box('.sk-disclose')).x
 		await frame.locator('.sk-disclose').click()
 		const opened = { copy: await top('.sk-copy'), disclose: await top('.sk-disclose') }
 		let more = null
@@ -244,7 +243,7 @@ try {
 		await sleep(150)
 		const copied = { width: (await box('.sk-copy')).width, discloseX: (await box('.sk-disclose')).x }
 		await sleep(2300)
-		answer.stable[n] = { before, opened, more, copyWidth, copied, x, after: { width: (await box('.sk-copy')).width, discloseX: (await box('.sk-disclose')).x } }
+		answer.stable[n] = { before, opened, more, copyWidth, copied, after: { width: (await box('.sk-copy')).width, discloseX: (await box('.sk-disclose')).x } }
 		await ctx.close()
 	}
 
