@@ -150,6 +150,7 @@ class TestDialogPins(IntegrationTestCase):
 			viewer(page or cls.plain),
 			viewer(cls.wired),
 			phase,
+			"chromium",
 		]
 		if os.environ.get("SKETCH_EVIDENCE"):
 			args.append(os.environ["SKETCH_EVIDENCE"])

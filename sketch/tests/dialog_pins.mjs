@@ -2,8 +2,9 @@
 // `test_dialog_pins.py` writes the Prototypes and their seeded notes, reads the JSON this prints on stdout and makes the
 // assertions.
 //
-//   node dialog_pins.mjs <playwright entry> <host> <port> <sid> <plain viewer> <wired viewer> <phase> [evidence dir]
+//   node dialog_pins.mjs <playwright entry> <host> <port> <sid> <plain viewer> <wired viewer> <phase> <browser> [evidence dir]
 //
+// <browser> is chromium or webkit. When WebKit is not installed the run prints only `{"skip": <why>}`.
 // Phase `make`: on the plain page, where each pin sits with the dialog closed, on the Shared tab and with the dialog
 // open; then two notes are left in the open dialog, it is closed with Cancel, and the marker on New project is
 // reported and clicked. On the wired page, one note is left in the dialog and its pin is reported once it closes.
@@ -12,18 +13,29 @@
 // Filters section, which is then shut, and one in the dialog. Phase `behind`, after the test adds a comment on the
 // card and one in the dialog: where every pin and marker sits with the dialog shut, open, and shut again; then Escape
 // after the toolbar is closed with X, and the markers' colour once Copy prompt sends every note.
+// Phase `opener`, on a plain page with no notes: the dialog opened by a real click, two notes left in it, then closed;
+// the pins on the page and the notes list. Safari never focuses a button it clicks, so this one runs in WebKit too.
+// Phase `twins-make`, on a page whose one component writes a Delete and a Rename dialog alike (dialog_tree.py twins): a
+// note on Delete's Cancel. Phase `twins`: the pins with Rename open, then with Delete open again, its Cancel moved, and
+// what the note's saved path (env SKETCH_TWIN_PATH) finds there.
 // Each pin is reported with the words of the element under its tip, in the frame.
+import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-const [, , playwrightEntry, host, port, sid, plainPath, wiredPath, phase, evidence] = process.argv
-const { chromium } = await import(pathToFileURL(playwrightEntry).href)
+const [, , playwrightEntry, host, port, sid, plainPath, wiredPath, phase, browserName, evidence] = process.argv
+const playwright = await import(pathToFileURL(playwrightEntry).href)
 
 const ORIGIN = `http://${host}:${port}`
 const BOOT_MS = 60000
 const answer = { errors: [] }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${host} 127.0.0.1`] })
+if (browserName === 'webkit' && !existsSync(playwright.webkit.executablePath())) {
+	process.stdout.write(JSON.stringify({ skip: `Playwright's WebKit is not installed (${playwright.webkit.executablePath()})` }))
+	process.exit(0)
+}
+// WebKit has no host resolver rules: a *.localhost name already resolves to this machine there.
+const browser = browserName === 'webkit' ? await playwright.webkit.launch() : await playwright.chromium.launch({ args: [`--host-resolver-rules=MAP ${host} 127.0.0.1`] })
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: evidence ? 2 : 1 })
 await context.addCookies([{ name: 'sid', value: sid, url: ORIGIN }])
 // Copy prompt's clipboard, which a headless page may refuse: it takes the text, so the notes count as sent.
@@ -75,6 +87,18 @@ try {
 		await dialog().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
 		await sleep(900)
 	}
+	// A twin dialog, opened by its button on the page (the first of that name: the dialog's own comes after it).
+	async function openTwin(name, words) {
+		await toolOff()
+		await frame.getByRole('button', { name, exact: true }).first().click()
+		await dialog().getByText(words).waitFor()
+		await sleep(400)
+	}
+	// The open dialog's Cancel, in the frame's coordinates.
+	const cancelBox = () => dialog().getByRole('button', { name: 'Cancel' }).evaluate((el) => {
+		const r = el.getBoundingClientRect()
+		return { x: r.left, y: r.top, w: r.width, h: r.height }
+	})
 	async function tab(name) {
 		await toolOff()
 		await frame.getByRole('button', { name, exact: true }).click()
@@ -267,6 +291,39 @@ try {
 		await clickOn(dialog().getByText('Pick how you want to start'))
 		answer.outside.withWords = await state()
 		await shot('outside-with-words')
+	} else if (phase === 'opener') {
+		await boot(plainPath)
+		await openDialog()
+		await leave(dialog().getByText('Pick how you want to start'), 'first help')
+		await leave(dialog().getByRole('button', { name: 'Import from a file' }), 'second help')
+		await cancel()
+		await tool()
+		answer.marker = await pins()
+		answer.list = await listText()
+		await shot(`opener-${browserName}`)
+	} else if (phase === 'twins-make') {
+		await boot(plainPath)
+		await openTwin('Delete', 'This cannot be undone')
+		answer.cancel = await cancelBox()
+		await leave(dialog().getByRole('button', { name: 'Cancel' }), 'delete cancel')
+		await cancel()
+	} else if (phase === 'twins') {
+		await boot(plainPath)
+		await openTwin('Rename', 'Give it a new name')
+		await tool()
+		answer.rename = await pins()
+		await shot('twins-rename')
+		await cancel()
+		// Delete's second opening says so above its buttons: its Cancel moves down.
+		await openTwin('Delete', 'This cannot be undone')
+		await cancel()
+		await openTwin('Delete', 'You opened this before')
+		answer.cancel = await cancelBox()
+		// The words of the button the note's saved path finds now, or null.
+		answer.pathFinds = await frame.evaluate((q) => document.querySelector(q)?.closest('button')?.textContent.trim() ?? null, process.env.SKETCH_TWIN_PATH ?? '')
+		await tool()
+		answer.remove = await pins()
+		await shot('twins-delete')
 	} else if (phase === 'behind-make') {
 		await boot(plainPath)
 		await leave(frame.getByText('Onboarding revamp'), 'card note')
