@@ -9,7 +9,7 @@ gallery card, the Browse dot, the "New" badge on a tile, the Demo pill's dot, th
 mark on a thread.
 
 What a person has seen is kept on the server, per Prototype (`Sketch Seen`, written by
-`mark`):
+`mark`; its "Removed" kind is written by `sketch.shared_list`):
 
 - **A variant** is seen once the person has opened its set, or its row in the Demo card.
   When it was made comes from `Sketch Variant Stamp`, written when an agent adds a file
@@ -47,6 +47,8 @@ PROTOTYPE = "Sketch Prototype"
 COMMENT = "Sketch Comment"
 SEEN = "Sketch Seen"
 OPENED = ("Opened", "prototype")
+#: A Shared card this person took off their list (`sketch.shared_list`).
+REMOVED = ("Removed", "prototype")
 STAMP = "Sketch Variant Stamp"
 
 #: How many things one call may mark seen. A page marks a set or a thread at a time.
