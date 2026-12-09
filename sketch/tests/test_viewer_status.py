@@ -3,9 +3,9 @@
 
 """A Prototype that does not open: building, or needs a fix.
 
-The server decides which (`sketch/build_state.py`): "building" while the agent
-touched the Prototype in the last QUIET_SECONDS and has not committed since,
-else "settled". The owner's shell polls it with the revision; a visitor gets
+The server decides which (`sketch/build_state.py`): building while the agent
+touched the Prototype in the last QUIET_SECONDS and has not committed since.
+The owner's shell polls it with the revision; a visitor gets
 the state at load. The frame paints the screen (runtime/viewer/boot.js).
 
 `TestBuildState` is the server rule. `TestStatusScreensInABrowser` drives
@@ -99,12 +99,12 @@ class TestBuildState(IntegrationTestCase):
 			return renderer.shell_payload()
 
 	def test_settled_until_the_agent_touches_it(self):
-		self.assertEqual(build_state.state(self.doc.name), build_state.SETTLED)
+		self.assertIs(build_state.building(self.doc.name), False)
 		self.assertIs(self.polled()["building"], False)
 
 	def test_a_read_tool_call_marks_it_building(self):
 		self.call("list_files")
-		self.assertEqual(build_state.state(self.doc.name), build_state.BUILDING)
+		self.assertIs(build_state.building(self.doc.name), True)
 		self.assertIs(self.polled()["building"], True)
 
 	def test_a_file_write_marks_it_building(self):

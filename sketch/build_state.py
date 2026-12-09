@@ -4,9 +4,8 @@
 """Is an agent building this Prototype right now?
 
 A Prototype that does not open looks the same mid-build and broken, so the
-Viewer asks the server which it is. "building" means the agent touched this
-Prototype in the last `QUIET_SECONDS` and has not committed since; anything
-else is "settled".
+Viewer asks the server which it is. `building()` is true when the agent touched
+this Prototype in the last `QUIET_SECONDS` and has not committed since.
 
 A touch is any MCP tool call that names the Prototype, read or write
 (`sketch.mcp.tools.reachable` is the one seat every such call resolves
@@ -25,9 +24,6 @@ import frappe
 #: How long after the agent's last touch the Viewer stops calling it building.
 QUIET_SECONDS = 90
 
-BUILDING = "building"
-SETTLED = "settled"
-
 
 def _key(name: str) -> str:
 	return f"sketch:touched:{name}"
@@ -45,15 +41,10 @@ def settle(name: str) -> None:
 	frappe.cache.delete_value(_key(name))
 
 
-def state(name: str) -> str:
-	"""BUILDING while the last touch is younger than QUIET_SECONDS, else SETTLED."""
+def building(name: str) -> bool:
+	"""True while the last touch is younger than QUIET_SECONDS."""
 	at = frappe.cache.get_value(_key(name))
 	try:
-		recent = time.time() - float(at) < QUIET_SECONDS
+		return time.time() - float(at) < QUIET_SECONDS
 	except (TypeError, ValueError):
-		recent = False
-	return BUILDING if recent else SETTLED
-
-
-def building(name: str) -> bool:
-	return state(name) == BUILDING
+		return False
