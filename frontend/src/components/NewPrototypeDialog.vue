@@ -5,15 +5,16 @@
  * The dialog never shows the prompt; Copy prompt is the only way out.
  */
 import { computed, ref, watch } from 'vue'
-import { Button, Dialog, FormControl } from 'frappe-ui'
+import { Button, Dialog } from 'frappe-ui'
 import { useResizeObserver } from '@vueuse/core'
 import AnswerLines from './newPrototype/AnswerLines.vue'
 import FlowHeading from './newPrototype/FlowHeading.vue'
 import FlowQuestion from './newPrototype/FlowQuestion.vue'
+import IdeaField from './newPrototype/IdeaField.vue'
 import NewPromptFooter from './newPrototype/NewPromptFooter.vue'
 import StepBar from './newPrototype/StepBar.vue'
 import StepFooter from './newPrototype/StepFooter.vue'
-import { GROWS, IDEA_EXAMPLE, isAnswered, type Step } from '../newPrompt'
+import { isAnswered, type Step } from '../newPrompt'
 import { useNewPrompt } from '../useNewPrompt'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -112,15 +113,7 @@ const CHOICES = [
           <template v-else-if="view === 'quick'">
             <div class="-mx-3 -my-1 min-h-0 flex-auto overflow-y-auto px-3 py-1">
               <FlowHeading title="What do you want to prototype?" />
-              <div :class="GROWS" data-first>
-                <FormControl
-                  v-model="brief.idea"
-                  aria-label="What do you want to prototype?"
-                  :placeholder="IDEA_EXAMPLE"
-                  :rows="5"
-                  type="textarea"
-                />
-              </div>
+              <IdeaField v-model="brief.idea" aria-label="What do you want to prototype?" />
             </div>
             <NewPromptFooter class="!mt-6" :copied="justCopied" :hint="hint" :ready="ready" @copy="copy">
               <Button icon-left="lucide-chevron-left" label="Back" theme="gray" variant="ghost" @click="view = 'choose'" />

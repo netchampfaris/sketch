@@ -3,10 +3,11 @@ import { computed, ref } from 'vue'
 import { FormControl } from 'frappe-ui'
 import FlowHeading from './FlowHeading.vue'
 import FlowScreens from './FlowScreens.vue'
+import IdeaField from './IdeaField.vue'
 import ScreenTiles from './ScreenTiles.vue'
 import StateDrawing from './StateDrawing.vue'
 import { enter } from './enter'
-import { GROWS, IDEA_EXAMPLE, STATES, type Brief, type Step } from '../../newPrompt'
+import { STATES, type Brief, type Step } from '../../newPrompt'
 
 /** One question, in frappe-ui's own fields. Enter goes on; Shift Enter breaks a line. */
 const props = defineProps<{ step: Step; brief: Brief }>()
@@ -33,9 +34,7 @@ function toggle(state: string): void {
   <div>
     <FlowHeading :help="ask.help" :note="picked" :title="ask.title" />
 
-    <div v-if="step === 'what'" :class="GROWS" data-first @keydown.enter.exact="enter($event, () => emit('next'))">
-      <FormControl v-model="brief.idea" :aria-label="ask.title" :placeholder="IDEA_EXAMPLE" :rows="5" type="textarea" />
-    </div>
+    <IdeaField v-if="step === 'what'" v-model="brief.idea" :aria-label="ask.title" @keydown.enter.exact="enter($event, () => emit('next'))" />
 
     <div v-else-if="step === 'who'" class="space-y-4">
       <div data-first @keydown.enter.exact="enter($event, () => second?.querySelector('textarea')?.focus())">

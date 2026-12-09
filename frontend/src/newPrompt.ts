@@ -138,12 +138,3 @@ export function isAnswered(step: Step, b: Brief): boolean {
   if (step === 'screens') return b.kinds.length > 0
   return true
 }
-
-/**
- * The box that takes the idea, on both paths: five rows to start, then as tall as what is typed, until the dialog reaches the
- * screen's edge and the box scrolls. A browser without `field-sizing` keeps the five rows.
- */
-export const GROWS =
-  '[&_textarea]:[field-sizing:content] [&_textarea]:max-h-[calc(100dvh-22rem)] [&_textarea]:min-h-[7.25rem] [&_textarea]:resize-none'
-
-export const IDEA_EXAMPLE = 'A leave tracker where HR managers can approve requests and see who is out this week'
