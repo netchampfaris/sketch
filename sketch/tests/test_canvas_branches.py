@@ -496,6 +496,10 @@ class TestBranchesOnTheCanvas(IntegrationTestCase):
 			self.answer["askOne"]["branchLine"], "Its branch stays and moves up a level.", self.say()
 		)
 		self.assertEqual(self.answer["askLeaf"]["branchLine"], "", self.say())
+		# A screen reader reads both lines, as it reads a leaf's one.
+		self.assertIn("Its 2 branches stay and move up a level.", self.answer["askParent"]["described"], self.say())
+		self.assertIn("This removes it from", self.answer["askParent"]["described"], self.say())
+		self.assertIn("This removes it from", self.answer["askLeaf"]["described"], self.say())
 		self.assertEqual(
 			self.answer["askLeaf"]["message"], "This removes it from Deal card. You can undo right after."
 		)

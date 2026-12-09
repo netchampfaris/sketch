@@ -267,6 +267,8 @@ async function askDelete(page, frame, caption) {
 	return dialog(page).evaluate((el) => ({
 		message: el.querySelector('p')?.textContent.trim() ?? '',
 		branchLine: el.querySelector('[data-branch-line]')?.textContent.trim() ?? '',
+		// What a screen reader reads after the title: the element aria-describedby names.
+		described: document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
 	}))
 }
 async function cancel(page) {
