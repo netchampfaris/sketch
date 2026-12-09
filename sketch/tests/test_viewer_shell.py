@@ -26,7 +26,18 @@ FILES = {"src/App.vue": "<template><h1>hello</h1></template>\n"}
 CSP = "Content-Security-Policy"
 
 #: Everything the frame may hold, and no more.
-FRAME_KEYS = {"files", "name", "title", "slug", "pin", "authors", "variant_seen", "theme", "chrome"}
+FRAME_KEYS = {
+	"files",
+	"name",
+	"title",
+	"slug",
+	"pin",
+	"authors",
+	"variant_seen",
+	"theme",
+	"chrome",
+	"building",
+}
 
 #: The doors the shell replaced. Each acted on a signature in the page, so none may come back.
 REMOVED = {
@@ -175,6 +186,26 @@ class TestFrame(ShellCase):
 				self.assertIn("sandbox allow-scripts allow-forms allow-popups", policy)
 				self.assertNotIn("allow-same-origin", policy)
 				self.assertIn("frame-ancestors 'self'", policy)
+
+	def test_the_frames_stylesheets_are_named_by_their_content(self):
+		"""The Runtime's CSS is cached for a year, so a changed file must be a changed URL, as boot.js's is."""
+		import hashlib
+		import re
+
+		html = self.render(self.owner, self.public, frame="1").get_data(as_text=True)
+		links = re.findall(
+			r'<link rel="stylesheet" href="(/sketch-runtime/[^"?]+\.css)\?v=([0-9a-f]{8})"', html
+		)
+		self.assertEqual(
+			sorted(path.rsplit("/", 1)[1] for path, _ in links), ["frappe-ui-components.css", "frappe-ui.css"]
+		)
+		for path, version in links:
+			with self.subTest(path):
+				disk = frappe.get_app_path(
+					"sketch", "public", "runtimes", path.removeprefix("/sketch-runtime/")
+				)
+				with open(disk, "rb") as handle:
+					self.assertEqual(version, hashlib.md5(handle.read()).hexdigest()[:8])
 
 	def test_the_frame_holds_no_credential_for_anyone(self):
 		for role, user in self.readers():
