@@ -4,8 +4,9 @@
 //
 //   node canvas_duplicate_sets.mjs <playwright entry> <host> <port> <sid> <visits JSON>
 //
-// A visit is `{ name, viewer, hash, clickAll?, empty? }`. With `clickAll`, it then clicks every row in turn and records the
-// selected rows after each click.
+// A visit is `{ name, viewer, hash, clickAll?, empty?, notePin? }`. With `clickAll`, it then clicks every row in turn and
+// records the selected rows, the frame's hash and the tiles after each click. With `notePin`, it picks the Note tool and
+// counts the pins of the note with those words.
 import { pathToFileURL } from 'node:url'
 
 const [, , playwrightEntry, host, port, sid, visitsJson] = process.argv
@@ -60,8 +61,14 @@ try {
       for (let i = 0; i < seen.rows.length; i++) {
         await page.locator('[data-panel-row]').nth(i).click()
         const after = await read(frame)
-        seen.clicks.push({ clicked: seen.rows[i].text, selected: after.rows.filter((r) => r.selected).map((r) => r.text), tiles: after.tiles.length })
+        seen.clicks.push({ clicked: seen.rows[i].text, selected: after.rows.filter((r) => r.selected).map((r) => r.text), tiles: after.tiles.length, hash: after.hash, tileIds: after.tiles })
       }
+    }
+    if (v.notePin) {
+      await page.getByRole('button', { name: 'Annotate' }).first().click()
+      await page.getByRole('toolbar', { name: 'Annotate' }).getByText('Note', { exact: true }).first().click()
+      await sleep(SETTLE_MS)
+      seen.notePins = await page.locator(`button[data-annotate-pin][aria-label$=": ${v.notePin}"]`).count()
     }
     answer.visits[v.name] = seen
   }

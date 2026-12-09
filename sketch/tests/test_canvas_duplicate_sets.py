@@ -25,6 +25,7 @@ import frappe
 from frappe.sessions import delete_session
 from frappe.tests import IntegrationTestCase
 
+from sketch import annotations
 from sketch.tests import utils
 from sketch.tests.test_viewer_api import open_session
 from sketch.viewer import SHELL_HTML
@@ -129,6 +130,33 @@ SAME_TITLE = {
 }
 
 
+def old_note() -> dict:
+	"""A tile note made before the fix on /demo/new, on a set the main page (/settings) now lists for it."""
+	return {
+		"id": "demonew",
+		"route": "/demo/new",
+		"viewport": "1280x800",
+		"selector": "",
+		"component": "",
+		"componentChain": [],
+		"element": "",
+		"text": "",
+		"offset": {"x": 0.5, "y": 0.5},
+		"rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+		"tile": {
+			"kind": "set",
+			"view": "set:gallery/new-prototype",
+			"page": "Gallery",
+			"group": "New prototype",
+			"groupKey": "new-prototype",
+			"option": "guided",
+			"optionLabel": "Guided",
+		},
+		"note": "made on demo new",
+		"createdAt": 1794857063006,
+	}
+
+
 class TestCanvasDuplicateSets(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -150,6 +178,8 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 		):
 			doc = utils.make_prototype(cls.owner, slug, files=tree)
 			cls.addClassCleanup(utils.drop_prototype, doc.name)
+			if slug == "d2t-dup-sets":
+				annotations.save(doc.name, json.dumps({"notes": [old_note()]}), annotations.epoch(doc.name))
 			viewers[slug] = f"/u/{utils.username_of(cls.owner)}/{doc.slug}"
 		frappe.db.commit()
 
@@ -167,6 +197,8 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 			{"name": "fromHome", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:nothing/here"},
 			{"name": "control", "viewer": viewers["d2t-dup-control"], "hash": "/?canvas=set:gallery/settings-layout"},
 			{"name": "title", "viewer": viewers["d2t-dup-title"], "hash": "/offboarding?canvas=set:offboarding/layout", "clickAll": True},
+			# Last: it leaves the Note tool in hand.
+			{"name": "oldPin", "viewer": viewers["d2t-dup-sets"], "hash": "/?canvas=set:gallery/new-prototype", "notePin": "made on demo new"},
 		]
 		entry = f"{utils.playwright_root()}/playwright/index.mjs"
 		run = utils.run_node(
@@ -217,10 +249,20 @@ class TestCanvasDuplicateSets(IntegrationTestCase):
 				self.assertGreater(click["tiles"], 0, self.say())
 
 	def test_two_pages_with_one_title_show_their_own_set(self):
-		clicks = self.answer["visits"]["title"]["clicks"]
-		self.assertNotEqual(clicks[0]["clicked"], clicks[1]["clicked"], self.say())
+		clicks = {c["clicked"]: c for c in self.answer["visits"]["title"]["clicks"]}
 		# Each row opens its own page's set: the old slug stays with the page that lists the most.
 		self.assertEqual(self.selected("title"), ["Layout · Offboarding · /offboarding"], self.say())
+		for row, view, route in (
+			("Layout · Offboarding · /offboarding", "set:offboarding/layout", "/offboarding|"),
+			("Layout · Offboarding · /offboarding/leavers", "set:offboarding-offboarding-leavers/layout", "/offboarding/leavers|"),
+		):
+			click = clicks[row]
+			self.assertRegex(click["hash"], rf"canvas={view}(&|$)", self.say())
+			self.assertTrue(click["tileIds"], self.say())
+			self.assertTrue(all(t.startswith(route) for t in click["tileIds"]), self.say())
+
+	def test_a_pin_on_a_set_the_main_page_now_lists_stays_on_it(self):
+		self.assertEqual(self.answer["visits"]["oldPin"]["notePins"], 1, self.say())
 
 	def test_old_canvas_links_still_open(self):
 		self.assertEqual(self.selected("oldShared"), ["New prototype · Gallery"], self.say())
