@@ -3,7 +3,7 @@
 // in page order (top to bottom, then left to right). The order is worked out when the shell asks (`measureDemo`, as the
 // card opens) and when the page or its sets change, never as a person picks, so rows hold still under the pointer.
 import { shallowRef } from 'vue'
-import { hasItems } from './picker'
+import { hasItems, setView } from './picker'
 import { pagesModel } from './snapshot'
 import {
   currentOf,
@@ -66,8 +66,11 @@ export function measureDemo(route: any) {
 // The rows' make-up: a set that came or went, or a dialog that opened over the page, sorts them again.
 const sortKey = (route: any, list: Row[]) => `${route.path}|${list.map((r) => r.copies.map((s) => `${setId(s)}${sets.includes(s) ? '' : '?'}`).join('+')).join(',')}`
 
-// The canvas view that shows this set, as the Demo card's foot opens it: `set:<page slug>/<key>`.
+// The canvas view that shows this set, as the Demo card's foot opens it: `set:<page slug>/<key>`. The canvas's own page
+// slug once it has looked (two pages may share a title), else the one the route's title gives.
 function viewOf(router: any, s: VSet) {
+  const found = pagesModel.value && setView(pagesModel.value, s.path, s.key)
+  if (found) return found
   const record = (router.options.routes as any[]).find((r) => r.path === s.path)
   return `set:${record ? slugOfRoute(record) : ''}/${s.key}`
 }
