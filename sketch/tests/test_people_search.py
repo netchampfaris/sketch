@@ -10,7 +10,7 @@ The rules this file holds:
 - The exact username first, then people the owner knows, then username matches,
   then name matches, alphabetical within each.
 - Never the owner, a disabled user, Administrator or Guest, and never an email.
-- Editors of this prototype come back flagged, and last.
+- Never an editor of this prototype: an exact invite of one still says they are in already.
 - The owner of the prototype only. A Guest never reaches it.
 """
 
@@ -116,27 +116,24 @@ class PeopleSearchCase(IntegrationTestCase):
 
 	def test_returns_no_email(self):
 		row = self.search("zqexa")[0]
-		self.assertEqual(set(row), {"username", "full_name", "user_image", "editor"})
+		self.assertEqual(set(row), {"username", "full_name", "user_image"})
 		self.assertNotIn("@", "".join(str(v) for v in row.values()))
 
-	def test_flags_editors_of_this_prototype(self):
+	def test_leaves_out_editors_of_this_prototype(self):
 		with set_user(self.owner):
 			api.invite_editor(self.doc.slug, "zqexab")
-
-		rows = [(row["username"], row["editor"]) for row in self.search("zqexa")]
-		self.assertEqual(rows, [("zqexa", False), ("yyplain", False), ("zqexab", True)])
-
-	def test_editors_rank_last_even_when_known_or_exact(self):
-		with set_user(self.owner):
 			api.invite_editor(self.doc.slug, "zqexfriend")
-			api.invite_editor(self.doc.slug, "zqexa")
 
-		# zqexfriend is known and zqexa is an exact match, but both are in already: they give their rows up.
-		self.assertEqual(
-			self.usernames("zqex"),
-			["zqexboss", "zqextalker", "zqexab", "yyplain", "zqexa", "zqexfriend"],
-		)
-		self.assertEqual(self.usernames("zqexa"), ["zqexab", "yyplain", "zqexa"])
+		# Known or not, someone already in takes no row from someone who can still be invited.
+		self.assertEqual(self.usernames("zqexa"), ["zqexa", "yyplain"])
+		self.assertEqual(self.usernames("zqex"), ["zqexboss", "zqextalker", "zqexa", "yyplain"])
+
+	def test_an_existing_editor_typed_in_full_is_still_refused_by_name(self):
+		with set_user(self.owner):
+			api.invite_editor(self.doc.slug, "zqexab")
+			self.assertEqual(self.usernames("zqexab"), [])
+			with self.assertRaisesRegex(frappe.ValidationError, "is already an editor"):
+				api.invite_editor(self.doc.slug, "zqexab")
 
 	def test_like_wildcards_are_literal(self):
 		self.assertEqual(self.search("zq%"), [])

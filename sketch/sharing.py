@@ -181,7 +181,7 @@ _KNOWN = """(
 )"""
 
 
-#: True for an editor of the Prototype being shared.
+#: True for an editor of the Prototype being shared: already in, so never suggested.
 _INVITED = "u.name in (select e.user from `tabSketch Prototype Editor` e where e.prototype = %(prototype)s)"
 
 
@@ -190,9 +190,8 @@ def search(doc, query: str) -> list[dict]:
 
 	The exact username comes first, then people the owner already knows, then
 	other username matches, then name matches, each alphabetical by username.
-	Editors of `doc` come last, with `editor` set, so the dialog shows them as
-	already in without taking a row from someone who can still be invited. The
-	owner is left out. Never an email.
+	The owner and the editors of `doc` are left out, so every row can be
+	invited. Never an email.
 	"""
 	query = (query or "").strip().lstrip("@").lower()[:MAX_QUERY]
 	if len(query) < MIN_QUERY:
@@ -201,12 +200,12 @@ def search(doc, query: str) -> list[dict]:
 	prefix = _escape_like(query) + "%"
 	rows = frappe.db.sql(
 		f"""
-		select u.username, u.full_name, u.user_image, {_INVITED} as editor
+		select u.username, u.full_name, u.user_image
 		from `tabUser` u
 		where u.enabled = 1 and cast(u.username as binary) regexp %(shape)s
-			and u.name not in ('Administrator', 'Guest', %(owner)s)
+			and u.name not in ('Administrator', 'Guest', %(owner)s) and not {_INVITED}
 			and (u.username like %(prefix)s or u.full_name like %(prefix)s or u.full_name like %(word)s)
-		order by {_INVITED}, u.username = %(query)s desc, {_KNOWN} desc, u.username like %(prefix)s desc, u.username
+		order by u.username = %(query)s desc, {_KNOWN} desc, u.username like %(prefix)s desc, u.username
 		limit {MAX_RESULTS}
 		""",
 		{
@@ -225,7 +224,6 @@ def search(doc, query: str) -> list[dict]:
 			"username": row.username,
 			"full_name": (row.full_name or "").strip() or row.username,
 			"user_image": row.user_image or "",
-			"editor": bool(row.editor),
 		}
 		for row in rows
 	]

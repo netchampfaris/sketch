@@ -25,7 +25,7 @@
  * From two typed characters, a list under the username field suggests up to
  * six people whose username or name starts with them, people the owner has
  * worked with first (`search_people`). Picking one invites them at once.
- * Editors already in come last, greyed, marked "Editor". The list never shows an
+ * People already invited are not suggested. The list never shows an
  * empty or failed search: Invite and Enter still try the exact username, and
  * a name that is nobody's still reads "No Sketch user called ...".
  */
@@ -45,7 +45,7 @@ import {
 import { avatarTheme } from '../../../runtime/shared/avatarTheme'
 import { matchesQuery } from '../peopleMatch'
 import { UNDO_TOAST_MS, copyText, errorText, method, signedOut } from '../store'
-import type { Prototype, SharePerson, ShareState, SuggestedPerson } from '../types'
+import type { Prototype, SharePerson, ShareState } from '../types'
 
 const props = defineProps<{ prototype: Prototype }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -66,7 +66,7 @@ const read = useCall<ShareState, { slug: string }>({
   url: method('share_info'),
   immediate: false,
 })
-const search = useCall<SuggestedPerson[], { slug: string; query: string }>({
+const search = useCall<SharePerson[], { slug: string; query: string }>({
   url: method('search_people'),
   immediate: false,
 })
@@ -132,7 +132,7 @@ async function load(): Promise<void> {
 }
 
 /** What the server suggested for the last search that answered. Kept on screen while the next one runs. */
-const suggested = ref<SuggestedPerson[]>([])
+const suggested = ref<SharePerson[]>([])
 /** The text `suggested` answers. While it differs from what is typed, the next search is still running. */
 const answeredFor = ref('')
 /** The list's own open state: typing opens it, Escape and a click outside close it. */
@@ -152,7 +152,7 @@ const fitting = computed(() =>
  * and shows as already chosen. Picking puts the row's label, the username, in the field.
  */
 const options = computed(() =>
-  fitting.value.map((person, index) => ({ label: person.username, value: index, disabled: person.editor, person })),
+  fitting.value.map((person, index) => ({ label: person.username, value: index, person })),
 )
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let lastSearch = 0
@@ -186,8 +186,8 @@ function forgetSuggestions(): void {
   suggested.value = []
 }
 
-/** A picked row invites at once, the way Invite does. An editor's row cannot be picked. */
-function pick(option: { person?: SuggestedPerson } | null): void {
+/** A picked row invites at once, the way Invite does. */
+function pick(option: { person?: SharePerson } | null): void {
   if (option?.person) add(option.person.username)
 }
 
@@ -325,20 +325,13 @@ async function copyLink(): Promise<void> {
                   :label="item.person.full_name"
                   :theme="avatarTheme(item.person.username)"
                   size="md"
-                  :class="item.person.editor ? 'opacity-50' : ''"
                 />
               </template>
               <template #item-label="{ item }">
                 <span class="share-suggestion flex min-w-0 items-baseline gap-1.5" :title="`${item.person.full_name} @${item.person.username}`">
-                  <span
-                    class="min-w-0 truncate text-p-base"
-                    :class="item.person.editor ? 'text-ink-gray-5' : 'text-ink-gray-8'"
-                  >{{ item.person.full_name }}</span>
+                  <span class="min-w-0 truncate text-p-base text-ink-gray-8">{{ item.person.full_name }}</span>
                   <span class="max-w-[40%] shrink-0 truncate text-p-sm text-ink-gray-5">@{{ item.person.username }}</span>
                 </span>
-              </template>
-              <template #item-suffix="{ item }">
-                <span v-if="item.person.editor" class="shrink-0 text-p-sm text-ink-gray-5">Editor</span>
               </template>
             </Combobox>
             <Button
