@@ -70,7 +70,8 @@ const sortKey = (route: any, list: Row[]) => `${route.path}|${list.map((r) => r.
 // named its pages, by their slugs. Before, by the route's title slug, which the canvas resolves through the old slugs its
 // pages kept; unless two page components share that title, when only the canvas knows which keeps it, so 'auto'.
 function viewOf(router: any, s: VSet) {
-  if (pagesModel.value) return setView(pagesModel.value, s.path, s.key) || 'auto'
+  // A set outside every page (App.vue) is named by the route it is on.
+  if (pagesModel.value) return setView(pagesModel.value, s.path || router.currentRoute.value.path, s.path, s.key) || 'auto'
   const routes = (router.options.routes as any[]).filter((r) => r.component)
   const record = routes.find((r) => r.path === s.path)
   if (!record) return 'auto'

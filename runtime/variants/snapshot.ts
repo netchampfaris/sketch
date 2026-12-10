@@ -2,11 +2,13 @@
 import { shallowReactive, shallowRef } from 'vue'
 import { boxIn, lift, withCard } from './lift'
 import type { DGroup, Opt, Reg, VSet } from './state'
+import { setId } from './state'
 
 // Where a set sits in its page. `card` is set when the set draws its own card (lift.ts `ownCard`): the corner radius of
 // the one element that has a background and an edge, so its tile drops the frame and shows the element as it is.
 export type Crop = { x: number; y: number; w: number; h: number; card?: string }
-export type SetMeta = { key: string; x: number; y: number; w: number; h: number }
+// `id`: the set's id in the render (state.ts setId).
+export type SetMeta = { id: string; x: number; y: number; w: number; h: number }
 export type RegInfo = {
   states: { key: string; label: string; path: string; options: string[]; groups?: DGroup[]; of?: string }[]
   sets: { key: string; label: string; name: string; file: string; path: string; options: Opt[] }[]
@@ -20,6 +22,9 @@ export type Snap = {
   sets: SetMeta[]
   reg: RegInfo
   error?: string
+  // A set no render drew, on its page, in a dialog around it or on its own: the tile says so, and offers its page when
+  // one is known to draw it (hosts.ts).
+  needsPage?: { known: boolean }
 }
 
 // Per (tile, lens values, window size), for the session.
@@ -45,6 +50,7 @@ export const errorSnap = (error: string): Snap => ({
   reg: { states: [], sets: [] },
   error,
 })
+export const needsPage = (known: boolean): Snap => ({ html: '', scrolls: [], sets: [], reg: { states: [], sets: [] }, needsPage: { known } })
 
 // Measure every set as the page lays it out, then lift the target set out of the page (lift.ts) and serialise. A set that
 // is the page keeps the whole window. `grow`: a state tile, where the set shows at its full content height (lift.ts).
@@ -57,7 +63,7 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
   for (const s of reg.sets) {
     const els = s.elements()
     const c = s.page() ? whole : withCard(boxIn(frame, els), els)
-    if (c) sets.push({ key: s.key, ...c })
+    if (c) sets.push({ id: setId(s), ...c })
   }
   let lifted = false
   if (target && !target.page()) {
@@ -66,9 +72,9 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
       lift(frame, els, grow)
       const c = withCard(boxIn(frame, els), els)
       if (c) {
-        const at = sets.findIndex((m) => m.key === target.key)
-        if (at >= 0) sets[at] = { key: target.key, ...c }
-        else sets.push({ key: target.key, ...c })
+        const at = sets.findIndex((m) => m.id === setId(target))
+        if (at >= 0) sets[at] = { id: setId(target), ...c }
+        else sets.push({ id: setId(target), ...c })
         lifted = true
       }
     }

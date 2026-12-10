@@ -4,7 +4,9 @@
 import { nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref } from 'vue'
 import { Alert } from 'frappe-ui'
 import type { Sandbox } from './state'
+import { setId } from './state'
 import { offscreen, useFrame } from './frame'
+import { finishOpening } from './dialogs'
 import { follow } from './lift'
 import { capture, errorSnap, nextFrames } from './snapshot'
 import type { Crop, Snap } from './snapshot'
@@ -16,7 +18,8 @@ const props = defineProps<{
   h: number
   sandbox: Sandbox
   mode: 'offscreen' | 'live'
-  targetSet?: string | null
+  // The set the tile shows, by its id in this render (state.ts setId).
+  targetRef?: string | null
   // A state tile: the set grows to its full content height (lift.ts).
   grow?: boolean
 }>()
@@ -26,9 +29,9 @@ const props = defineProps<{
 const emit = defineEmits<{ ready: [snap: Snap]; error: [message: string]; anchor: [box: Crop | null]; painted: [] }>()
 
 const el = ref<HTMLElement | null>(null)
-// The page at `path`, with the sandbox's picks. A page dialog draws in this frame, never over the canvas, and the target
-// set's dialogs show open (dialogs.ts).
-useFrame({ path: props.path, sandbox: props.sandbox, root: () => el.value, open: () => props.targetSet })
+// The page at `path` (or the sandbox's one component), with its picks. A page dialog draws in this frame, never over
+// the canvas; the target set's dialogs show open, and every dialog around it when the sandbox says so (dialogs.ts).
+useFrame({ path: props.path, sandbox: props.sandbox, root: () => el.value, open: { target: () => props.targetRef, around: !!props.sandbox.around } })
 const failed = ref('')
 let reported = false
 const firstLine = (e: unknown) => String((e as any)?.message ?? e).split('\n')[0]
@@ -42,7 +45,7 @@ onErrorCaptured((err) => {
   return false
 })
 
-const target = () => (props.targetSet ? props.sandbox.reg.sets.find((s) => s.key === props.targetSet) ?? null : null)
+const target = () => (props.targetRef ? props.sandbox.reg.sets.find((s) => setId(s) === props.targetRef) ?? null : null)
 
 let stop = () => {}
 let gone = false
@@ -81,6 +84,8 @@ onMounted(async () => {
   await nextTick()
   // A live tile closed during those frames must not start following a page that is already gone.
   if (gone || !el.value) return
+  // The dialogs drawn open around a set: measured at full size, not mid-way through their opening scale.
+  if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
   if (props.mode === 'live') {
     // The set lifted out of the page, as the snapshot drew it, and kept there while the page changes. A set that is the
     // page shows the whole window, and a page that threw as it mounted shows its alert.
@@ -128,7 +133,7 @@ onMounted(async () => {
       <div v-if="failed" class="p-4">
         <Alert theme="red" title="Could not render this page" :description="failed" />
       </div>
-      <component :is="app" v-else />
+      <component :is="sandbox.only ?? app" v-else />
     </div>
   </Teleport>
 </template>

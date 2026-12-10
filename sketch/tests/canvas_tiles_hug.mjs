@@ -64,7 +64,7 @@ const answer = await page.evaluate(() => {
     e: { w: 320, h: 300, card: '10px' },
   }
   const options = Object.keys(sizes).map((value) => ({ value, label: value.toUpperCase() }))
-  const page = { path: '/', slug: 'home', title: 'Home', states: [], sets: [{ key: 'k', label: 'K', name: 'K', file: '', options, meta: { x: 0, y: 0, w: 420, h: 400 } }] }
+  const page = { path: '/', slug: 'home', title: 'Home', states: [], sets: [{ key: 'k', label: 'K', name: 'K', file: '', options, meta: { x: 0, y: 0, w: 420, h: 400 }, scope: '/', drawn: { at: '/', key: 'k', label: 'K' } }] }
   const run = (width, phone) =>
     layoutPick(
       { kind: 'set', page, key: 'k' },

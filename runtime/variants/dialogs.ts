@@ -11,8 +11,8 @@ import { Dialog } from 'frappe-ui'
 // frappe-ui without it leaves dialogs as they were.
 const PORTAL = Symbol.for('frappe-ui:portal-target')
 
-// A <Variants> tag in a frame, for the Dialogs under it: its set's key and its own instance.
-export type FrameSet = { key: string; inst: ComponentInternalInstance }
+// A <Variants> tag in a frame, for the Dialogs under it: its set's id (state.ts setId) and its own instance.
+export type FrameSet = { id: string; inst: ComponentInternalInstance }
 export const frameSetKey: InjectionKey<FrameSet> = Symbol('sketch-frame-set')
 
 // The Dialogs a rendered tree is made of at its top: through fragments and component roots, never into an element. A
@@ -57,9 +57,10 @@ const held = new Set<ComponentInternalInstance>()
 // True for the panel of a Dialog its frame holds open: Escape cannot close it.
 export const heldOpen = (panel: Element) => [...held].some((d) => panelOf(d.subTree) === panel)
 
-// Which Dialogs a frame shows open: those of the set its tile shows (the set's key, none for a page tile), or 'all', to
-// find the sets inside them (Discover.vue).
-export type OpenDialogs = 'all' | (() => string | null | undefined)
+// Which Dialogs a frame shows open: those of the set its tile shows (`target`, the set's id; none for a page tile), or
+// 'all', to find the sets inside them (Discover.vue). `around`: also every Dialog outside the set, for a set that lives
+// in a dialog its page keeps closed. A Dialog inside one of the set's options stays as the option has it.
+export type OpenDialogs = 'all' | { target: () => string | null | undefined; around: boolean }
 
 // Call in a frame's setup. `root` is the frame's element.
 export function frameDialogs(root: () => HTMLElement | null, open: OpenDialogs) {
@@ -79,9 +80,11 @@ export function frameDialogs(root: () => HTMLElement | null, open: OpenDialogs) 
 function tame(root: () => HTMLElement | null, which: OpenDialogs) {
   const dialog = getCurrentInstance()
   if (!dialog || dialog.type !== Dialog) return undefined
-  // The target set's own dialog, at the top of its slot, shows open. Anything else stays as the page has it.
+  // The target set's own dialog, at the top of its slot, shows open. Anything else stays as the page has it, or,
+  // `around` the set, shows open too.
   const set = inject(frameSetKey, null)
-  const open = which === 'all' || (!!set && set.key === which() && rootDialogs(set.inst.subTree).includes(dialog))
+  const mine = which !== 'all' && !!set && set.id === which.target()
+  const open = which === 'all' || (mine ? rootDialogs(set.inst.subTree).includes(dialog) : which.around)
   // Before every render, after the page's own props land: `modal` falls through to reka's DialogRoot.
   const apply = () => {
     dialog.attrs.modal = false

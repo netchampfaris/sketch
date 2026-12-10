@@ -28,12 +28,22 @@ export function tileExists(pages: CanvasPage[] | null, spot: TileSpot): boolean 
   return !!of && p.ofs.includes(of)
 }
 
-// The spot on the route its tile is drawn on now. A route that adds to its component's main page lists only what it
-// adds (runtime/variants/picker.ts foldRoutes), so a pin made there on what the main page lists is on the main page.
+// The spot on the route its tile is drawn on now. A set is listed on one page, however many draw it
+// (runtime/variants/picker.ts oncePerSet), so a pin made on another page's tile of it, or of one of its component
+// states, is on that page. A route that adds to its component's main page lists only the states it adds (foldRoutes),
+// so a pin on a state the main page lists is there.
 export function spotOn(pages: CanvasPage[], spot: TileSpot): TileSpot {
   const p = pages.find((x) => x.path === spot.route)
-  if (!p?.main || spot.tile.kind === 'default' || lists(p, spot.tile)) return spot
-  return { ...spot, route: p.main }
+  if (spot.tile.kind === 'default' || (p && lists(p, spot.tile))) return spot
+  const { groupKey } = spot.tile
+  // A component state goes with its set: the page whose set drawn here has that option.
+  const of = spot.tile.kind === 'state' && ofOfKey(groupKey)
+  const host =
+    spot.tile.kind === 'set'
+      ? pages.find((x) => x.sets.some((s) => s.key === groupKey && s.also?.includes(spot.route)))
+      : of && pages.find((x) => x.ofs.includes(of) && x.sets.some((s) => s.also?.includes(spot.route)))
+  if (host) return { ...spot, route: host.path }
+  return p?.main ? { ...spot, route: p.main } : spot
 }
 
 // A pinned spot on a tile drawn now, wherever the pin was made (spotOn).

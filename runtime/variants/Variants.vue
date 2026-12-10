@@ -123,7 +123,7 @@ export default defineComponent({
     if (sb) {
       if (!shared) sb.reg.sets.push(set)
       if (sb.reg.inDialogs && inDialog(inst) && !sb.reg.inDialogs.includes(set)) sb.reg.inDialogs.push(set)
-      provide(frameSetKey, { key: set.key, inst })
+      provide(frameSetKey, { id, inst })
       return () => {
         const v = sb.variants[id]
         const o = options()

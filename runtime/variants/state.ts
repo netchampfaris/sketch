@@ -2,7 +2,7 @@
 // them has to import another. A state called outside any RouterView (App.vue) is app-wide; inside one it
 // belongs to that page.
 import { inject, reactive, shallowReactive, shallowRef } from 'vue'
-import type { InjectionKey } from 'vue'
+import type { Component, InjectionKey } from 'vue'
 import { matchedRouteKey } from 'vue-router'
 
 // `author` is the username of the teammate who made the option, and absent for the owner's own.
@@ -43,6 +43,10 @@ export type Sandbox = {
   variants: Record<string, string>
   reg: Reg
   live: boolean
+  // Every Dialog around the target set drawn open, and a component drawn in place of the app: what a set its page hides
+  // takes to show (hosts.ts).
+  around?: boolean
+  only?: Component
 }
 export const sandboxKey: InjectionKey<Sandbox> = Symbol('sketch-sandbox')
 
@@ -143,12 +147,15 @@ export function mirrorSets(router: any) {
 // The sets on this page behind a closed dialog, as Discover.vue last found them. They are not drawn: no elements, so
 // the Demo pill outlines nothing for them. A link that names an option for one is its pick, as it is for a mounted set.
 export const found = shallowRef<VSet[]>([])
-// One set drawn under two page keys (a component used on a page and in an app-wide dialog over it) is one row of the Demo
-// pill, with one pick.
-export const rowOf = (s: { path: string; key: string; file?: string }) => (s.file ? `${s.file}::${s.key}` : setId(s))
+// One set, however many page keys draw it (a component used on a page and in an app-wide dialog over it): one row of
+// the Demo pill with one pick, and one row of the canvas. It is its tag, file and name: the key's "-2" for a twin from
+// another file depends on which drew first on a page, so it is no part of it. A set with no file (a teammate's wrapper)
+// is its id.
+export const rowOf = (s: { path: string; key: string; file?: string; name?: string | null }) =>
+  s.file && s.name != null ? `${s.file}::${slugOf(s.name)}` : setId(s)
 // Pick an option of a set on the page `route` shows. Every copy of its row follows, on screen or behind a closed dialog.
 // `set` needs its `file` only while it is not on the page yet (Open page, from a canvas tile).
-export function pickSet(route: any, set: { path: string; key: string; file?: string }, value: string) {
+export function pickSet(route: any, set: { path: string; key: string; file?: string; name?: string }, value: string) {
   const all = setsOn(route)
   const row = rowOf(all.find((s) => setId(s) === setId(set)) ?? set)
   choices[setId(set)] = value
