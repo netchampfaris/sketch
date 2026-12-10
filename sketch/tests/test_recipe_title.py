@@ -29,10 +29,9 @@ from sketch.tests import utils
 #: The one file of the blank recipe that carries the token.
 BLANK_HOME = "src/pages/Home.vue"
 
-#: The page heading, read the way a person reads the rendered page. The class
-#: list is deliberately out of the pattern: this asserts the name, not the type
-#: style, which conventions.md owns.
-HEADING = re.compile(r"<h1[^>]*>(.*?)</h1>", re.DOTALL)
+#: The one crumb in the page's top bar, which carries the name. This asserts
+#: the name, not how the bar is drawn.
+CRUMB = re.compile(r"<Breadcrumbs :items=\"\[\{ label: '(.*?)' \}\]\" />", re.DOTALL)
 
 #: A typed title and the copy that may be pasted into a component, one pair per
 #: rule in `_title_for_source`. `/` and `(` are absent from `_TITLE_UNSAFE` on
@@ -144,12 +143,12 @@ class TestRecipeTitle(IntegrationTestCase):
 		frappe.db.commit()
 		return row
 
-	def heading_of(self, name: str) -> str:
-		"""The text of the `h1` on the first page of a written tree."""
+	def crumb_of(self, name: str) -> str:
+		"""The label of the crumb on the first page of a written tree."""
 		source = prototype_files.read_files(name, [BLANK_HOME])[0]["content"]
-		match = HEADING.search(source)
+		match = CRUMB.search(source)
 		if not match:
-			raise AssertionError(f"{BLANK_HOME} has no h1")
+			raise AssertionError(f"{BLANK_HOME} has no crumb")
 
 		return match.group(1).strip()
 
@@ -158,7 +157,7 @@ class TestRecipeTitle(IntegrationTestCase):
 		utils.require_runtime()
 		row = self.create("D2t First Look")
 
-		self.assertEqual(self.heading_of(row["name"]), "D2t First Look")
+		self.assertEqual(self.crumb_of(row["name"]), "D2t First Look")
 
 	def test_no_written_file_keeps_the_token(self):
 		"""A token left in the tree is a placeholder on screen, which is the
@@ -179,4 +178,4 @@ class TestRecipeTitle(IntegrationTestCase):
 
 		self.assertEqual(row["title"], typed)
 		self.assertEqual(frappe.db.get_value("Sketch Prototype", row["name"], "title"), typed)
-		self.assertEqual(self.heading_of(row["name"]), "D2t Quoted Name")
+		self.assertEqual(self.crumb_of(row["name"]), "D2t Quoted Name")

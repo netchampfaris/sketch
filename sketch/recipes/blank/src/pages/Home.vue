@@ -2,23 +2,27 @@
 /**
  * The one page a Blank Prototype starts with.
  *
- * `__SKETCH_TITLE__` in the heading is replaced with the name the user typed,
+ * `__SKETCH_TITLE__` in the crumb is replaced with the name the user typed,
  * by `create_prototype` in sketch/api.py. The heading used to be the literal
  * "Untitled", so a Prototype named "First look" opened on somebody else's word
  * (review 6.2). The token is left readable, because
  * sketch/tests/test_recipes_boot.py boots this tree unsubstituted.
+ *
+ * The top bar holds Breadcrumbs, not a heading: an agent grows this page
+ * into an app by copying it, and every page of a frappe-ui app carries a
+ * crumb there.
  *
  * There is no action button here. Sketch has no editor, so a button on this
  * page has nothing to do, and the "Add a page" one that used to sit here had
  * no handler at all (review 6.1). The agent is the only thing that can fill
  * the page, so the copy points at the agent.
  */
-import { PageHeader } from 'frappe-ui'
+import { Breadcrumbs, PageHeader } from 'frappe-ui'
 </script>
 
 <template>
   <PageHeader>
-    <h1 class="text-2xl-semibold text-ink-gray-8">__SKETCH_TITLE__</h1>
+    <Breadcrumbs :items="[{ label: '__SKETCH_TITLE__' }]" />
   </PageHeader>
 
   <div class="px-3 pt-5 pb-10 sm:px-5">
