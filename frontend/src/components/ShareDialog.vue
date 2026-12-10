@@ -25,7 +25,7 @@
  * From two typed characters, a list under the username field suggests up to
  * six people whose username or name starts with them, people the owner has
  * worked with first (`search_people`). Picking one invites them at once.
- * Editors already in show greyed, marked "Editor". The list never shows an
+ * Editors already in come last, greyed, marked "Editor". The list never shows an
  * empty or failed search: Invite and Enter still try the exact username, and
  * a name that is nobody's still reads "No Sketch user called ...".
  */
@@ -43,6 +43,7 @@ import {
   useCall,
 } from 'frappe-ui'
 import { avatarTheme } from '../../../runtime/shared/avatarTheme'
+import { matchesQuery } from '../peopleMatch'
 import { UNDO_TOAST_MS, copyText, errorText, method, signedOut } from '../store'
 import type { Prototype, SharePerson, ShareState, SuggestedPerson } from '../types'
 
@@ -136,11 +137,16 @@ const suggested = ref<SuggestedPerson[]>([])
 const listOpen = ref(false)
 const query = computed(() => typed.value.trim().replace(/^@/, ''))
 /**
+ * The rows of the last answer that still fit the text: while the next search runs, Enter can only pick someone
+ * the text names, and with none left it falls through to the exact-name invite.
+ *
  * The typed text is the Combobox's value, so a row's value is its position: no row ever equals what was typed
  * and shows as already chosen. Picking puts the row's label, the username, in the field.
  */
 const options = computed(() =>
-  suggested.value.map((person, index) => ({ label: person.username, value: index, disabled: person.editor, person })),
+  suggested.value
+    .filter((person) => matchesQuery(person, query.value))
+    .map((person, index) => ({ label: person.username, value: index, disabled: person.editor, person })),
 )
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let lastSearch = 0
