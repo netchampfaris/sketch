@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Dropdown, PageHeaderBase, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, Button, Dropdown, PageHeaderBase } from 'frappe-ui'
 import { moreActions } from '../data'
 
 // One split header, not two. PageHeaderBase teleports its content to the
@@ -24,7 +24,7 @@ defineEmits<{ (event: 'toggle-list'): void; (event: 'compose'): void }>()
       v-show="showList"
       class="flex w-[23rem] shrink-0 items-center justify-between border-r border-outline-gray-1 px-4"
     >
-      <PageHeaderTitle :title="title" />
+      <Breadcrumbs :items="[{ label: title }]" />
       <Button
         variant="ghost"
         icon="lucide-pen-line"
@@ -42,7 +42,7 @@ defineEmits<{ (event: 'toggle-list'): void; (event: 'compose'): void }>()
           label="Toggle list"
           @click="$emit('toggle-list')"
         />
-        <PageHeaderTitle>{{ subject }}</PageHeaderTitle>
+        <Breadcrumbs :items="[{ label: subject }]" />
       </div>
 
       <!-- Mail actions: archive, snooze, delete, mark unread, and more. -->

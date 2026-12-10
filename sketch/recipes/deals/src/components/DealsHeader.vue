@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { Button, PageHeader, PageHeaderTitle, TabButtons } from 'frappe-ui'
+import { Breadcrumbs, Button, PageHeader, TabButtons } from 'frappe-ui'
 
 // The upstream `view` ref becomes the route. Each tab is a RouterLink, and the
 // current path selects it. frappe-ui 1.0.0 needs an explicit `value`
@@ -17,7 +17,7 @@ const options = [
 
 <template>
   <PageHeader>
-    <PageHeaderTitle title="Deals" />
+    <Breadcrumbs :items="[{ label: 'Deals' }]" />
     <div class="flex items-center gap-2">
       <TabButtons :model-value="view" :options="options" />
       <Button label="Filter" icon-left="lucide-list-filter" />
