@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button, PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, Button, PageHeader } from 'frappe-ui'
 import {
   List,
   ListCell,
@@ -24,7 +24,7 @@ function toggleSelectMode() {
 
 <template>
   <PageHeader>
-    <PageHeaderTitle>Payroll</PageHeaderTitle>
+    <Breadcrumbs :items="[{ label: 'Payroll' }]" />
     <div class="flex items-center gap-2">
       <span
         v-if="selectMode && selection.length"

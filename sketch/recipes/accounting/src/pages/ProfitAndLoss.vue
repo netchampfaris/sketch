@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
+  Breadcrumbs,
   Button,
   DateRangePicker,
   PageHeader,
-  PageHeaderTitle,
   ScrollArea,
   TabButtons,
 } from 'frappe-ui'
@@ -73,7 +73,7 @@ const pnlColumns = computed(() => [
 
 <template>
   <PageHeader>
-    <PageHeaderTitle>Profit &amp; Loss</PageHeaderTitle>
+    <Breadcrumbs :items="[{ label: 'Profit & Loss' }]" />
     <div class="flex items-center gap-2">
       <Button variant="ghost" label="Compare" icon-left="lucide-git-compare" />
       <Button variant="solid" label="Export" icon-left="lucide-download" />

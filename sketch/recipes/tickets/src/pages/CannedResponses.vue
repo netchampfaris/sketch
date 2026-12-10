@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, Button, PageHeader } from 'frappe-ui'
 import EmptyState from '../components/EmptyState.vue'
 
 // The upstream recipe ships no fixture for this screen. The route is real and
@@ -8,7 +8,7 @@ import EmptyState from '../components/EmptyState.vue'
 
 <template>
   <PageHeader>
-    <PageHeaderTitle title="Canned responses" />
+    <Breadcrumbs :items="[{ label: 'Canned responses' }]" />
     <Button variant="solid" label="New response" icon-left="lucide-plus" />
   </PageHeader>
 

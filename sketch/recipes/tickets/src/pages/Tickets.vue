@@ -4,9 +4,9 @@ import { useRoute } from 'vue-router'
 import {
   Avatar,
   Badge,
+  Breadcrumbs,
   Button,
   PageHeader,
-  PageHeaderTitle,
   TabButtons,
 } from 'frappe-ui'
 import {
@@ -96,8 +96,8 @@ const filterOptions = [
 
 <template>
   <PageHeader>
-    <div class="flex items-center gap-2">
-      <PageHeaderTitle :title="title" />
+    <div class="flex min-w-0 items-center gap-2">
+      <Breadcrumbs :items="[{ label: title }]" />
       <span v-if="selection.length" class="text-sm text-ink-gray-5">
         {{ selection.length }} selected
       </span>
