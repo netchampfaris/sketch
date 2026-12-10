@@ -94,6 +94,12 @@ export interface SharePerson {
   user_image: string
 }
 
+/** One person the Share dialog suggests as the owner types (`sketch.api.search_people`). Never an email. */
+export interface SuggestedPerson extends SharePerson {
+  /** Already an editor of this prototype: shown, not pickable. */
+  editor: boolean
+}
+
 /** What the Share dialog draws. `sketch.api.share_info`, `invite_editor` and `remove_editor`. */
 export interface ShareState {
   is_public: boolean

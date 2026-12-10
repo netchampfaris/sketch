@@ -22,18 +22,21 @@
  * Removing is immediate: it can be undone with one click, so there is no
  * confirm. The variants a removed person made stay in the prototype.
  *
- * The username field matches exactly. Sketch never searches or lists its
- * users, so a name is only ever answered with the person it names or with
- * "No Sketch user called ...".
+ * From two typed characters, a list under the username field suggests up to
+ * six people whose username or name starts with them, people the owner has
+ * worked with first (`search_people`). Picking one invites them at once.
+ * Editors already in show greyed, marked "Editor". The list never shows an
+ * empty or failed search: Invite and Enter still try the exact username, and
+ * a name that is nobody's still reads "No Sketch user called ...".
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   Avatar,
   Button,
+  Combobox,
   Dialog,
   Dropdown,
   ErrorMessage,
-  FormControl,
   LoadingText,
   Switch,
   toast,
@@ -41,7 +44,7 @@ import {
 } from 'frappe-ui'
 import { avatarTheme } from '../../../runtime/shared/avatarTheme'
 import { UNDO_TOAST_MS, copyText, errorText, method, signedOut } from '../store'
-import type { Prototype, SharePerson, ShareState } from '../types'
+import type { Prototype, SharePerson, ShareState, SuggestedPerson } from '../types'
 
 const props = defineProps<{ prototype: Prototype }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -60,6 +63,10 @@ const loadFailure = ref('')
 
 const read = useCall<ShareState, { slug: string }>({
   url: method('share_info'),
+  immediate: false,
+})
+const search = useCall<SuggestedPerson[], { slug: string; query: string }>({
+  url: method('search_people'),
   immediate: false,
 })
 const invite = useCall<ShareState, { slug: string; username: string }>({
@@ -105,6 +112,7 @@ watch(open, (value) => {
   window.addEventListener('pointerdown', keepOpenOnToast, true)
   typed.value = ''
   problem.value = ''
+  suggested.value = []
   load()
 })
 
@@ -120,6 +128,47 @@ async function load(): Promise<void> {
   // The body only exists now, after the dialog took focus for its Close button.
   await nextTick()
   form.value?.querySelector('input')?.focus()
+}
+
+/** What the server suggested for the last search that answered. Kept on screen while the next one runs. */
+const suggested = ref<SuggestedPerson[]>([])
+/** The list's own open state: typing opens it, Escape and a click outside close it. */
+const listOpen = ref(false)
+const query = computed(() => typed.value.trim().replace(/^@/, ''))
+/**
+ * The typed text is the Combobox's value, so a row's value is its position: no row ever equals what was typed
+ * and shows as already chosen. Picking puts the row's label, the username, in the field.
+ */
+const options = computed(() =>
+  suggested.value.map((person, index) => ({ label: person.username, value: index, disabled: person.editor, person })),
+)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let lastSearch = 0
+
+watch(query, (value) => {
+  clearTimeout(searchTimer)
+  if (value.length < 2) {
+    suggested.value = []
+    return
+  }
+  searchTimer = setTimeout(() => findPeople(value), 150)
+})
+onBeforeUnmount(() => clearTimeout(searchTimer))
+
+/** Only the newest search may answer. A failed one empties the list quietly: Invite still takes the exact name. */
+async function findPeople(value: string): Promise<void> {
+  const id = ++lastSearch
+  try {
+    const people = await search.submit({ slug: props.prototype.slug, query: value })
+    if (id === lastSearch) suggested.value = people ?? []
+  } catch {
+    if (id === lastSearch) suggested.value = []
+  }
+}
+
+/** A picked row invites at once, the way Invite does. An editor's row cannot be picked. */
+function pick(option: { person?: SuggestedPerson } | null): void {
+  if (option?.person) add(option.person.username)
 }
 
 /** Newest invite first, so a new person is right under the owner. */
@@ -142,8 +191,8 @@ const loseAccess = computed(() => {
 })
 const busy = computed(() => invite.loading || withdraw.loading || access.loading)
 
-async function add(): Promise<void> {
-  const username = typed.value.trim()
+async function add(name = typed.value): Promise<void> {
+  const username = name.trim()
   if (!username || invite.loading) return
   problem.value = ''
   try {
@@ -228,17 +277,50 @@ async function copyLink(): Promise<void> {
       <div v-else-if="!state || !owner" class="min-h-24"><LoadingText /></div>
 
       <div v-else class="flex flex-col gap-5">
-        <form ref="form" class="flex flex-col gap-1.5" @submit.prevent="add">
+        <form ref="form" class="flex flex-col gap-1.5" @submit.prevent="add()">
           <div class="flex items-end gap-2">
-            <FormControl
-              v-model="typed"
+            <!-- The typed text is the value too, so closing the list leaves the field as typed. -->
+            <Combobox
+              v-model:query="typed"
+              :model-value="typed"
+              :options="options"
+              :open="listOpen && query.length >= 2 && options.length > 0"
+              :filterable="false"
+              :open-on-click="false"
               class="min-w-0 flex-1"
               label="Invite by GitHub username"
-              autocomplete="off"
+              placeholder=""
               autocapitalize="off"
               spellcheck="false"
-              @update:model-value="problem = ''"
-            />
+              @update:open="listOpen = $event"
+              @update:query="problem = ''"
+              @update:model-value="(value) => value == null && (typed = '')"
+              @update:selected-option="pick"
+            >
+              <!-- No chevron: the list is suggestions, not a menu to open. An empty slot would bring the chevron back. -->
+              <template #suffix><span class="hidden" /></template>
+              <template #item-prefix="{ item }">
+                <Avatar
+                  :image="item.person.user_image"
+                  :label="item.person.full_name"
+                  :theme="avatarTheme(item.person.username)"
+                  size="md"
+                  :class="item.person.editor ? 'opacity-50' : ''"
+                />
+              </template>
+              <template #item-label="{ item }">
+                <span class="share-suggestion flex min-w-0 items-baseline gap-1.5" :title="`${item.person.full_name} @${item.person.username}`">
+                  <span
+                    class="min-w-0 truncate text-p-base"
+                    :class="item.person.editor ? 'text-ink-gray-5' : 'text-ink-gray-8'"
+                  >{{ item.person.full_name }}</span>
+                  <span class="max-w-[40%] shrink-0 truncate text-p-sm text-ink-gray-5">@{{ item.person.username }}</span>
+                </span>
+              </template>
+              <template #item-suffix="{ item }">
+                <span v-if="item.person.editor" class="shrink-0 text-p-sm text-ink-gray-5">Editor</span>
+              </template>
+            </Combobox>
             <Button
               type="submit"
               label="Invite"
@@ -334,3 +416,10 @@ async function copyLink(): Promise<void> {
     </template>
   </Dialog>
 </template>
+
+<style>
+/* The suggestions are as wide as the field. Combobox sets only a minimum, so a long name would widen them past the dialog. */
+[data-slot='content']:has(.share-suggestion) {
+  width: var(--reka-combobox-trigger-width);
+}
+</style>
