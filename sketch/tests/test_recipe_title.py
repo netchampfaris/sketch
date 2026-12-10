@@ -31,7 +31,7 @@ BLANK_HOME = "src/pages/Home.vue"
 
 #: The one crumb in the page's top bar, which carries the name. This asserts
 #: the name, not how the bar is drawn.
-CRUMB = re.compile(r"<Breadcrumbs :items=\"\[\{ label: '(.*?)' \}\]\" />", re.DOTALL)
+CRUMB = re.compile(r"<Breadcrumbs :items=\"\[\{ label: '(.*?)' \}\]\" />")
 
 #: A typed title and the copy that may be pasted into a component, one pair per
 #: rule in `_title_for_source`. `/` and `(` are absent from `_TITLE_UNSAFE` on
