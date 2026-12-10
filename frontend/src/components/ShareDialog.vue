@@ -112,7 +112,7 @@ watch(open, (value) => {
   window.addEventListener('pointerdown', keepOpenOnToast, true)
   typed.value = ''
   problem.value = ''
-  suggested.value = []
+  forgetSuggestions()
   load()
 })
 
@@ -148,7 +148,7 @@ let lastSearch = 0
 watch(query, (value) => {
   clearTimeout(searchTimer)
   if (value.length < 2) {
-    suggested.value = []
+    forgetSuggestions()
     return
   }
   searchTimer = setTimeout(() => findPeople(value), 150)
@@ -164,6 +164,12 @@ async function findPeople(value: string): Promise<void> {
   } catch {
     if (id === lastSearch) suggested.value = []
   }
+}
+
+/** Empties the list, and drops the answer of a search still running so it cannot fill it again. */
+function forgetSuggestions(): void {
+  lastSearch++
+  suggested.value = []
 }
 
 /** A picked row invites at once, the way Invite does. An editor's row cannot be picked. */
@@ -284,7 +290,7 @@ async function copyLink(): Promise<void> {
               v-model:query="typed"
               :model-value="typed"
               :options="options"
-              :open="listOpen && query.length >= 2 && options.length > 0"
+              :open="listOpen && options.length > 0"
               :filterable="false"
               :open-on-click="false"
               class="min-w-0 flex-1"
