@@ -3,7 +3,9 @@
 
 """Who may do what on a Prototype: the owner, invited editors, and everyone else.
 
-The owner invites people by Sketch username (`invite`). An invited editor:
+The owner invites people by Sketch username (`invite`), typed in full or picked
+from the few people whose username or name starts with what they typed
+(`search`). An invited editor:
 
 - sees the Prototype under "Shared with me", and reaches it while it is private;
 - reads and comments, like anyone signed in who may see it;
@@ -42,6 +44,12 @@ EDITOR = "Sketch Prototype Editor"
 
 #: The most people one Prototype can be shared with.
 MAX_EDITORS = 50
+
+#: A people search needs this many characters and answers with at most this many people.
+MIN_QUERY = 2
+MAX_RESULTS = 6
+#: Longer than any username (30) and than any name worth typing whole: the rest is cut, not searched.
+MAX_QUERY = 60
 
 #: Where editors write: one folder each, named after their username.
 VARIANTS_ROOT = "src/variants"
@@ -150,12 +158,80 @@ def shared_with(user: str) -> list[str]:
 
 
 def find_user(username: str) -> str | None:
-	"""The enabled user with exactly this Sketch username, or None. No search, no partial match."""
+	"""The enabled user with exactly this Sketch username, or None. No partial match: `search` suggests, this decides."""
 	username = (username or "").strip().lstrip("@").lower()
 	if not USERNAME.fullmatch(username):
 		return None
 
 	return frappe.db.get_value("User", {"username": username, "enabled": 1}, "name")
+
+
+#: True for someone the owner has worked with: an editor of one of their Prototypes, the owner of
+#: one they edit, or someone who commented on theirs. Comment authors are stored by username.
+_KNOWN = """(
+	u.name in (
+		select e.user from `tabSketch Prototype Editor` e
+		join `tabSketch Prototype` p on p.name = e.prototype where p.owner = %(owner)s)
+	or u.name in (
+		select p.owner from `tabSketch Prototype` p
+		join `tabSketch Prototype Editor` e on e.prototype = p.name where e.user = %(owner)s)
+	or u.username in (
+		select c.author from `tabSketch Comment` c
+		join `tabSketch Prototype` p on p.name = c.prototype where p.owner = %(owner)s)
+)"""
+
+
+#: True for an editor of the Prototype being shared: already in, so never suggested.
+_INVITED = "u.name in (select e.user from `tabSketch Prototype Editor` e where e.prototype = %(prototype)s)"
+
+
+def search(doc, query: str) -> list[dict]:
+	"""Up to six people whose username, or a word of whose name, starts with `query`. Owner only, by the caller.
+
+	The exact username comes first, then people the owner already knows, then
+	other username matches, then name matches, each alphabetical by username.
+	The owner and the editors of `doc` are left out, so every row can be
+	invited. Never an email.
+	"""
+	query = (query or "").strip().lstrip("@").lower()[:MAX_QUERY]
+	if len(query) < MIN_QUERY:
+		return []
+
+	prefix = _escape_like(query) + "%"
+	rows = frappe.db.sql(
+		f"""
+		select u.username, u.full_name, u.user_image
+		from `tabUser` u
+		where u.enabled = 1 and cast(u.username as binary) regexp %(shape)s
+			and u.name not in ('Administrator', 'Guest', %(owner)s) and not {_INVITED}
+			and (u.username like %(prefix)s or u.full_name like %(prefix)s or u.full_name like %(word)s)
+		order by u.username = %(query)s desc, {_KNOWN} desc, u.username like %(prefix)s desc, u.username
+		limit {MAX_RESULTS}
+		""",
+		{
+			"owner": doc.owner,
+			"prototype": doc.name,
+			"query": query,
+			"prefix": prefix,
+			"word": "% " + prefix,
+			# Only names `find_user` accepts: a Desk user's scrubbed name such as mary_ann could not be invited.
+			"shape": f"^{USERNAME.pattern}$",
+		},
+		as_dict=True,
+	)
+	return [
+		{
+			"username": row.username,
+			"full_name": (row.full_name or "").strip() or row.username,
+			"user_image": row.user_image or "",
+		}
+		for row in rows
+	]
+
+
+def _escape_like(text: str) -> str:
+	"""`text` matched literally by LIKE: a typed % or _ is not a wildcard."""
+	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def invite(doc, username: str) -> dict:

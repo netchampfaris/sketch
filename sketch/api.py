@@ -15,6 +15,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import frappe
+from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, convert_utc_to_system_timezone, get_datetime, now_datetime, pretty_date
 
 from sketch import (
@@ -984,12 +985,30 @@ def share_info(slug: str) -> dict:
 	return _share_state(prototype.resolve_owned(slug))
 
 
+try:
+	_searches_per_minute = rate_limit(limit=60, seconds=60, user_based=True)
+except TypeError:
+	# Frappe before 2026-09-16 has no `user_based`: count per IP, so an older Frappe still loads this module.
+	_searches_per_minute = rate_limit(limit=60, seconds=60)
+
+
+@frappe.whitelist(methods=["GET"])
+@_searches_per_minute
+def search_people(slug: str, query: str) -> list[dict]:
+	"""The people the Share dialog suggests as the owner types. Owner only.
+
+	At most six, no emails, and 60 searches a minute per person, so the list of
+	users cannot be read out page by page (`sharing.search`).
+	"""
+	return sharing.search(prototype.resolve_owned(slug), query)
+
+
 @frappe.whitelist(methods=["POST"])
 def invite_editor(slug: str, username: str) -> dict:
 	"""Invite a person by their exact Sketch username. Owner only.
 
-	No search and no listing of users: the answer to a name is the person it
-	names or a refusal that says so. Returns the Share dialog's state.
+	The answer to a name is the person it names or a refusal that says so; the
+	dialog's suggestions (`search_people`) end here too. Returns the Share dialog's state.
 	"""
 	doc = prototype.resolve_owned(slug)
 	sharing.invite(doc, username)
