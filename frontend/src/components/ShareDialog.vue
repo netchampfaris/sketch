@@ -133,20 +133,26 @@ async function load(): Promise<void> {
 
 /** What the server suggested for the last search that answered. Kept on screen while the next one runs. */
 const suggested = ref<SuggestedPerson[]>([])
+/** The text `suggested` answers. While it differs from what is typed, the next search is still running. */
+const answeredFor = ref('')
 /** The list's own open state: typing opens it, Escape and a click outside close it. */
 const listOpen = ref(false)
 const query = computed(() => typed.value.trim().replace(/^@/, ''))
 /**
- * The rows of the last answer that still fit the text: while the next search runs, Enter can only pick someone
- * the text names, and with none left it falls through to the exact-name invite.
- *
+ * The answer as the server ranked it, or, while the next search runs, only its rows that still fit the text: Enter
+ * can only pick someone the text names, and with none left it falls through to the exact-name invite.
+ */
+const fitting = computed(() =>
+  answeredFor.value === query.value
+    ? suggested.value
+    : suggested.value.filter((person) => matchesQuery(person, query.value)),
+)
+/**
  * The typed text is the Combobox's value, so a row's value is its position: no row ever equals what was typed
  * and shows as already chosen. Picking puts the row's label, the username, in the field.
  */
 const options = computed(() =>
-  suggested.value
-    .filter((person) => matchesQuery(person, query.value))
-    .map((person, index) => ({ label: person.username, value: index, disabled: person.editor, person })),
+  fitting.value.map((person, index) => ({ label: person.username, value: index, disabled: person.editor, person })),
 )
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let lastSearch = 0
@@ -166,7 +172,9 @@ async function findPeople(value: string): Promise<void> {
   const id = ++lastSearch
   try {
     const people = await search.submit({ slug: props.prototype.slug, query: value })
-    if (id === lastSearch) suggested.value = people ?? []
+    if (id !== lastSearch) return
+    suggested.value = people ?? []
+    answeredFor.value = value
   } catch {
     if (id === lastSearch) suggested.value = []
   }

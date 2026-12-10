@@ -28,3 +28,8 @@ test('the middle of a word or username does not fit', () => {
   assert.equal(matchesQuery(kofi, 'sola'), false)
   assert.equal(matchesQuery(kofi, ''), false)
 })
+
+test('accents and case are ignored, as the server ignores them', () => {
+  assert.equal(matchesQuery({ username: 'fortiz', full_name: 'Fábio Ortiz' }, 'fa'), true)
+  assert.equal(matchesQuery({ username: 'jsilva', full_name: 'José Silva' }, 'JOSE'), true)
+})

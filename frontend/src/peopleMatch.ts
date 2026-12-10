@@ -4,7 +4,12 @@
  * rows that still fit what is typed may stay, so Enter never invites someone the text no longer names.
  */
 export function matchesQuery(person: { username: string; full_name: string }, query: string): boolean {
-  const typed = query.trim().replace(/^@/, '').toLowerCase()
+  const typed = fold(query.trim().replace(/^@/, ''))
   if (!typed) return false
-  return person.username.toLowerCase().startsWith(typed) || ` ${person.full_name.toLowerCase()}`.includes(` ${typed}`)
+  return fold(person.username).startsWith(typed) || ` ${fold(person.full_name)}`.includes(` ${typed}`)
+}
+
+/** Case and accents ignored, as the database's collation ignores them: "Fábio" fits "fa". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
