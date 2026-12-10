@@ -985,8 +985,15 @@ def share_info(slug: str) -> dict:
 	return _share_state(prototype.resolve_owned(slug))
 
 
+try:
+	_searches_per_minute = rate_limit(limit=60, seconds=60, user_based=True)
+except TypeError:
+	# Frappe before 2026-09-16 has no `user_based`: count per IP, so an older Frappe still loads this module.
+	_searches_per_minute = rate_limit(limit=60, seconds=60)
+
+
 @frappe.whitelist(methods=["GET"])
-@rate_limit(limit=60, seconds=60, user_based=True)
+@_searches_per_minute
 def search_people(slug: str, query: str) -> list[dict]:
 	"""The people the Share dialog suggests as the owner types. Owner only.
 
