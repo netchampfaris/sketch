@@ -102,8 +102,7 @@ class PeopleSearchCase(IntegrationTestCase):
 		self.assertEqual(self.usernames("zqmany"), [f"zqmany{i}" for i in range(6)])
 
 	def test_leaves_out_the_owner_disabled_users_and_administrator(self):
-		found = self.usernames("zq")
-		self.assertNotIn("zqown", found)
+		self.assertEqual(self.usernames("zqow"), [])
 		self.assertNotIn("zqexgone", self.usernames("zqexg"))
 		self.assertEqual(self.usernames("administrator"), [])
 		self.assertEqual(self.usernames("guest"), [])

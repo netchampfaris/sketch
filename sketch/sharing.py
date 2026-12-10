@@ -48,6 +48,8 @@ MAX_EDITORS = 50
 #: A people search needs this many characters and answers with at most this many people.
 MIN_QUERY = 2
 MAX_RESULTS = 6
+#: Longer than any username (30) and than any name worth typing whole: the rest is cut, not searched.
+MAX_QUERY = 60
 
 #: Where editors write: one folder each, named after their username.
 VARIANTS_ROOT = "src/variants"
@@ -164,6 +166,21 @@ def find_user(username: str) -> str | None:
 	return frappe.db.get_value("User", {"username": username, "enabled": 1}, "name")
 
 
+#: True for someone the owner has worked with: an editor of one of their Prototypes, the owner of
+#: one they edit, or someone who commented on theirs. Comment authors are stored by username.
+_KNOWN = """(
+	u.name in (
+		select e.user from `tabSketch Prototype Editor` e
+		join `tabSketch Prototype` p on p.name = e.prototype where p.owner = %(owner)s)
+	or u.name in (
+		select p.owner from `tabSketch Prototype` p
+		join `tabSketch Prototype Editor` e on e.prototype = p.name where e.user = %(owner)s)
+	or u.username in (
+		select c.author from `tabSketch Comment` c
+		join `tabSketch Prototype` p on p.name = c.prototype where p.owner = %(owner)s)
+)"""
+
+
 def search(doc, query: str) -> list[dict]:
 	"""Up to six people whose username, or a word of whose name, starts with `query`. Owner only, by the caller.
 
@@ -172,7 +189,7 @@ def search(doc, query: str) -> list[dict]:
 	The owner is left out, and the editors of `doc` come back with `editor` set,
 	so the dialog shows them as already in. Never an email.
 	"""
-	query = (query or "").strip().lstrip("@").lower()[:60]
+	query = (query or "").strip().lstrip("@").lower()[:MAX_QUERY]
 	if len(query) < MIN_QUERY:
 		return []
 
@@ -200,21 +217,6 @@ def search(doc, query: str) -> list[dict]:
 		}
 		for row in rows
 	]
-
-
-#: True for someone the owner has worked with: an editor of one of their Prototypes, the owner of
-#: one they edit, or someone who commented on theirs. Comment authors are stored by username.
-_KNOWN = """(
-	u.name in (
-		select e.user from `tabSketch Prototype Editor` e
-		join `tabSketch Prototype` p on p.name = e.prototype where p.owner = %(owner)s)
-	or u.name in (
-		select p.owner from `tabSketch Prototype` p
-		join `tabSketch Prototype Editor` e on e.prototype = p.name where e.user = %(owner)s)
-	or u.username in (
-		select c.author from `tabSketch Comment` c
-		join `tabSketch Prototype` p on p.name = c.prototype where p.owner = %(owner)s)
-)"""
 
 
 def _escape_like(text: str) -> str:
