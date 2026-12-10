@@ -139,10 +139,12 @@ export const pagesOf = (model: PageModel[] | null): CanvasPage[] | null =>
   model.map((p) => ({
     path: p.path,
     title: p.title,
-    sets: p.sets.map((s) => ({ key: s.key, options: s.options.map((o) => o.value) })),
+    // The other routes that draw a set: a pin made on one of them is on this page's tile (runtime/shared/tiles.ts
+    // spotOn).
+    sets: p.sets.map((s) => ({ key: s.key, options: s.options.map((o) => o.value), also: s.also.map((a) => a.path) })),
     states: p.states.map((s) => ({ key: s.key, options: s.options })),
     // A component state stands while its set's option does: the options as `of` names them ("Supplier card/Compact").
-    ofs: p.sets.flatMap((s) => s.options.map((o) => slugOf(ofOption(s.label, o.label)))),
+    ofs: p.sets.flatMap((s) => s.options.map((o) => slugOf(ofOption(s.drawn.label, o.label)))),
     ...(p.main ? { main: p.main } : {}),
   }))
 

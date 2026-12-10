@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The canvas: one collection at a time (a variant set, a page's states, or one option's component states), picked in "Show".
 // The grid is laid out once per view (see layout.ts); zoom and pan only transform it.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useElementBounding, useElementSize, useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { Button, Tooltip } from 'frappe-ui'
@@ -13,12 +13,13 @@ import { forget } from './badges'
 import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick } from './layout'
+import { fullOptionId, layoutPick, refOf } from './layout'
 import { linePath } from './tree'
-import type { PageModel, StateInfo, TileBox } from './layout'
-import { fallbackPick, foldRoutes, mayName, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
+import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
+import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
+import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
-import { cache, errorSnap, nextFrames, pagesModel, session } from './snapshot'
+import { cache, errorSnap, needsPage, nextFrames, pagesModel, session } from './snapshot'
 import type { Snap } from './snapshot'
 import {
   belongsTo,
@@ -131,16 +132,17 @@ function statesOfOption(cacheId: string): StateInfo[] | 'error' | null {
   const v = optView.value
   const snap = cache[keyOf(cacheId)]
   if (!v || !snap) return null
-  if (snap.error) return 'error'
-  return snap.reg.states.filter((s) => s.path === v.page.path && !!s.of && belongsTo(s.of, v.set, v.opt))
+  // Drawn nowhere: its one tile says it needs its page, not that it declared nothing.
+  if (snap.error || snap.needsPage) return 'error'
+  return snap.reg.states.filter((s) => s.path === v.set.drawn.at && !!s.of && belongsTo(s.of, v.set.drawn, v.opt))
 }
 const layout = computed(() =>
   layoutPick(pick.value, {
     win,
     vp: vpSize.value,
     phone: phone.value,
-    sizeOf: (id, key) => {
-      const r = liveSize[id] ?? cache[keyOf(id)]?.sets.find((s) => s.key === key)
+    sizeOf: (id, ref) => {
+      const r = liveSize[id] ?? cache[keyOf(id)]?.sets.find((s) => s.id === ref)
       return r ? { w: r.w, h: r.h, card: r.card } : null
     },
     statesOf: statesOfOption,
@@ -174,27 +176,28 @@ const atMin = computed(() => view.z <= minZoom.value + 0.001)
 const ls = computed(() => Math.min(1 / view.z, layout.value.invFit))
 
 // ---- Drawing: one offscreen render at a time, in idle time, tiles in view first.
-type Job = { n: number; path: string; sandbox: Sandbox; targetSet?: string | null; grow?: boolean }
+type Job = { n: number; path: string; sandbox: Sandbox; targetRef?: string | null; grow?: boolean }
 const job = shallowRef<Job | null>(null)
 let seq = 0
 let pending: ((s: Snap) => void) | null = null
 let alive = true
 
-const makeSandbox = (t: Partial<TileBox> | null, live = false): Sandbox => {
-  const sb = {
-    states: lens() as Record<string, string>,
-    variants: {} as Record<string, string>,
-    reg: { states: [], sets: [] },
-    live,
-  }
-  if (t?.kind === 'state') sb.states[idOf(t.path!, t.stateKey!)] = t.option!
-  if (t?.kind === 'set') sb.variants[idOf(t.path!, t.setKey!)] = t.option!
+// A tile's render: the lens, what its set takes to draw when its page hides it (hosts.ts), then the tile's own pick.
+// Discovery passes `how` for a render that looks for a hidden set.
+const makeSandbox = (t: Partial<TileBox> | null, live = false, how?: How): Sandbox => {
+  const set = t?.setKey ? setOf(t.path!, t.setKey) : undefined
+  how ??= set?.hidden?.how
+  const sb = { states: lens(), variants: {} as Record<string, string>, reg: { states: [], sets: [] }, live, around: !!how?.around, only: how?.only }
+  // A component state lives where its set's render puts it: in the set's page, outside every page, or in the tag alone.
+  if (t?.kind === 'state') sb.states[idOf(t.setOption && set ? set.drawn.at : t.path!, t.stateKey!)] = t.option!
+  if (t?.kind === 'set' && set) sb.variants[refOf(set)] = t.option!
   // A component state: the page with that option showing, and then the state.
-  if (t?.setOption) sb.variants[idOf(t.path!, t.setKey!)] = t.setOption
+  if (t?.setOption && set) sb.variants[refOf(set)] = t.setOption
   return reactive({ ...sb, reg: sb.reg as any })
 }
+const setOf = (path: string, key: string) => model.value?.find((p) => p.path === path)?.sets.find((s) => s.key === key)
 
-function runJob(path: string, sandbox: Sandbox, targetSet?: string | null, grow = false) {
+function runJob(path: string, sandbox: Sandbox, targetRef?: string | null, grow = false) {
   return new Promise<Snap>((resolve) => {
     const timer = setTimeout(() => finish(errorSnap('Timed out while drawing')), 6000)
     const finish = (s: Snap) => {
@@ -204,9 +207,13 @@ function runJob(path: string, sandbox: Sandbox, targetSet?: string | null, grow 
       resolve(s)
     }
     pending = finish
-    job.value = { n: ++seq, path, sandbox, targetSet, grow }
+    job.value = { n: ++seq, path, sandbox, targetRef, grow }
   })
 }
+// A render that looks for a set its page hides (hosts.ts).
+// Null once the canvas closes, even for a render in flight as it closes.
+const render = (path: string, how: How) =>
+  alive ? runJob(path, makeSandbox(null, false, how)).then((s) => (alive ? s : null)) : Promise.resolve(null)
 const onReady = (s: Snap) => pending?.(s)
 const onError = (msg: string) => pending?.(errorSnap(msg))
 const idle = () =>
@@ -221,6 +228,7 @@ async function discover() {
   }
   const records = (router.options.routes as any[]).filter((r) => r.component && !r.path.includes(':'))
   let pages: PageModel[] = []
+  const drawn: Snap[] = []
   const here = raw.value
   // A lone set is kept here only on the route the pick may name, so it never adds to an unrelated page's size in foldRoutes.
   const [hereSlug, hereKey] = here.startsWith('set:') ? here.slice(4).split('/') : []
@@ -228,12 +236,15 @@ async function discover() {
     if (!alive) return
     const snap = await runJob(r.path, makeSandbox(null))
     cache[keyOf(`${r.path}|default`)] = snap
-    const sets = snap.reg.sets
-      .filter((s) => s.path === r.path && (isChoice(s.options) || (hereKey === s.key && mayName(hereSlug, slugOfRoute(r), r.path))))
-      .map((s) => ({ key: s.key, label: s.label, name: s.name, file: s.file, options: s.options, meta: snap.sets.find((m) => m.key === s.key) ?? null }))
+    drawn.push(snap)
+    // Every set the page draws, its own or one outside every page (App.vue). Its own come first, so they keep their
+    // keys.
+    const sets: PageSet[] = []
+    for (const s of [...snap.reg.sets].sort((a, b) => Number(a.path !== r.path) - Number(b.path !== r.path)))
+      if (isChoice(s.options) || (hereKey === s.key && mayName(hereSlug, slugOfRoute(r), r.path))) listOn(sets, drawnSet(s, snap))
     // A component state belongs to its set option, and shows there. One whose option is no longer in a set (after Keep only
     // this) shows on its page.
-    const lives = (of: string) => sets.some((s) => s.options.some((o) => belongsTo(of, s, o)))
+    const lives = (of: string) => sets.some((s) => s.options.some((o) => belongsTo(of, s.drawn, o)))
     pages.push({
       path: r.path,
       slug: slugOfRoute(r),
@@ -248,8 +259,11 @@ async function discover() {
     const last = pages[pages.length - 1]
     last.sets.sort((a, b) => (a.meta?.y ?? 1e9) - (b.meta?.y ?? 1e9) || (a.meta?.x ?? 0) - (b.meta?.x ?? 0))
   }
-  // One page per page component, however many routes render it.
-  pages = foldRoutes(pages, (p) => records.find((r) => r.path === p.path))
+  // One page per page component, however many routes render it, and each set on one page, however many draw it.
+  pages = oncePerSet(foldRoutes(pages, (p) => records.find((r) => r.path === p.path)))
+  // Every tag the source writes that no page drew, listed from the source on the page that reaches its file.
+  pages = await listUndrawn(pages, drawn, router, render)
+  if (!alive) return
   // A lone set stays only while the pick names it, by the slug its page ended with or one it kept.
   const picked = parsePick(here, pages)
   const named = (p: PageModel, key: string) => picked?.kind === 'set' && picked.page.path === p.path && picked.key === key
@@ -280,8 +294,22 @@ async function pump() {
       const t = todo.find((x) => visible.has(x.id)) ?? todo[0]
       if (!t) break
       const k = keyOf(t.cacheId)
+      // A set no page drew as the canvas opened: first where it draws (hosts.ts), and its tiles follow. Drawn nowhere,
+      // its tiles say it needs its page.
+      const set = t.setKey ? setOf(t.path, t.setKey) : undefined
+      const hidden = set?.hidden
+      if (hidden && !hidden.how) {
+        await drawHidden(t.path, set!, render)
+        triggerRef(model)
+        triggerRef(pagesModel)
+        continue
+      }
+      if (hidden?.how?.stuck) {
+        cache[k] = needsPage(hidden.reached)
+        continue
+      }
       // A state tile (one option's states) grows to the set's full content height.
-      const snap = await runJob(t.path, makeSandbox(t), t.setKey ?? null, !!t.setOption)
+      const snap = await runJob(t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
       if (!alive) return
       cache[k] = snap
       await idle()
@@ -400,7 +428,8 @@ function openPage(t: TileBox) {
   router.push({ path: t.path }).then(() => {
     if (t.kind === 'state') stateValues[idOf(t.path, t.stateKey!)] = t.option!
     // The set's copy in a dialog over that page follows the same pick.
-    const set = { path: t.path, key: t.setKey!, file: t.setFile }
+    const listed = setOf(t.path, t.setKey!)
+    const set = { path: listed?.scope ?? t.path, key: listed?.drawn.key ?? t.setKey!, file: t.setFile, name: t.setName }
     if (t.kind === 'set') pickSet(router.currentRoute.value, set, t.option!)
     if (t.setOption) pickSet(router.currentRoute.value, set, t.setOption)
     mirrorStates(router)
@@ -562,6 +591,9 @@ function onViewportClick(e: MouseEvent) {
 function activate(t: TileBox, e?: MouseEvent | KeyboardEvent) {
   const tool = bridge.tool
   if (!tool || !e) {
+    // A tile of a hidden set before its search finds where it draws, or one drawn nowhere, has no frame to go live in.
+    const hidden = t.setKey ? setOf(t.path, t.setKey)?.hidden : undefined
+    if (hidden && (!hidden.how || hidden.how.stuck || !cache[keyOf(t.cacheId)])) return
     liveId.value = t.id
     return
   }
@@ -713,6 +745,7 @@ watch(
             @activate="(e) => activate(t, e)"
             @near="(n: boolean) => onNear(t.id, n)"
             @resize="(size) => onResize(t, size)"
+            @open-page="openPage(t)"
           />
           <!-- The headings over the sections of tiles, laid out at 1x and scaled like the captions. -->
           <div
@@ -813,7 +846,7 @@ watch(
     :w="win.w"
     :h="win.h"
     :sandbox="job.sandbox"
-    :target-set="job.targetSet"
+    :target-ref="job.targetRef"
     :grow="job.grow"
     @ready="onReady"
     @error="onError"

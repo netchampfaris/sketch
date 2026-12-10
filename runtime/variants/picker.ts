@@ -1,6 +1,6 @@
 // What the canvas can show, and how a pick is written in the URL: `set:<page>/<key>`, `page:<path>`, and
 // `opt:<page>/<set>/<option>` for one option's component states. Everything here is plain data in, plain data out.
-import type { PageModel } from './layout'
+import type { PageModel, PageSet } from './layout'
 import { slugOf } from './state'
 
 export type Pick =
@@ -34,11 +34,11 @@ function withPaths(rows: (PickItem & { path: string })[]): PickItem[] {
   return rows.map(({ path, ...r }) => (seen.get(said(r))! > 1 ? { ...r, sub: r.sub ? `${r.sub} · ${path}` : path } : r))
 }
 
-// Two routes that render one page component (`/`, and a `/demo/new` that opens a dialog as the page mounts) are one page.
-// It renders from the route that lists the most; on a tie, from a route that passes the page no props (the plain one, not
-// a demo of it), then the first in the router. Another route of it folds in when everything it lists is listed there, and
-// its path and slug then open that page. A route that lists something more stays a page of its own, with only what it
-// adds: a set or state the main page lists is listed there once. Then every page gets a slug of its own (uniqueSlugs).
+// Two routes that render one page component (`/`, and a `/demo/new` that opens a dialog as the page mounts) are one
+// page. It renders from the route that lists the most; on a tie, from a route that passes the page no props (the plain
+// one, not a demo of it), then the first in the router. Another route of it folds in when everything it lists is listed
+// there, and its path and slug then open that page. A route that lists something more stays a page of its own, with
+// only the states it adds (oncePerSet lists each set once). Then every page gets a slug of its own (uniqueSlugs).
 export function foldRoutes(pages: PageModel[], recordOf: (p: PageModel) => { component?: unknown; props?: unknown } | undefined): PageModel[] {
   const plain = (p: PageModel) => (recordOf(p)?.props ? 0 : 1)
   const keys = (p: PageModel) => [...p.sets.map((s) => `v:${s.key}`), ...p.states.map((s) => `s:${s.key}`)]
@@ -62,7 +62,7 @@ export function foldRoutes(pages: PageModel[], recordOf: (p: PageModel) => { com
       const aliases = [...p.aliases, ...(folded.get(p) ?? [])]
       if (m === p) return { ...p, aliases }
       const onMain = (s: { key: string }, list: { key: string }[]) => list.some((x) => x.key === s.key)
-      return { ...p, aliases, main: m.path, sets: p.sets.filter((s) => !onMain(s, m.sets)), states: p.states.filter((s) => !onMain(s, m.states)) }
+      return { ...p, aliases, main: m.path, states: p.states.filter((s) => !onMain(s, m.states)) }
     }),
   )
 }
@@ -86,6 +86,36 @@ function uniqueSlugs(pages: PageModel[]): PageModel[] {
   })
 }
 
+// Each set on one page, however many draw it (a component in every page's shell): a component's main page first, then
+// the first in the router. Every other page that draws it is kept in its `also`, so a link or a pin made there finds
+// it.
+export function oncePerSet(pages: PageModel[]): PageModel[] {
+  const host = new Map<string, PageSet>()
+  const kept = new Map<PageModel, PageSet[]>()
+  for (const p of mainFirst(pages)) {
+    const own: PageSet[] = []
+    for (const s of p.sets) {
+      const was = host.get(s.tag)
+      if (was) was.also.push({ path: p.path, slug: p.slug }, ...p.aliases)
+      else {
+        const set = { ...s, also: [...s.also] }
+        host.set(s.tag, set)
+        own.push(set)
+      }
+    }
+    kept.set(p, own)
+  }
+  return pages.map((p) => ({ ...p, sets: kept.get(p)! }))
+}
+// A component's main page before the routes that add to it, each in router order.
+export const mainFirst = <P extends { main?: string }>(pages: P[]) => [...pages.filter((x) => !x.main), ...pages.filter((x) => x.main)]
+
+// The page that lists a set another page also draws (named by its path or slug), and the set; `which` picks one set.
+function hostOf(pages: PageModel[], at: (a: { path: string; slug: string }) => boolean, which: (s: PageSet) => boolean = () => true) {
+  for (const page of pages) for (const set of page.sets) if (which(set) && set.also.some(at)) return { page, set }
+  return null
+}
+
 const suffixed = (slug: string, path: string) => `${slug}-${slugOf(path) || 'home'}`
 // Whether `slug` may name the page of route `path`, whose title slug is `was`, before uniqueSlugs has run: `was`, or the
 // slug uniqueSlugs would rename it to.
@@ -97,16 +127,18 @@ export function mayName(slug: string, was: string, path: string) {
 // The page a `set:` or `opt:` link names: by slug, else by an old slug it kept, and of those the one that lists the set.
 function pageWithSet(pages: PageModel[], slug: string, key: string) {
   const named = [...pages.filter((p) => p.slug === slug), ...pages.filter((p) => p.slug !== slug && p.aliases.some((a) => a.slug === slug))]
-  return named.find((p) => p.sets.some((s) => s.key === key)) ?? named[0]
+  return named.find((p) => p.sets.some((s) => s.key === key)) ?? hostOf(pages, (a) => a.slug === slug, (s) => s.key === key)?.page ?? named[0]
 }
 const byPath = (pages: PageModel[], path: string) => pages.find((p) => p.path === path) ?? pages.find((p) => p.aliases.some((a) => a.path === path))
-const mainOf = (pages: PageModel[], p: PageModel | undefined) => (p?.main ? pages.find((x) => x.path === p.main) : undefined)
 
-// The view that shows a set of a route: its page's, or the main page's when the set is listed there.
-export function setView(pages: PageModel[], path: string, key: string): string | null {
+// The view that shows a set the live page draws, by its page key (`scope`, '' outside every page) and key: on the page
+// of route `path`, or the page that lists it. The canvas may list it under another key ("Layout 2").
+export function setView(pages: PageModel[], path: string, scope: string, key: string): string | null {
+  const drawn = (s: PageSet) => s.drawn.key === key && (s.scope === '') === (scope === '')
   const here = byPath(pages, path)
-  const page = here?.sets.some((s) => s.key === key) ? here : mainOf(pages, here)
-  return page ? `set:${page.slug}/${key}` : null
+  const mine = here?.sets.find(drawn)
+  const found = mine && here ? { page: here, set: mine } : hostOf(pages, (a) => a.path === path, drawn)
+  return found ? `set:${found.page.slug}/${found.set.key}` : null
 }
 
 // A value that names nothing the canvas has (an old `state:` link) is no pick, and the canvas shows its default view.
@@ -132,12 +164,13 @@ export function parsePick(raw: string, pages: PageModel[]): Pick | null {
   return null
 }
 
-// First open with nothing remembered: the current page's first set (or its main page's, when this route of it adds
-// none), else the current page, else the first item.
+// First open with nothing remembered: the current page's first set (or the first it draws that another page lists),
+// else the current page, else the first item.
 export function fallbackPick(pages: PageModel[], path: string): string | null {
   const here = byPath(pages, path)
-  const withSets = here?.sets.length ? here : mainOf(pages, here)
-  if (withSets?.sets.length) return `set:${withSets.slug}/${withSets.sets[0].key}`
+  if (here?.sets.length) return `set:${here.slug}/${here.sets[0].key}`
+  const drawn = here && hostOf(pages, (a) => a.path === path || a.path === here.path)
+  if (drawn) return `set:${drawn.page.slug}/${drawn.set.key}`
   if (here?.states.length) return `page:${here.path}`
   return pickItems(pages)[0]?.value ?? null
 }

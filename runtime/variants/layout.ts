@@ -1,9 +1,10 @@
 // The canvas world for one pick: one grid of tiles in canvas units (CSS px at 100% zoom). It is computed
 // once per view, window size and panel state, with the largest gaps it needs, and zoom never touches it.
-import { defaultOf, type DGroup, type Opt } from './state'
+import { defaultOf, idOf, type DGroup, type Opt } from './state'
 import { MIN_ZOOM } from './panzoom'
 import type { Pick } from './picker'
 import type { Crop } from './snapshot'
+import type { How, Tag } from './hosts'
 import { layoutTree, parentsOf } from './tree'
 
 export const GAP = 48
@@ -31,8 +32,28 @@ export type PageModel = {
   // A route that lists more than its component's main page: that page's path. What both list is on the main page only.
   main?: string
   states: StateInfo[]
-  sets: { key: string; label: string; name: string; file: string; options: Opt[]; meta: Crop | null }[]
+  sets: PageSet[]
 }
+// A set is listed on one page only (picker.ts oncePerSet), under `key`, unique on that page, and its picks go under
+// page key `scope` on the live page. `drawn`: how its tiles' render knows it, its page key ('' outside every page, or
+// drawn on its own), key and label. `tag` is its file and name (state.ts rowOf), `also` the other pages that draw it.
+// `hidden`: a tag no page drew as the canvas opened, listed from the source, and `how` its tiles draw it once found
+// (hosts.ts).
+export type PageSet = {
+  key: string
+  label: string
+  name: string
+  file: string
+  options: Opt[]
+  meta: Crop | null
+  scope: string
+  tag: string
+  also: { path: string; slug: string }[]
+  drawn: { at: string; key: string; label: string }
+  hidden?: { tag: Tag; reached: boolean; unvisited: boolean; how?: How }
+}
+// A set's id in its tiles' render (state.ts setId).
+export const refOf = (s: PageSet) => idOf(s.drawn.at, s.drawn.key)
 export type TileBox = {
   id: string
   cacheId: string
@@ -52,6 +73,8 @@ export type TileBox = {
   stateKey?: string
   stateLabel?: string
   setKey?: string
+  // The set's id in the tile's render (refOf).
+  setRef?: string
   setLabel?: string
   // A state tile of one option's component states: the option the page is pinned to, by value and by label. It is clipped
   // to the set's box, as a set tile is.
@@ -94,7 +117,7 @@ export type LayoutCtx = {
   vp: { w: number; h: number }
   phone: boolean
   // The size of one option's own set box once it has been drawn.
-  sizeOf: (cacheId: string, setKey: string) => { w: number; h: number; card?: string } | null
+  sizeOf: (cacheId: string, setRef: string) => { w: number; h: number; card?: string } | null
   // The states a drawn page declared, by tile: null until it is drawn, 'error' when it could not be.
   statesOf: (cacheId: string) => StateInfo[] | 'error' | null
 }
@@ -139,6 +162,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
       author: o.author,
       kind: 'set' as const,
       setKey: set.key,
+      setRef: refOf(set),
       setLabel: set.label,
       setName: set.name,
       setFile: set.file,
@@ -156,7 +180,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
     if (!set || !opt) return []
     // Its own drawings: a state tile shows the set at its full height, the set view's tile as the page shows it.
     const cacheId = fullOptionId(p.path, set.key, opt.value)
-    const pin = { setKey: set.key, setLabel: set.label, setOption: opt.value, setOptionLabel: opt.label, meta: set.meta ?? undefined }
+    const pin = { setKey: set.key, setRef: refOf(set), setLabel: set.label, setOption: opt.value, setOptionLabel: opt.label, meta: set.meta ?? undefined }
     const found = ctx.statesOf(cacheId)
     // Declared nothing: no tiles, and the canvas says so. Until the option has been drawn once (or if it cannot be), there
     // is this one tile: the option as it is.
@@ -196,7 +220,7 @@ function runsOf(descs: Desc[]) {
 // says so (`card`).
 export type Dim = { w: number; h: number; card?: string }
 function dimsOf(descs: Desc[], ctx: LayoutCtx): Dim[] {
-  const sizes = descs.map((d) => (d.setKey ? ctx.sizeOf(d.cacheId, d.setKey) : null))
+  const sizes = descs.map((d) => (d.setKey ? ctx.sizeOf(d.cacheId, d.setRef!) : null))
   const known = sizes.every((s, i) => s || !descs[i].setKey)
   return descs.map((d, i) => {
     if (!d.setKey) return { w: ctx.win.w, h: ctx.win.h }

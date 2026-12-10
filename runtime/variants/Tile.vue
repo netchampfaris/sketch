@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// One tile: the drawing in a box, a caption under it. The drawing is a snapshot (static DOM, only while near
-// the view), a gray box while undrawn, an error box, or a live render. Sizes that stay on screen at any zoom
-// use `--ls`, so zooming only scales the layout.
+// One tile: the drawing in a box, a caption under it. The drawing is a snapshot (static DOM, only while near the view),
+// a gray box while undrawn, an error box, a note that its set needs its page, or a live render. Sizes that stay on
+// screen at any zoom use `--ls`, so zooming only scales the layout.
 import { computed, nextTick, ref, watch } from 'vue'
 import { useIntersectionObserver } from '@vueuse/core'
 import { Avatar, Badge, Button } from 'frappe-ui'
@@ -27,6 +27,7 @@ const props = defineProps<{
 // `resize`: the live tile's set changed size (something expanded, a state switched), so the grid can follow it.
 const emit = defineEmits<{
   activate: [e: MouseEvent | KeyboardEvent]
+  'open-page': []
   near: [near: boolean]
   resize: [size: { w: number; h: number; card?: string } | null]
 }>()
@@ -83,7 +84,7 @@ function onAnchor(box: Crop | null) {
 const rect = computed(() => {
   if (!isSet.value) return { x: 0, y: 0, w: props.win.w, h: props.win.h }
   if (props.live && liveBox.value) return liveBox.value
-  const own = props.snap && !props.snap.error ? props.snap.sets.find((s) => s.key === props.tile.setKey) : null
+  const own = props.snap && !props.snap.error ? props.snap.sets.find((s) => s.id === props.tile.setRef) : null
   return own ?? props.tile.meta ?? { x: 0, y: 0, w: props.tile.w - margin.value * 2, h: props.tile.h - margin.value * 2 }
 })
 // The live tile's ⋯: its menu (Make default, Open page, Keep only this, Delete variant) is the Viewer shell's
@@ -117,7 +118,7 @@ const shift = computed(() => ({ transform: `translate(${-rect.value.x}px, ${-rec
 // The snapshot sits where it was drawn, whatever the live set does meanwhile.
 const snapShift = computed(() => {
   if (!isSet.value || !props.snap || props.snap.error) return shift.value
-  const own = props.snap.sets.find((s) => s.key === props.tile.setKey) ?? props.tile.meta
+  const own = props.snap.sets.find((s) => s.id === props.tile.setRef) ?? props.tile.meta
   return own ? { transform: `translate(${-own.x}px, ${-own.y}px)` } : shift.value
 })
 
@@ -207,7 +208,7 @@ watch(
              very same drawing: rebuilt, it would replay its opening animations. Opacity, as the lift's shown parts override
              visibility. -->
         <div
-          v-if="snap && !snap.error && near"
+          v-if="snap && !snap.error && !snap.needsPage && near"
           class="absolute left-0 top-0 size-0"
           :style="{ ...snapShift, opacity: live && sandbox && painted ? 0 : undefined }"
         >
@@ -227,11 +228,20 @@ watch(
           class="absolute left-0 top-0 size-0 cursor-auto"
           :style="{ ...shift, opacity: painted ? undefined : 0, pointerEvents: painted ? undefined : 'none' }"
         >
-          <Frame mode="live" :app="app" :path="tile.path" :w="win.w" :h="win.h" :sandbox="sandbox" :target-set="tile.setKey" :grow="!!tile.setOption" @anchor="onAnchor" @painted="painted = true" />
+          <Frame mode="live" :app="app" :path="tile.path" :w="win.w" :h="win.h" :sandbox="sandbox" :target-ref="tile.setRef" :grow="!!tile.setOption" @anchor="onAnchor" @painted="painted = true" />
         </div>
       </div>
       <template v-if="!(live && sandbox)">
         <div v-if="!snap" class="absolute inset-0 bg-surface-gray-2" />
+        <div v-else-if="snap.needsPage" class="absolute inset-0 flex items-center justify-center bg-surface-gray-1">
+          <div
+            class="flex flex-col items-center gap-2 px-2 text-center"
+            :style="{ width: 'calc(100% * var(--z))', transform: 'scale(var(--inv))' }"
+          >
+            <span class="text-sm text-ink-gray-6">This switcher needs its page to show</span>
+            <Button v-if="snap.needsPage.known" size="sm" label="Open page" @click.stop="emit('open-page')" />
+          </div>
+        </div>
         <div v-else-if="snap.error" class="absolute inset-0 flex items-center justify-center bg-surface-gray-2">
           <div
             class="flex flex-col items-center gap-1 px-2 text-center"

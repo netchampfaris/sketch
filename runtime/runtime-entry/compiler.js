@@ -43,6 +43,8 @@ export async function compileSFC(filename, source) {
   // Ticket 05: check parse errors before compileScript, or a broken template
   // compiles into a component that renders wrong instead of failing.
   if (errors.length) return { code: '', css: '', blocks: [], errors: errors.map((e) => fmt(filename, e)) }
+  // Read before compileScript, which transforms the template's AST in place (a v-if element becomes a branch).
+  const variants = variantsIn(descriptor.template)
 
   const hasTS =
     descriptor.script?.lang === 'ts' || descriptor.scriptSetup?.lang === 'ts'
@@ -94,7 +96,55 @@ export async function compileSFC(filename, source) {
   code += 'export default __sfc__\n'
   // Custom blocks (`<variant … />`) are metadata; the compiler skips them, the Viewer reads them.
   const blocks = descriptor.customBlocks.map((b) => ({ type: b.type, attrs: { ...b.attrs } }))
-  return { code, css, blocks, errors: [] }
+  return { code, css, blocks, variants, errors: [] }
+}
+
+// Every `<Variants>` element the template writes, for the canvas's list of sets (runtime/variants/hosts.ts): its name
+// (null when bound to anything but text), `default` and `branches` when written as text, its slot names, and offsets in
+// the file: the element, the template's content, and the v-if, v-else or v-show on the element itself, so the Viewer
+// can draw the tag on its own.
+function variantsIn(template) {
+  const out = []
+  const walk = (node) => {
+    if (node.type === ELEMENT && (node.tag === 'Variants' || node.tag === 'variants')) out.push(variantOf(node, template))
+    for (const child of node.children ?? []) walk(child)
+  }
+  if (template?.ast) walk(template.ast)
+  return out
+}
+
+const ELEMENT = 1
+const ATTRIBUTE = 6
+const DIRECTIVE = 7
+const SHOWN_IF = new Set(['if', 'else-if', 'else', 'show'])
+const span = (n) => [n.loc.start.offset, n.loc.end.offset]
+
+function variantOf(node, template) {
+  const slots = node.children
+    .filter((c) => c.type === ELEMENT && c.tag === 'template')
+    .flatMap((c) => c.props.filter((p) => p.type === DIRECTIVE && p.name === 'slot' && p.arg?.isStatic).map((p) => p.arg.content))
+    .filter((name) => name !== 'default')
+  return {
+    name: textOf(node, 'name'),
+    default: textOf(node, 'default') ?? undefined,
+    branches: textOf(node, 'branches') ?? undefined,
+    slots,
+    at: span(node),
+    template: span(template),
+    shownIf: node.props.filter((p) => p.type === DIRECTIVE && SHOWN_IF.has(p.name)).map(span),
+  }
+}
+
+// An attribute's text: written, or bound to a plain string (`:name="'Inbox'"`). Null otherwise.
+function textOf(node, name) {
+  for (const p of node.props) {
+    if (p.type === ATTRIBUTE && p.name === name) return p.value?.content ?? ''
+    if (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.isStatic && p.arg.content === name) {
+      const text = p.exp?.content.trim().match(/^(['"`])([^'"`$]*)\1$/)
+      return text ? text[2] : null
+    }
+  }
+  return null
 }
 
 function fmt(filename, e) {
