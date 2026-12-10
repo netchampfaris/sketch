@@ -10,7 +10,7 @@ The rules this file holds:
 - The exact username first, then people the owner knows, then username matches,
   then name matches, alphabetical within each.
 - Never the owner, a disabled user, Administrator or Guest, and never an email.
-- Editors of this prototype come back flagged.
+- Editors of this prototype come back flagged, and last.
 - The owner of the prototype only. A Guest never reaches it.
 """
 
@@ -123,8 +123,20 @@ class PeopleSearchCase(IntegrationTestCase):
 		with set_user(self.owner):
 			api.invite_editor(self.doc.slug, "zqexab")
 
-		rows = {row["username"]: row["editor"] for row in self.search("zqexa")}
-		self.assertEqual(rows, {"zqexa": False, "zqexab": True, "yyplain": False})
+		rows = [(row["username"], row["editor"]) for row in self.search("zqexa")]
+		self.assertEqual(rows, [("zqexa", False), ("yyplain", False), ("zqexab", True)])
+
+	def test_editors_rank_last_even_when_known_or_exact(self):
+		with set_user(self.owner):
+			api.invite_editor(self.doc.slug, "zqexfriend")
+			api.invite_editor(self.doc.slug, "zqexa")
+
+		# zqexfriend is known and zqexa is an exact match, but both are in already: they give their rows up.
+		self.assertEqual(
+			self.usernames("zqex"),
+			["zqexboss", "zqextalker", "zqexab", "yyplain", "zqexa", "zqexfriend"],
+		)
+		self.assertEqual(self.usernames("zqexa"), ["zqexab", "yyplain", "zqexa"])
 
 	def test_like_wildcards_are_literal(self):
 		self.assertEqual(self.search("zq%"), [])

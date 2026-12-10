@@ -181,13 +181,18 @@ _KNOWN = """(
 )"""
 
 
+#: True for an editor of the Prototype being shared.
+_INVITED = "u.name in (select e.user from `tabSketch Prototype Editor` e where e.prototype = %(prototype)s)"
+
+
 def search(doc, query: str) -> list[dict]:
 	"""Up to six people whose username, or a word of whose name, starts with `query`. Owner only, by the caller.
 
 	The exact username comes first, then people the owner already knows, then
 	other username matches, then name matches, each alphabetical by username.
-	The owner is left out, and the editors of `doc` come back with `editor` set,
-	so the dialog shows them as already in. Never an email.
+	Editors of `doc` come last, with `editor` set, so the dialog shows them as
+	already in without taking a row from someone who can still be invited. The
+	owner is left out. Never an email.
 	"""
 	query = (query or "").strip().lstrip("@").lower()[:MAX_QUERY]
 	if len(query) < MIN_QUERY:
@@ -196,16 +201,17 @@ def search(doc, query: str) -> list[dict]:
 	prefix = _escape_like(query) + "%"
 	rows = frappe.db.sql(
 		f"""
-		select u.name, u.username, u.full_name, u.user_image
+		select u.username, u.full_name, u.user_image, {_INVITED} as editor
 		from `tabUser` u
 		where u.enabled = 1 and cast(u.username as binary) regexp %(shape)s
 			and u.name not in ('Administrator', 'Guest', %(owner)s)
 			and (u.username like %(prefix)s or u.full_name like %(prefix)s or u.full_name like %(word)s)
-		order by u.username = %(query)s desc, {_KNOWN} desc, u.username like %(prefix)s desc, u.username
+		order by {_INVITED}, u.username = %(query)s desc, {_KNOWN} desc, u.username like %(prefix)s desc, u.username
 		limit {MAX_RESULTS}
 		""",
 		{
 			"owner": doc.owner,
+			"prototype": doc.name,
 			"query": query,
 			"prefix": prefix,
 			"word": "% " + prefix,
@@ -214,13 +220,12 @@ def search(doc, query: str) -> list[dict]:
 		},
 		as_dict=True,
 	)
-	invited = set(frappe.get_all(EDITOR, filters={"prototype": doc.name}, pluck="user"))
 	return [
 		{
 			"username": row.username,
 			"full_name": (row.full_name or "").strip() or row.username,
 			"user_image": row.user_image or "",
-			"editor": row.name in invited,
+			"editor": bool(row.editor),
 		}
 		for row in rows
 	]
