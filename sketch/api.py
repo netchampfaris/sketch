@@ -728,13 +728,16 @@ def prototype_revision(slug: str) -> dict:
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def sign_in_to_comment(back: str = "/") -> None:
-	"""Send a signed-out visitor to the login page and bring them back to `back`.
+	"""Send a signed-out visitor to sign in and bring them back to `back`.
 
 	The Viewer's "Sign in to comment" button comes here, so the path to come
 	back to is checked and remembered on the server, in the same
 	`sketch_after_login` cookie login reads (sketch/www/sketch.py). Only a path
 	into a Prototype is remembered; anything else is dropped and the visitor
 	lands where login normally sends them.
+
+	It goes where every other Sign in goes: the provider's own page when the
+	site has one, else /login (`_sign_in_location`, with its loop guard).
 	"""
 	from sketch.www import sketch as sketch_page
 
@@ -742,7 +745,7 @@ def sign_in_to_comment(back: str = "/") -> None:
 		sketch_page._remember_path(back)
 
 	frappe.local.response["type"] = "redirect"
-	frappe.local.response["location"] = sketch_page.LOGIN_PATH
+	frappe.local.response["location"] = sketch_page._sign_in_location(frappe.local.request)
 
 
 @frappe.whitelist(allow_guest=True)
