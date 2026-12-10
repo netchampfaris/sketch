@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, Button, PageHeader } from 'frappe-ui'
 import {
   List,
   ListCell,
@@ -13,7 +13,7 @@ import { currency, expenses } from '../data'
 
 <template>
   <PageHeader>
-    <PageHeaderTitle>Expenses</PageHeaderTitle>
+    <Breadcrumbs :items="[{ label: 'Expenses' }]" />
     <div class="flex items-center gap-2">
       <Button variant="solid" label="Add transaction" icon-left="lucide-plus" />
     </div>

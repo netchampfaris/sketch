@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Avatar, Badge, Button, PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Avatar, Badge, Breadcrumbs, Button, PageHeader } from 'frappe-ui'
 import {
   List,
   ListCell,
@@ -42,7 +42,7 @@ const rows = computed(() => {
 
 <template>
   <PageHeader>
-    <PageHeaderTitle title="Customers" />
+    <Breadcrumbs :items="[{ label: 'Customers' }]" />
     <div class="flex items-center gap-2">
       <Button label="Filter" icon-left="lucide-list-filter" />
       <Button variant="solid" label="New customer" icon-left="lucide-plus" />

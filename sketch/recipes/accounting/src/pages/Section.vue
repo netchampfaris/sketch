@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, PageHeader } from 'frappe-ui'
 import EmptySection from '../components/EmptySection.vue'
 import { metaFor } from '../data'
 
@@ -12,7 +12,7 @@ const meta = computed(() => metaFor(props.itemKey))
 
 <template>
   <PageHeader>
-    <PageHeaderTitle>{{ meta.label }}</PageHeaderTitle>
+    <Breadcrumbs :items="[{ label: meta.label }]" />
   </PageHeader>
 
   <EmptySection :label="meta.label" :icon="meta.icon" />
