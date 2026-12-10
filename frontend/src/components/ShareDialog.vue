@@ -7,8 +7,7 @@
  *
  * An invited person's agent adds variants to the owner's prototype, next to
  * the owner's own. It cannot change anything else, and the owner's agent
- * keeps the whole tree. The list below says so in one line while nobody is
- * invited yet, and goes quiet after that.
+ * keeps the whole tree.
  *
  * Each editor row ends in a role column, "Editor" with a menu that holds
  * Remove, the way a share dialog elsewhere reads. The owner's row says "Owner"
@@ -308,8 +307,8 @@ async function copyLink(): Promise<void> {
               :filterable="false"
               :open-on-click="false"
               class="min-w-0 flex-1"
-              label="Invite by GitHub username"
-              placeholder=""
+              label="Invite people"
+              placeholder="GitHub username"
               autocapitalize="off"
               spellcheck="false"
               @update:open="listOpen = $event"
@@ -348,7 +347,7 @@ async function copyLink(): Promise<void> {
           -->
           <div class="grid">
             <p class="col-start-1 row-start-1 text-xs text-ink-gray-5" :class="problem ? 'invisible' : ''">
-              Editors' variants run as code in your prototype. Invite people you trust.
+              Invite people you trust.
             </p>
             <ErrorMessage v-if="problem" class="col-start-1 row-start-1 !text-xs" :message="problem" />
           </div>
@@ -404,9 +403,6 @@ async function copyLink(): Promise<void> {
               </span>
             </li>
           </ul>
-          <p v-if="!editors.length" class="text-p-sm text-ink-gray-5">
-            Invite people to add their own variants. They can't change yours.
-          </p>
         </div>
 
         <Switch
