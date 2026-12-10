@@ -198,13 +198,20 @@ def search(doc, query: str) -> list[dict]:
 		f"""
 		select u.name, u.username, u.full_name, u.user_image
 		from `tabUser` u
-		where u.enabled = 1 and ifnull(u.username, '') != ''
+		where u.enabled = 1 and cast(u.username as binary) regexp %(shape)s
 			and u.name not in ('Administrator', 'Guest', %(owner)s)
 			and (u.username like %(prefix)s or u.full_name like %(prefix)s or u.full_name like %(word)s)
 		order by u.username = %(query)s desc, {_KNOWN} desc, u.username like %(prefix)s desc, u.username
 		limit {MAX_RESULTS}
 		""",
-		{"owner": doc.owner, "query": query, "prefix": prefix, "word": "% " + prefix},
+		{
+			"owner": doc.owner,
+			"query": query,
+			"prefix": prefix,
+			"word": "% " + prefix,
+			# Only names `find_user` accepts: a Desk user's scrubbed name such as mary_ann could not be invited.
+			"shape": f"^{USERNAME.pattern}$",
+		},
 		as_dict=True,
 	)
 	invited = set(frappe.get_all(EDITOR, filters={"prototype": doc.name}, pluck="user"))

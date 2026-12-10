@@ -35,6 +35,9 @@ class PeopleSearchCase(IntegrationTestCase):
 		cls.talker = cls.user("pstalk", "zqextalker")
 		cls.named = cls.user("psnamed", "yyplain", full_name="Ada Zqexa Lovelace")
 		cls.gone = cls.user("psgone", "zqexgone")
+		# A Desk user's username is their scrubbed first name, which no Sketch username can be.
+		cls.desk = cls.user("psdesk", "zqexdesk")
+		frappe.db.set_value("User", cls.desk, "username", "zqex_desk")
 		frappe.db.set_value("User", cls.gone, "enabled", 0)
 		frappe.db.commit()
 
@@ -100,6 +103,10 @@ class PeopleSearchCase(IntegrationTestCase):
 			self.user(f"psmany{i}", f"zqmany{i}")
 
 		self.assertEqual(self.usernames("zqmany"), [f"zqmany{i}" for i in range(6)])
+
+	def test_leaves_out_usernames_an_invite_would_refuse(self):
+		self.assertNotIn("zqex_desk", self.usernames("zqex"))
+		self.assertEqual(self.search("zqex_"), [])
 
 	def test_leaves_out_the_owner_disabled_users_and_administrator(self):
 		self.assertEqual(self.usernames("zqow"), [])
