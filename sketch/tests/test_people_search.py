@@ -104,6 +104,13 @@ class PeopleSearchCase(IntegrationTestCase):
 
 		self.assertEqual(self.usernames("zqmany"), [f"zqmany{i}" for i in range(6)])
 
+		# Editors are left out before the six are counted, so six people who can be invited still come back.
+		with set_user(self.owner):
+			api.invite_editor(self.doc.slug, "zqmany0")
+			api.invite_editor(self.doc.slug, "zqmany1")
+
+		self.assertEqual(self.usernames("zqmany"), [f"zqmany{i}" for i in range(2, 8)])
+
 	def test_leaves_out_usernames_an_invite_would_refuse(self):
 		self.assertNotIn("zqex_desk", self.usernames("zqex"))
 		self.assertEqual(self.search("zqex_"), [])
