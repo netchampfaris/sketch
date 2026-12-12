@@ -4,7 +4,7 @@
 // screen at any zoom use `--ls`, so zooming only scales the layout.
 import { computed, nextTick, ref, watch } from 'vue'
 import { useIntersectionObserver } from '@vueuse/core'
-import { Avatar, Badge, Button } from 'frappe-ui'
+import { Avatar, Badge, Button, Tooltip } from 'frappe-ui'
 import { avatarTheme } from '../shared/avatarTheme'
 import { bridge } from './bridge'
 import { isNew } from './badges'
@@ -40,13 +40,16 @@ const LABEL_WIDTH = computed(() =>
 )
 // How far a name truncates before a badge gives way: about four letters and the ellipsis.
 const NAME_FLOOR = '3.5em'
-// The tile's width as the labels see it, and the live tile's ⋯ at its right edge. The name stops short of the ⋯ (never under
-// 80px), so only a name that is long runs on past the card.
+// The tile's width as the labels see it, and the live tile's buttons at its right edge: Open page, and the ⋯ beside it on a
+// set's option (the only tile whose menu holds anything: States). The name stops short of them (never under 80px), so only
+// a name that is long runs on past the card.
 const edge = computed(() => `calc(${props.tile.w}px / var(--ls))`)
+const hasMenu = computed(() => props.tile.kind === 'set' && !!props.tile.option)
+const buttonsW = computed(() => (hasMenu.value ? 56 : 28))
 // A tree's labels can be narrower than 160px, so there the room is taken from the row's own width.
 const nameRoom = computed(() => {
   if (!props.live) return '0px'
-  return props.tile.tree ? `max(0px, calc(100% - max(${edge.value} - 28px, 80px)))` : `calc(max(${edge.value}, 160px) - max(${edge.value} - 28px, 80px))`
+  return props.tile.tree ? `max(0px, calc(100% - max(${edge.value} - ${buttonsW.value}px, 80px)))` : `calc(max(${edge.value}, 160px) - max(${edge.value} - ${buttonsW.value}px, 80px))`
 })
 
 const box = ref<HTMLElement | null>(null)
@@ -87,7 +90,7 @@ const rect = computed(() => {
   const own = props.snap && !props.snap.error ? props.snap.sets.find((s) => s.id === props.tile.setRef) : null
   return own ?? props.tile.meta ?? { x: 0, y: 0, w: props.tile.w - margin.value * 2, h: props.tile.h - margin.value * 2 }
 })
-// The live tile's ⋯: its menu (Make default, Open page, Keep only this, Delete variant) is the Viewer shell's
+// The live tile's ⋯: its menu (Make default, States, Keep only this, Delete variant) is the Viewer shell's
 // (runtime/shell/TileMenu.vue), which knows who is reading and saves over the session. The ⋯ only says where it is.
 function askMenu(e: MouseEvent) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -133,7 +136,7 @@ watch(
   <div class="group/tile absolute" :data-tile-id="tile.id" :style="{ left: tile.x + 'px', top: tile.y + 'px', width: tile.w + 'px', height: tile.h + 'px' }">
     <!-- The labels are laid out at 1x and scaled to their on-screen size (never larger than at the fit zoom), so a row
          wraps by what the eye sees. Above the tile: number, name, Default and New on the left; on the live tile, its ⋯ on
-         the right, holding Make default (owner), Open page, States, Keep only this, Delete variant. Under it: on a teammate's
+         the right, holding Make default (owner), States, Keep only this, Delete variant, with Open page as its own button beside it. Under it: on a teammate's
          option, their face and "by Arohi" (the owner's own options say nothing there). Other tiles keep that row empty, so tiles line up. -->
     <div
       class="absolute bottom-full left-0 origin-bottom-left text-p-sm"
@@ -149,20 +152,23 @@ watch(
           <Badge v-if="tile.isDefault" class="shrink-0" label="Default" theme="gray" variant="subtle" size="sm" />
           <Badge v-if="tile.author && tile.option && isNew(tile.option)" class="shrink-0" label="New" theme="blue" variant="subtle" size="sm" />
         </span>
-        <Button
-          v-if="live"
-          class="absolute top-1/2 shrink-0"
-          :style="{ left: `calc(${edge} + 6px)`, transform: 'translate(-100%, -50%)' }"
-          variant="ghost"
-          size="xs"
-          icon="lucide-ellipsis"
-          :loading="bridge.busyTile === tile.id"
-          :data-state="bridge.menuTile === tile.id ? 'open' : 'closed'"
-          :aria-expanded="bridge.menuTile === tile.id"
-          aria-label="Actions for this variant"
-          aria-haspopup="menu"
-          @click.stop="askMenu"
-        />
+        <div v-if="live" class="absolute top-1/2 flex shrink-0 items-center gap-1" :style="{ left: `calc(${edge} + 6px)`, transform: 'translate(-100%, -50%)' }">
+          <Tooltip text="Open page">
+            <Button variant="ghost" size="xs" icon="lucide-arrow-up-right" aria-label="Open page" @click.stop="emit('open-page')" />
+          </Tooltip>
+          <Button
+            v-if="hasMenu"
+            variant="ghost"
+            size="xs"
+            icon="lucide-ellipsis"
+            :loading="bridge.busyTile === tile.id"
+            :data-state="bridge.menuTile === tile.id ? 'open' : 'closed'"
+            :aria-expanded="bridge.menuTile === tile.id"
+            aria-label="Actions for this variant"
+            aria-haspopup="menu"
+            @click.stop="askMenu"
+          />
+        </div>
       </div>
     </div>
     <div

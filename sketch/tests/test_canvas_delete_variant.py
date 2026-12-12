@@ -330,6 +330,6 @@ class TestDeleteVariantOnTheCanvas(IntegrationTestCase):
 
 	def test_nobody_else_may_delete_the_owners_options(self):
 		for who in ("editor", "reader", "guest"):
-			self.assertIn("Open page", self.answer[who]["menu"], f"{who}\n{self.say()}")
+			self.assertIn("States", self.answer[who]["menu"], f"{who}\n{self.say()}")
 			self.assertNotIn("Delete variant", self.answer[who]["menu"], f"{who}\n{self.say()}")
 			self.assertEqual(self.answer[who]["key"], "", f"{who}\n{self.say()}")

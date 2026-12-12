@@ -155,11 +155,8 @@ try {
   await sleep(SETTLE_MS)
   await frame.locator('[data-tile-id] [data-tile]').first().click()
   await frame.locator('[data-live]').waitFor({ state: 'attached', timeout: BOOT_MS })
-  await frame.getByRole('button', { name: 'Actions for this variant' }).click()
-  // The shell's tile menu takes no press that began as it opened.
-  await page.getByRole('menuitem', { name: 'Open page' }).waitFor({ timeout: BOOT_MS })
-  await sleep(500)
-  await page.getByRole('menuitem', { name: 'Open page' }).click()
+  // Open page is the live tile's own button, beside the ⋯.
+  await frame.getByRole('button', { name: 'Open page' }).click()
   await frame.locator('[data-sketch-ui="canvas"]').waitFor({ state: 'detached', timeout: BOOT_MS })
   await sleep(SETTLE_MS)
   const texts = () => frame.evaluate(() => [...document.querySelectorAll('.account-style')].filter((d) => !d.closest('[data-sketch-ui]')).map((d) => d.textContent))
