@@ -2,7 +2,7 @@
 // The canvas: one collection at a time (a variant set, a page's states, or one option's component states), picked in "Show".
 // The grid is laid out once per view (see layout.ts); zoom and pan only transform it.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { useElementBounding, useElementSize, useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { Button, Tooltip } from 'frappe-ui'
 import Frame from './Frame.vue'
@@ -219,6 +219,24 @@ const onError = (msg: string) => pending?.(errorSnap(msg))
 const idle = () =>
   new Promise<void>((r) => ('requestIdleCallback' in window ? (window as any).requestIdleCallback(() => r(), { timeout: 250 }) : setTimeout(r, 16)))
 
+// A route written `component: () => import(...)` keeps its loader until the live router first visits it, and a render
+// (frame.ts) resolves a path without visiting it, so it would draw that page empty. Load every route the way the router
+// does on a visit (one that fails stays as it was), then put each page in router.options.routes too: discovery and
+// hosts.ts read each page and its file from there.
+async function loadLazyPages() {
+  const records = router.getRoutes()
+  const loaders = records.map((r) => ({ ...r.components }))
+  await Promise.all(records.map((r) => Promise.resolve({ matched: [r] } as any).then(loadRouteLocation).catch(() => {})))
+  const loaded = new Map<unknown, unknown>()
+  records.forEach((r, i) => Object.entries(loaders[i]).forEach(([k, c]) => c !== r.components?.[k] && loaded.set(c, r.components![k])))
+  const walk = (routes: any[]) =>
+    routes.forEach((r) => {
+      if (loaded.has(r.component)) r.component = loaded.get(r.component)
+      if (r.children) walk(r.children)
+    })
+  walk(router.options.routes as any[])
+}
+
 async function discover() {
   const key = `${win.w}x${win.h}`
   if (session.model && session.modelKey === key) {
@@ -226,6 +244,8 @@ async function discover() {
     pagesModel.value = session.model
     return
   }
+  await loadLazyPages()
+  if (!alive) return
   const records = (router.options.routes as any[]).filter((r) => r.component && !r.path.includes(':'))
   let pages: PageModel[] = []
   const drawn: Snap[] = []
