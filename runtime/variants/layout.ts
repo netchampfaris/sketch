@@ -97,6 +97,11 @@ export type TileBox = {
   tree?: boolean
   // The set draws its own card (lift.ts `ownCard`): its corner radius. The tile drops its frame and shows it as it is.
   card?: string
+  // A set whose options change the page elsewhere: the part of the page every tile of the set shows (zoom.ts), in
+  // place of the set's own box. `at`: the page its tiles draw, when it is not `path` (a set outside every page that
+  // changes nothing on the page it is listed on).
+  zoom?: Crop
+  at?: string
   x: number
   y: number
   w: number
@@ -120,10 +125,16 @@ export type LayoutCtx = {
   sizeOf: (cacheId: string, setRef: string) => { w: number; h: number; card?: string } | null
   // The states a drawn page declared, by tile: null until it is drawn, 'error' when it could not be.
   statesOf: (cacheId: string) => StateInfo[] | 'error' | null
+  // The box a set's tiles share when its options change the page elsewhere, by its options' drawings (zoom.ts), and the
+  // page they draw when it is not the set's own.
+  zoomOf: (cacheIds: string[]) => Crop | null
+  zoomAt: (path: string, setKey: string) => string | undefined
 }
 
 // The drawing an option's own view reads its states from: the set at its full height.
 export const fullOptionId = (path: string, setKey: string, value: string) => `${path}|v|${setKey}|${value}|full`
+// A set option's drawing, on its own page or on page `at`.
+export const zoomCacheId = (path: string, setKey: string, value: string, at?: string) => `${path}|v|${setKey}|${value}${at ? `|@${at}` : ''}`
 
 export type Desc = Omit<TileBox, 'x' | 'y' | 'w' | 'h'>
 
@@ -152,9 +163,12 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
     const set = pick.page.sets.find((s) => s.key === pick.key)
     if (!set) return []
     const p = pick.page
+    const at = ctx.zoomAt(p.path, set.key)
+    const cacheOf = (o: Opt) => zoomCacheId(p.path, set.key, o.value, at)
+    const zoom = ctx.zoomOf(set.options.map(cacheOf)) ?? undefined
     return set.options.map((o, i) => ({
       id: `${p.path}|v|${set.key}|${o.value}`,
-      cacheId: `${p.path}|v|${set.key}|${o.value}`,
+      cacheId: cacheOf(o),
       ...base(p),
       caption: o.label,
       n: i + 1,
@@ -171,6 +185,8 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
       from: o.from,
       isDefault: o.value === defaultOf(set.options),
       meta: set.meta ?? undefined,
+      zoom,
+      at,
     }))
   }
   const p = pick.page
@@ -217,13 +233,14 @@ function runsOf(descs: Desc[]) {
 
 // Each tile's size: a set's own box (its real size only once every option has been drawn, so the grid settles once)
 // with the margin around it (none for a card that draws itself), else the whole window. A set that draws its own card
-// says so (`card`).
+// says so (`card`). A set zoomed to what its options change elsewhere is that part of the page, edge to edge.
 export type Dim = { w: number; h: number; card?: string }
 function dimsOf(descs: Desc[], ctx: LayoutCtx): Dim[] {
   const sizes = descs.map((d) => (d.setKey ? ctx.sizeOf(d.cacheId, d.setRef!) : null))
   const known = sizes.every((s, i) => s || !descs[i].setKey)
   return descs.map((d, i) => {
     if (!d.setKey) return { w: ctx.win.w, h: ctx.win.h }
+    if (d.zoom) return { w: d.zoom.w, h: d.zoom.h }
     const s = known ? sizes[i]! : d.meta ?? { w: 480, h: 320 }
     const m = s.card === undefined ? MARGIN : 0
     return { w: s.w + m * 2, h: s.h + m * 2, card: s.card }

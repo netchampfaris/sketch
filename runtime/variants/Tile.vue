@@ -83,6 +83,7 @@ function onAnchor(box: Crop | null) {
 }
 const rect = computed(() => {
   if (!isSet.value) return { x: 0, y: 0, w: props.win.w, h: props.win.h }
+  if (props.tile.zoom) return props.tile.zoom
   if (props.live && liveBox.value) return liveBox.value
   const own = props.snap && !props.snap.error ? props.snap.sets.find((s) => s.id === props.tile.setRef) : null
   return own ?? props.tile.meta ?? { x: 0, y: 0, w: props.tile.w - margin.value * 2, h: props.tile.h - margin.value * 2 }
@@ -97,7 +98,8 @@ function askMenu(e: MouseEvent) {
 // A set that draws its own card sits on the canvas as itself: its tile is the card's box, with no surface and no resting
 // border. Its shadow bleeds outside the tile, and the hover and live ring follows the card's corners.
 const bare = computed(() => props.tile.card !== undefined)
-const margin = computed(() => (isSet.value && !bare.value ? MARGIN : 0))
+// A tile zoomed to part of its page (zoom.ts) is that part of the page, edge to edge, as a page tile is.
+const margin = computed(() => (isSet.value && !bare.value && !props.tile.zoom ? MARGIN : 0))
 // The ring's width, in the canvas's own px: 1px on screen at any zoom, and 2px on the live tile, thinning to 1px as the
 // canvas zooms out.
 const ringWidth = computed(() => `calc(${props.live ? 'clamp(1px, 2px * var(--z), 2px)' : '1px'} * var(--inv))`)
@@ -117,7 +119,7 @@ const clip = computed(() => ({ left: margin.value + 'px', top: margin.value + 'p
 const shift = computed(() => ({ transform: `translate(${-rect.value.x}px, ${-rect.value.y}px)` }))
 // The snapshot sits where it was drawn, whatever the live set does meanwhile.
 const snapShift = computed(() => {
-  if (!isSet.value || !props.snap || props.snap.error) return shift.value
+  if (!isSet.value || !props.snap || props.snap.error || props.tile.zoom) return shift.value
   const own = props.snap.sets.find((s) => s.id === props.tile.setRef) ?? props.tile.meta
   return own ? { transform: `translate(${-own.x}px, ${-own.y}px)` } : shift.value
 })
@@ -217,7 +219,7 @@ watch(
             data-tile-drawing
             inert
             class="pointer-events-none"
-            :data-sketch-lift="snap.lifted ? '' : undefined"
+            :data-sketch-lift="snap.lifted && !tile.zoom ? '' : undefined"
             :style="{ width: win.w + 'px', height: win.h + 'px' }"
             v-html="snap.html"
           />
@@ -228,7 +230,7 @@ watch(
           class="absolute left-0 top-0 size-0 cursor-auto"
           :style="{ ...shift, opacity: painted ? undefined : 0, pointerEvents: painted ? undefined : 'none' }"
         >
-          <Frame mode="live" :app="app" :path="tile.path" :w="win.w" :h="win.h" :sandbox="sandbox" :target-ref="tile.setRef" :grow="!!tile.setOption" @anchor="onAnchor" @painted="painted = true" />
+          <Frame mode="live" :app="app" :path="tile.at ?? tile.path" :w="win.w" :h="win.h" :sandbox="sandbox" :target-ref="tile.setRef" :zoomed="!!tile.zoom" :grow="!!tile.setOption" @anchor="onAnchor" @painted="painted = true" />
         </div>
       </div>
       <template v-if="!(live && sandbox)">

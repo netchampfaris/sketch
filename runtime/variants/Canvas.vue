@@ -13,14 +13,15 @@ import { forget } from './badges'
 import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick, refOf } from './layout'
+import { fullOptionId, layoutPick, refOf, zoomCacheId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
 import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
-import { cache, errorSnap, needsPage, nextFrames, pagesModel, session } from './snapshot'
+import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, zoomPages } from './snapshot'
 import type { Snap } from './snapshot'
+import { sameOwn, zoomOf } from './zoom'
 import {
   belongsTo,
   closeCanvas,
@@ -146,8 +147,47 @@ const layout = computed(() =>
       return r ? { w: r.w, h: r.h, card: r.card } : null
     },
     statesOf: statesOfOption,
+    // Once every option has drawn: a set whose options look the same in their own box shows where the page differs.
+    zoomOf: (ids) => {
+      const paints = paintsOf(ids)
+      return paints && zoomOf(paints)
+    },
+    zoomAt: (path, key) => zoomPages[zoomKey(path, key)] || undefined,
   }),
 )
+// The paint maps of a set's drawings (zoom.ts), once every one has drawn.
+function paintsOf(ids: string[]) {
+  const snaps = ids.map((id) => cache[keyOf(id)])
+  return snaps.every(Boolean) ? snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : [])) : null
+}
+// A set outside every page (App.vue) draws on every page. When its options change nothing on the page it is listed on,
+// its tiles draw the first page where they do: the page the canvas opened over, then the others in order. True when it
+// drew.
+const zoomKey = (path: string, key: string) => keyOf(`${path}|${key}`)
+async function seekZoomPage() {
+  const p = pick.value
+  if (p?.kind !== 'set' || !model.value) return false
+  const set = p.page.sets.find((s) => s.key === p.key)
+  const k = zoomKey(p.page.path, p.key)
+  if (!set || set.drawn.at !== '' || set.hidden || k in zoomPages) return false
+  const own = paintsOf(set.options.map((o) => zoomCacheId(p.page.path, set.key, o.value)))
+  if (!own || !sameOwn(own) || zoomOf(own)) return false
+  zoomPages[k] = ''
+  const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
+  for (const path of paths) {
+    const snaps: Snap[] = []
+    for (const o of set.options) {
+      const t = { path: p.page.path, setKey: set.key, kind: 'set' as const, option: o.value }
+      snaps.push(await runJob(path, makeSandbox(t), refOf(set)))
+      if (!alive) return true
+    }
+    if (!zoomOf(snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : [])))) continue
+    set.options.forEach((o, i) => (cache[keyOf(zoomCacheId(p.page.path, set.key, o.value, path))] = snaps[i]))
+    zoomPages[k] = path
+    break
+  }
+  return true
+}
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid
 // can still be seen at once, but never shrinks past what it needs. It follows the layout, so a new pick or window moves it.
 const FLOOR = 0.5
@@ -312,6 +352,9 @@ async function pump() {
     while (alive) {
       const todo = missing()
       const t = todo.find((x) => visible.has(x.id)) ?? todo[0]
+      // Every tile drawn: a set that changes nothing on its page may look for one where it does, and the view may have
+      // changed meanwhile.
+      if (!t && (await seekZoomPage())) continue
       if (!t) break
       const k = keyOf(t.cacheId)
       // A set no page drew as the canvas opened: first where it draws (hosts.ts), and its tiles follow. Drawn nowhere,
@@ -329,7 +372,7 @@ async function pump() {
         continue
       }
       // A state tile (one option's states) grows to the set's full content height.
-      const snap = await runJob(t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
+      const snap = await runJob(t.at ?? t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
       if (!alive) return
       cache[k] = snap
       await idle()
@@ -445,7 +488,7 @@ function openPage(t: TileBox) {
   nav.pushed = false
   // A new history entry on top of the canvas, so Back returns to it. The picks are set once it has landed,
   // so nothing rewrites the URL while the navigation is pending.
-  router.push({ path: t.path }).then(() => {
+  router.push({ path: t.at ?? t.path }).then(() => {
     if (t.kind === 'state') stateValues[idOf(t.path, t.stateKey!)] = t.option!
     // The set's copy in a dialog over that page follows the same pick.
     const listed = setOf(t.path, t.setKey!)
