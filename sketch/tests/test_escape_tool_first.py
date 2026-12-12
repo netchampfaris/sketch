@@ -6,8 +6,8 @@
 A designer works on a Prototype whose dialog is open, with Note, Comment or Tweak on, and presses Escape to put the
 tool down and click through the dialog. Before this the dialog closed first and only the next Escape put the tool
 down. Now, while a tool is on, the frame holds Escape back from the page and the shell takes it: our box closes, then
-the tool goes off. Only with no tool on does the dialog get Escape. The same with the focus in the shell or in the
-frame.
+the tool goes off. Only with no tool on does the dialog get Escape; with the dialog gone, the next one closes the
+toolbar. The same with the focus in the shell or in the frame.
 
 `escape_tool_first.mjs` drives it and reports the lit tool and the dialog after each press.
 
@@ -95,9 +95,10 @@ class TestEscapePutsTheToolDownFirst(IntegrationTestCase):
 				self.assertEqual(
 					run["log"],
 					[
-						{"tool": label, "dialog": True},
-						{"tool": "", "dialog": True},
-						{"tool": "", "dialog": False},
+						{"tool": label, "dialog": True, "bar": True},
+						{"tool": "", "dialog": True, "bar": True},
+						{"tool": "", "dialog": False, "bar": True},
+						{"tool": "", "dialog": False, "bar": False},
 					],
 					self.say(run | {"run": f"{kind}:{where}"}),
 				)
@@ -106,10 +107,11 @@ class TestEscapePutsTheToolDownFirst(IntegrationTestCase):
 		self.assertEqual(
 			self.answer["runs"]["note:box"]["log"],
 			[
-				{"tool": "Note", "dialog": True, "box": True},
-				{"tool": "Note", "dialog": True, "box": False},
-				{"tool": "", "dialog": True, "box": False},
-				{"tool": "", "dialog": False, "box": False},
+				{"tool": "Note", "dialog": True, "bar": True, "box": True},
+				{"tool": "Note", "dialog": True, "bar": True, "box": False},
+				{"tool": "", "dialog": True, "bar": True, "box": False},
+				{"tool": "", "dialog": False, "bar": True, "box": False},
+				{"tool": "", "dialog": False, "bar": False, "box": False},
 			],
 			self.say(),
 		)

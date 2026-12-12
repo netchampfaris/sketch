@@ -5,7 +5,7 @@
 //   node escape_tool_first.mjs <playwright entry> <host> <port> <viewer path> <sid> [evidence dir]
 //
 // For each tool (Note, Comment, Tweak) and each place the focus can be (the shell, the frame), it opens the dialog,
-// turns the tool on, presses Escape twice and reports after each press: which tool is lit and whether the dialog is
+// turns the tool on, presses Escape three times and reports after each press: which tool is lit and whether the dialog and the toolbar are
 // open. One more run leaves a note box open on the dialog first, so it takes three presses: box, tool, dialog.
 import { pathToFileURL } from 'node:url'
 
@@ -42,7 +42,7 @@ try {
 			.evaluate((b) => b.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim() ?? '')
 			.catch(() => '')
 	const dialogOpen = async () => (await frame.locator('[role="dialog"][data-state="open"]').count()) > 0
-	const state = async () => ({ tool: (await lit()).replace(/\d+$/, '').trim(), dialog: await dialogOpen() })
+	const state = async () => ({ tool: (await lit()).replace(/\d+$/, '').trim(), dialog: await dialogOpen(), bar: await bar.isVisible().catch(() => false) })
 
 	async function toolOff() {
 		for (let i = 0; i < 4 && (await lit()); i++) {
@@ -96,6 +96,9 @@ try {
 			// Pressed where the focus was before: in the frame, the dialog's button still has it.
 			if (where === 'frame') await focusIn('frame')
 			await press(log)
+			// Nothing left but the toolbar: the next Escape closes it.
+			if (where === 'frame') await focusIn('frame')
+			await press(log)
 			answer.runs[`${kind}:${where}`] = { focus, log }
 		}
 	}
@@ -114,7 +117,7 @@ try {
 	const box = page.getByPlaceholder('What should change?').first()
 	await box.waitFor({ timeout: 5000 })
 	const log = [{ ...(await state()), box: await box.isVisible() }]
-	for (let i = 0; i < 3; i++) {
+	for (let i = 0; i < 4; i++) {
 		await page.keyboard.press('Escape')
 		await sleep(400)
 		log.push({ ...(await state()), box: await box.isVisible().catch(() => false) })
