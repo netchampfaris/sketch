@@ -13,7 +13,7 @@ import { forget } from './badges'
 import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick, refOf, zoomCacheId } from './layout'
+import { fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
 import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
@@ -147,42 +147,67 @@ const layout = computed(() =>
       return r ? { w: r.w, h: r.h, card: r.card } : null
     },
     statesOf: statesOfOption,
-    // Once every option has drawn: a set whose options look the same in their own box shows where the page differs.
+    // Once every option has drawn, and the first a second time: a set whose options look the same in their own box shows
+    // where the page differs.
     zoomOf: (ids) => {
-      const paints = paintsOf(ids)
-      return paints && zoomOf(paints)
+      const d = drawnOf(ids)
+      const again = d && cache[keyOf(againId(d.first))]?.paint
+      return d && again ? zoomOf(d.paints, again) : null
     },
     zoomAt: (path, key) => zoomPages[zoomKey(path, key)] || undefined,
   }),
 )
-// The paint maps of a set's drawings (zoom.ts), once every one has drawn.
-function paintsOf(ids: string[]) {
+// The paint maps of a set's drawings (zoom.ts) once every one has drawn, and the first drawing that has one.
+function drawnOf(ids: string[]) {
   const snaps = ids.map((id) => cache[keyOf(id)])
-  return snaps.every(Boolean) ? snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : [])) : null
+  if (!snaps.every(Boolean)) return null
+  const has = (s: Snap) => !!s.paint && !s.error
+  const at = snaps.findIndex(has)
+  return at < 0 ? null : { paints: snaps.filter(has).map((s) => s.paint!), first: ids[at] }
 }
-// A set outside every page (App.vue) draws on every page. When its options change nothing on the page it is listed on,
-// its tiles draw the first page where they do: the page the canvas opened over, then the others in order. True when it
-// drew.
+// The same option drawn once more: what differs between the two moves by itself (an animation, a chart drawing in), so
+// it never counts as what the set changes.
+const againId = (id: string) => `${id}|again`
 const zoomKey = (path: string, key: string) => keyOf(`${path}|${key}`)
-async function seekZoomPage() {
+// Once a set's tiles have drawn and look the same in their own box: draw its first option again, to tell what the set
+// changes from what moves by itself. A set outside every page (App.vue) draws on every page: when its options change
+// nothing on the page it is listed on, its tiles draw the first page where they do, the page the canvas opened over,
+// then the others in order. True when it drew. A canvas that closes, or moves to another view, stops looking, and looks
+// again next time.
+async function settleZoom() {
   const p = pick.value
+  const view = pickValue.value
   if (p?.kind !== 'set' || !model.value) return false
   const set = p.page.sets.find((s) => s.key === p.key)
+  if (!set) return false
   const k = zoomKey(p.page.path, p.key)
-  if (!set || set.drawn.at !== '' || set.hidden || k in zoomPages) return false
-  const own = paintsOf(set.options.map((o) => zoomCacheId(p.page.path, set.key, o.value)))
-  if (!own || !sameOwn(own) || zoomOf(own)) return false
+  const at = zoomPages[k] || undefined
+  const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
+  const d = drawnOf(set.options.map((o) => setOptionId(p.page.path, set.key, o.value, at)))
+  if (!d || !sameOwn(d.paints)) return false
+  const firstValue = d.first.split('|')[3]
+  if (!cache[keyOf(againId(d.first))]) {
+    const snap = await runJob(at ?? p.page.path, makeSandbox(tileOf(firstValue)), refOf(set))
+    if (alive) cache[keyOf(againId(d.first))] = snap
+    return true
+  }
+  if (set.drawn.at !== '' || set.hidden || k in zoomPages || zoomOf(d.paints, cache[keyOf(againId(d.first))].paint!)) return false
   zoomPages[k] = ''
   const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
   for (const path of paths) {
     const snaps: Snap[] = []
-    for (const o of set.options) {
-      const t = { path: p.page.path, setKey: set.key, kind: 'set' as const, option: o.value }
-      snaps.push(await runJob(path, makeSandbox(t), refOf(set)))
-      if (!alive) return true
+    for (const value of [...set.options.map((o) => o.value), firstValue]) {
+      snaps.push(await runJob(path, makeSandbox(tileOf(value)), refOf(set)))
+      if (!alive || pickValue.value !== view) {
+        delete zoomPages[k]
+        return true
+      }
     }
-    if (!zoomOf(snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : [])))) continue
-    set.options.forEach((o, i) => (cache[keyOf(zoomCacheId(p.page.path, set.key, o.value, path))] = snaps[i]))
+    const again = snaps.pop()!
+    const paints = snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : []))
+    if (!again.paint || !zoomOf(paints, again.paint)) continue
+    set.options.forEach((o, i) => (cache[keyOf(setOptionId(p.page.path, set.key, o.value, path))] = snaps[i]))
+    cache[keyOf(againId(setOptionId(p.page.path, set.key, firstValue, path)))] = again
     zoomPages[k] = path
     break
   }
@@ -352,9 +377,9 @@ async function pump() {
     while (alive) {
       const todo = missing()
       const t = todo.find((x) => visible.has(x.id)) ?? todo[0]
-      // Every tile drawn: a set that changes nothing on its page may look for one where it does, and the view may have
-      // changed meanwhile.
-      if (!t && (await seekZoomPage())) continue
+      // Every tile drawn: a set that looks the same in its own box settles what it changes (settleZoom), and the view
+      // may have changed meanwhile.
+      if (!t && (await settleZoom())) continue
       if (!t) break
       const k = keyOf(t.cacheId)
       // A set no page drew as the canvas opened: first where it draws (hosts.ts), and its tiles follow. Drawn nowhere,

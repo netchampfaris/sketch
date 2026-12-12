@@ -126,19 +126,20 @@ export function paintOf(root: HTMLElement, own: Element[]): Paint {
 export const sameOwn = (paints: Paint[]) =>
   paints.length > 1 && paints.every((p) => p.own === paints[0].own && p.w === paints[0].w && p.h === paints[0].h)
 
-// The one box every tile of a set shows, from its options' paint maps: the squares where any two options differ, with
+// The one box every tile of a set shows, from its options' paint maps (`again`: the first option drawn a second time; a
+// square that differs between the two moves by itself, and never counts): the squares where any two options differ, with
 // PAD of the page around them, at least MIN each way. The whole page when the change covers most of it. Null when the
 // set keeps its own box: its own elements differ between options, fewer than two options drew, or nothing on the page
 // differs.
-export function zoomOf(paints: Paint[]): Crop | null {
-  if (!sameOwn(paints)) return null
+export function zoomOf(paints: Paint[], again: Paint): Crop | null {
+  if (!sameOwn([...paints, again])) return null
   const [first] = paints
   const { w, h } = first
   const cols = Math.ceil(w / CELL)
   let c0 = Infinity, r0 = Infinity, c1 = -1, r1 = -1
   for (let i = 0; i < first.cells.length; i++) {
     const v = first.cells[i]
-    if (paints.every((p) => p.cells[i] === v)) continue
+    if (again.cells[i] !== v || paints.every((p) => p.cells[i] === v)) continue
     const r = Math.floor(i / cols), c = i % cols
     if (c < c0) c0 = c
     if (c > c1) c1 = c

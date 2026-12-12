@@ -134,7 +134,7 @@ export type LayoutCtx = {
 // The drawing an option's own view reads its states from: the set at its full height.
 export const fullOptionId = (path: string, setKey: string, value: string) => `${path}|v|${setKey}|${value}|full`
 // A set option's drawing, on its own page or on page `at`.
-export const zoomCacheId = (path: string, setKey: string, value: string, at?: string) => `${path}|v|${setKey}|${value}${at ? `|@${at}` : ''}`
+export const setOptionId = (path: string, setKey: string, value: string, at?: string) => `${path}|v|${setKey}|${value}${at ? `|@${at}` : ''}`
 
 export type Desc = Omit<TileBox, 'x' | 'y' | 'w' | 'h'>
 
@@ -164,7 +164,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
     if (!set) return []
     const p = pick.page
     const at = ctx.zoomAt(p.path, set.key)
-    const cacheOf = (o: Opt) => zoomCacheId(p.path, set.key, o.value, at)
+    const cacheOf = (o: Opt) => setOptionId(p.path, set.key, o.value, at)
     const zoom = ctx.zoomOf(set.options.map(cacheOf)) ?? undefined
     return set.options.map((o, i) => ({
       id: `${p.path}|v|${set.key}|${o.value}`,

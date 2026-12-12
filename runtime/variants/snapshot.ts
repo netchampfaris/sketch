@@ -33,7 +33,7 @@ export type Snap = {
 // Per (tile, lens values, window size), for the session.
 export const cache = shallowReactive<Record<string, Snap>>({})
 // Per (set, lens values, window size), for the session: the page a set outside every page draws its tiles on, when it
-// changes nothing on the page it is listed on (Canvas.vue seekZoomPage). '' while it is looked for, and when none does.
+// changes nothing on the page it is listed on (Canvas.vue settleZoom). '' while it is looked for, and when none does.
 export const zoomPages = shallowReactive<Record<string, string>>({})
 // What the canvas learned about the pages, and the last pan and zoom.
 export const session = {
