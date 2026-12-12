@@ -2,7 +2,7 @@
 // The canvas: one collection at a time (a variant set, a page's states, or one option's component states), picked in "Show".
 // The grid is laid out once per view (see layout.ts); zoom and pan only transform it.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { useElementBounding, useElementSize, useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { Button, Tooltip } from 'frappe-ui'
 import Frame from './Frame.vue'
@@ -13,14 +13,15 @@ import { forget } from './badges'
 import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick, refOf } from './layout'
+import { fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
 import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
-import { cache, errorSnap, needsPage, nextFrames, pagesModel, session } from './snapshot'
+import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, zoomPages } from './snapshot'
 import type { Snap } from './snapshot'
+import { sameOwn, zoomOf } from './zoom'
 import {
   belongsTo,
   closeCanvas,
@@ -146,8 +147,72 @@ const layout = computed(() =>
       return r ? { w: r.w, h: r.h, card: r.card } : null
     },
     statesOf: statesOfOption,
+    // Once every option has drawn, and the first a second time: a set whose options look the same in their own box shows
+    // where the page differs.
+    zoomOf: (ids) => {
+      const d = drawnOf(ids)
+      const again = d && cache[keyOf(againId(d.first))]?.paint
+      return d && again ? zoomOf(d.paints, again) : null
+    },
+    zoomAt: (path, key) => zoomPages[zoomKey(path, key)] || undefined,
   }),
 )
+// The paint maps of a set's drawings (zoom.ts) once every one has drawn, and the first drawing that has one.
+function drawnOf(ids: string[]) {
+  const snaps = ids.map((id) => cache[keyOf(id)])
+  if (!snaps.every(Boolean)) return null
+  const has = (s: Snap) => !!s.paint && !s.error
+  const at = snaps.findIndex(has)
+  return at < 0 ? null : { paints: snaps.filter(has).map((s) => s.paint!), first: ids[at] }
+}
+// The same option drawn once more: what differs between the two moves by itself (an animation, a chart drawing in), so
+// it never counts as what the set changes.
+const againId = (id: string) => `${id}|again`
+const zoomKey = (path: string, key: string) => keyOf(`${path}|${key}`)
+// Once a set's tiles have drawn and look the same in their own box: draw its first option again, to tell what the set
+// changes from what moves by itself. A set outside every page (App.vue) draws on every page: when its options change
+// nothing on the page it is listed on, its tiles draw the first page where they do, the page the canvas opened over,
+// then the others in order. True when it drew. A canvas that closes, or moves to another view, stops looking, and looks
+// again next time.
+async function settleZoom() {
+  const p = pick.value
+  const view = pickValue.value
+  if (p?.kind !== 'set' || !model.value) return false
+  const set = p.page.sets.find((s) => s.key === p.key)
+  if (!set) return false
+  const k = zoomKey(p.page.path, p.key)
+  const at = zoomPages[k] || undefined
+  const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
+  const d = drawnOf(set.options.map((o) => setOptionId(p.page.path, set.key, o.value, at)))
+  if (!d || !sameOwn(d.paints)) return false
+  const firstValue = d.first.split('|')[3]
+  if (!cache[keyOf(againId(d.first))]) {
+    const snap = await runJob(at ?? p.page.path, makeSandbox(tileOf(firstValue)), refOf(set))
+    if (alive) cache[keyOf(againId(d.first))] = snap
+    return true
+  }
+  if (set.drawn.at !== '' || set.hidden || k in zoomPages || zoomOf(d.paints, cache[keyOf(againId(d.first))].paint!)) return false
+  zoomPages[k] = ''
+  const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
+  for (const path of paths) {
+    const snaps: Snap[] = []
+    for (const value of [...set.options.map((o) => o.value), firstValue]) {
+      snaps.push(await runJob(path, makeSandbox(tileOf(value)), refOf(set)))
+      if (!alive || pickValue.value !== view) {
+        delete zoomPages[k]
+        return true
+      }
+    }
+    const again = snaps.pop()!
+    const paints = snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : []))
+    if (!again.paint || !zoomOf(paints, again.paint)) continue
+    set.options.forEach((o, i) => (cache[keyOf(setOptionId(p.page.path, set.key, o.value, path))] = snaps[i]))
+    cache[keyOf(againId(setOptionId(p.page.path, set.key, firstValue, path)))] = again
+    zoomPages[k] = path
+    break
+  }
+  return true
+}
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid
 // can still be seen at once, but never shrinks past what it needs. It follows the layout, so a new pick or window moves it.
 const FLOOR = 0.5
@@ -219,6 +284,24 @@ const onError = (msg: string) => pending?.(errorSnap(msg))
 const idle = () =>
   new Promise<void>((r) => ('requestIdleCallback' in window ? (window as any).requestIdleCallback(() => r(), { timeout: 250 }) : setTimeout(r, 16)))
 
+// A route written `component: () => import(...)` keeps its loader until the live router first visits it, and a render
+// (frame.ts) resolves a path without visiting it, so it would draw that page empty. Load every route the way the router
+// does on a visit (one that fails stays as it was), then put each page in router.options.routes too: discovery and
+// hosts.ts read each page and its file from there.
+async function loadLazyPages() {
+  const records = router.getRoutes()
+  const loaders = records.map((r) => ({ ...r.components }))
+  await Promise.all(records.map((r) => Promise.resolve({ matched: [r] } as any).then(loadRouteLocation).catch(() => {})))
+  const loaded = new Map<unknown, unknown>()
+  records.forEach((r, i) => Object.entries(loaders[i]).forEach(([k, c]) => c !== r.components?.[k] && loaded.set(c, r.components![k])))
+  const walk = (routes: any[]) =>
+    routes.forEach((r) => {
+      if (loaded.has(r.component)) r.component = loaded.get(r.component)
+      if (r.children) walk(r.children)
+    })
+  walk(router.options.routes as any[])
+}
+
 async function discover() {
   const key = `${win.w}x${win.h}`
   if (session.model && session.modelKey === key) {
@@ -226,6 +309,8 @@ async function discover() {
     pagesModel.value = session.model
     return
   }
+  await loadLazyPages()
+  if (!alive) return
   const records = (router.options.routes as any[]).filter((r) => r.component && !r.path.includes(':'))
   let pages: PageModel[] = []
   const drawn: Snap[] = []
@@ -292,6 +377,9 @@ async function pump() {
     while (alive) {
       const todo = missing()
       const t = todo.find((x) => visible.has(x.id)) ?? todo[0]
+      // Every tile drawn: a set that looks the same in its own box settles what it changes (settleZoom), and the view
+      // may have changed meanwhile.
+      if (!t && (await settleZoom())) continue
       if (!t) break
       const k = keyOf(t.cacheId)
       // A set no page drew as the canvas opened: first where it draws (hosts.ts), and its tiles follow. Drawn nowhere,
@@ -309,7 +397,7 @@ async function pump() {
         continue
       }
       // A state tile (one option's states) grows to the set's full content height.
-      const snap = await runJob(t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
+      const snap = await runJob(t.at ?? t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
       if (!alive) return
       cache[k] = snap
       await idle()
@@ -425,7 +513,7 @@ function openPage(t: TileBox) {
   nav.pushed = false
   // A new history entry on top of the canvas, so Back returns to it. The picks are set once it has landed,
   // so nothing rewrites the URL while the navigation is pending.
-  router.push({ path: t.path }).then(() => {
+  router.push({ path: t.at ?? t.path }).then(() => {
     if (t.kind === 'state') stateValues[idOf(t.path, t.stateKey!)] = t.option!
     // The set's copy in a dialog over that page follows the same pick.
     const listed = setOf(t.path, t.setKey!)

@@ -22,6 +22,8 @@ const props = defineProps<{
   targetRef?: string | null
   // A state tile: the set grows to its full content height (lift.ts).
   grow?: boolean
+  // Live: the tile shows part of the whole page (zoom.ts), so nothing is lifted.
+  zoomed?: boolean
 }>()
 // `anchor`, live only: where the lifted set sits in the page each time it moves or resizes.
 // `painted`, live only: the frame may show now. Until then the page inside is not lifted to its set, so the tile keeps its
@@ -90,7 +92,7 @@ onMounted(async () => {
     // The set lifted out of the page, as the snapshot drew it, and kept there while the page changes. A set that is the
     // page shows the whole window, and a page that threw as it mounted shows its alert.
     const t = target()
-    if (reported || !t || t.page()) return emit('painted')
+    if (reported || !t || t.page() || props.zoomed) return emit('painted')
     let shown = false
     const show = () => {
       if (shown || gone) return

@@ -16,14 +16,15 @@ const MARKS = [SHOW, OPEN, MINW, MINH, GROW, GROW_COL]
 // Paint containment and overflow would clip the element; layout containment stays, so `fixed` and `absolute` parts of the
 // page keep the frame as their containing block. A scroll container's automatic minimum size is 0 in flex and grid, so
 // an opened one keeps that and the layout around it does not move.
+// Every mark counts only under a lifted root, so a snapshot drawn without its root's mark shows the page as it was.
 const CSS = `
 [${ROOT}]{visibility:hidden!important;overflow:visible!important;contain:layout!important}
-[${SHOW}]{visibility:visible!important}
-[${OPEN}]{overflow:visible!important}
-[${MINW}]{min-width:0!important}
-[${MINH}]{min-height:0!important}
-[${GROW}]{overflow:visible!important;height:auto!important;max-height:none!important;align-self:flex-start!important;bottom:auto!important}
-[${GROW_COL}]{flex:none!important}
+[${ROOT}] [${SHOW}]{visibility:visible!important}
+[${ROOT}] [${OPEN}]{overflow:visible!important}
+[${ROOT}] [${MINW}]{min-width:0!important}
+[${ROOT}] [${MINH}]{min-height:0!important}
+[${ROOT}] [${GROW}]{overflow:visible!important;height:auto!important;max-height:none!important;align-self:flex-start!important;bottom:auto!important}
+[${ROOT}] [${GROW_COL}]{flex:none!important}
 `
 let styled = false
 function ensureStyle() {
