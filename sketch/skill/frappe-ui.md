@@ -375,6 +375,8 @@ import { Variants } from 'sketch:variants'
 - When a note says "Keep …", replace the `<Variants>` block with the kept
   slot's content, delete the other slots and any code only they used, then
   commit.
+- Every `<Variants>` set must render on some page. If a change removes a
+  set's component from every page, delete the set and its unused files too.
 - Add a new option as a new slot anywhere in the set; it shows last because it
   is the newest. It never becomes the default unless the user asks.
 - Asked for more like one option ("more like Compact", "three takes on the
