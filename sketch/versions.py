@@ -67,6 +67,22 @@ def lock(name: str) -> None:
 	frappe.db.get_value(PROTOTYPE, name, "name", for_update=True)
 
 
+def count_fresh(doctype: str, **filters) -> int:
+	"""How many rows match, counting every row committed before this read.
+
+	For a cap checked under a lock. A plain count reads the snapshot this
+	request took at its first read (MariaDB's repeatable read), so after waiting
+	on a lock it still misses the row the lock's holder just committed. A
+	locking read reads the newest rows.
+	"""
+	table = frappe.qb.DocType(doctype)
+	query = frappe.qb.from_(table).select(table.name).for_update()
+	for field, value in filters.items():
+		query = query.where(table[field] == value)
+
+	return len(query.run())
+
+
 def note(name: str, path: str, action: str, by: str | None = None) -> None:
 	"""Fold one change into the pending list of this Prototype.
 

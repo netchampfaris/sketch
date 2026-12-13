@@ -83,29 +83,41 @@ def _version_key(version: str):
 
 
 def create(title: str) -> "frappe.model.document.Document":
-	"""Create a Sketch Prototype for the session user.
+	"""Create a Sketch Prototype for the session user. Does not create the directory.
 
-	Derives a unique slug from title, sets pin to newest_pin(). Does not create
-	the directory.
-
-	Refuses the create once the account holds MAX_PROTOTYPES_PER_USER of them.
+	The controller (`SketchPrototype.before_insert`) applies the rules: the
+	account cap, the slug and the Pin. It holds them for REST and Desk too.
 	"""
-	if frappe.db.count("Sketch Prototype", {"owner": frappe.session.user}) >= MAX_PROTOTYPES_PER_USER:
-		frappe.throw(
-			frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
-			frappe.ValidationError,
-		)
-
 	doc = frappe.new_doc("Sketch Prototype")
 	doc.title = (title or "").strip()
-	doc.slug = _free_slug(slugify(title), frappe.session.user)
-	doc.pin = newest_pin()
 	doc.is_public = 0
 	doc.insert()
 	return doc
 
 
-def _free_slug(base: str, user: str) -> str:
+def hold_room(owner: str) -> None:
+	"""Refuse a new Prototype once `owner` holds MAX_PROTOTYPES_PER_USER of them.
+
+	The owner's User row is held first, so two creates at once count one after
+	the other, and the second counts the first one's row.
+	"""
+	from sketch import versions
+
+	frappe.db.get_value("User", owner, "name", for_update=True)
+	if versions.count_fresh("Sketch Prototype", owner=owner) >= MAX_PROTOTYPES_PER_USER:
+		frappe.throw(
+			frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
+			frappe.ValidationError,
+		)
+
+
+def check_pin(pin: str) -> None:
+	"""Refuse a Pin with no installed Runtime: the Viewer could not render the Prototype."""
+	if pin not in available_pins():
+		frappe.throw(frappe._("{0} is not an installed Runtime version").format(pin), frappe.ValidationError)
+
+
+def free_slug(base: str, user: str) -> str:
 	"""The first slug this user does not already hold. Adds -2, -3, and so on."""
 	slug = base
 	suffix = 1

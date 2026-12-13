@@ -882,7 +882,7 @@ def fork_prototype(username: str, slug: str) -> dict:
 	The copy is the tree and the Pin, and nothing else.
 
 	- The title is the source's. Two people may hold the same title, and the
-	  new slug is freed per owner (`prototype._free_slug`), so the fork gets
+	  new slug is freed per owner (`prototype.free_slug`), so the fork gets
 	  its own address under the caller's own username.
 	- The Pin is the source's, not `newest_pin()`. The tree was written against
 	  that Runtime, and a fork that renders differently from the card it was

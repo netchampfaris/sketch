@@ -4,6 +4,9 @@
 import frappe
 from frappe.model.document import Document
 
+#: Fields Sketch alone writes, through `frappe.db.set_value`, with what a new Prototype starts with.
+SERVER_FIELDS = {"pending_changes": None, "annotations": None, "annotations_epoch": 0, "moved_from_pin": None}
+
 
 class SketchPrototype(Document):
 	# begin: auto-generated types
@@ -23,6 +26,45 @@ class SketchPrototype(Document):
 		slug: DF.Data
 		title: DF.Data
 	# end: auto-generated types
+
+	def before_insert(self):
+		"""The rules of a new Prototype, on every path that makes one: the app, MCP, REST and Desk.
+
+		The account cap, a slug made from the title (or a slug sent with it),
+		freed per owner, and an installed Pin.
+		"""
+		from sketch import prototype
+
+		prototype.hold_room(self.owner)
+		self.slug = prototype.free_slug(prototype.slugify(self.slug or self.title), self.owner)
+		self.pin = self.pin or prototype.newest_pin()
+		for field, start in SERVER_FIELDS.items():
+			self.set(field, start)
+
+	def validate(self):
+		from sketch import prototype
+
+		if self.has_value_changed("pin"):
+			prototype.check_pin(self.pin)
+
+		self._keep_fixed_fields()
+
+	def _keep_fixed_fields(self):
+		"""Refuse a save that moves the slug, which is in every shared link. Keep what Sketch alone writes.
+
+		A save writes every field, so one from a doc loaded before an agent's
+		commit would put back the pending list as it was then. The stored value
+		stays, whoever sent another.
+		"""
+		before = self.get_doc_before_save()
+		if not before:
+			return
+
+		if before.slug != self.slug:
+			frappe.throw(frappe._("The slug can't be changed: it is in every shared link"), frappe.ValidationError)
+
+		for field in SERVER_FIELDS:
+			self.set(field, before.get(field))
 
 	def on_trash(self):
 		"""Delete the on-disk tree. Without this, orphan directories build up.
