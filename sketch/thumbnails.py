@@ -42,6 +42,13 @@ THEMES = ("light", "dark")
 #: The sidecar that says which tree the pictures are of.
 META = "meta.json"
 
+#: The most captures one account may queue per window. Each holds a long-queue
+#: worker for a browser run of up to `checkd.TIMEOUT`. An agent that commits
+#: every minute queues about ten in a window; an account with many cards that
+#: never mount used to queue one per card on every gallery read.
+CAPTURES_PER_ACCOUNT = 30
+CAPTURE_WINDOW = 600
+
 
 def thumb_dir(name: str) -> str:
 	"""Absolute path to sites/<site>/private/files/sketch-thumbs/<name>.
@@ -209,16 +216,33 @@ def request_refresh(name: str) -> None:
 	every few seconds: a second request while the first is queued or running is
 	dropped.
 
+	Past `CAPTURES_PER_ACCOUNT` in a window the request is dropped, and the
+	card stays as it is until a read in the next window asks again. A request
+	for a capture already queued costs nothing, so a polling gallery does not
+	use up the account's captures.
+
 	It never raises. A site with no worker, or a checkd that is down, must not
 	turn a gallery read into an error: the card falls back to the picture it
 	has, or to its placeholder.
 	"""
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	from sketch import throttle
+
+	job_id = f"sketch-thumbnail-{name}"
 	try:
+		if is_job_enqueued(job_id):
+			return
+
+		owner = frappe.db.get_value("Sketch Prototype", name, "owner")
+		if not throttle.allow(f"thumbnails|{owner}", CAPTURES_PER_ACCOUNT, CAPTURE_WINDOW):
+			return
+
 		frappe.enqueue(
 			"sketch.thumbnails.capture",
 			queue="long",
 			name=name,
-			job_id=f"sketch-thumbnail-{name}",
+			job_id=job_id,
 			deduplicate=True,
 			enqueue_after_commit=True,
 		)
