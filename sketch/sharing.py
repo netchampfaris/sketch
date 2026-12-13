@@ -68,8 +68,10 @@ MAX_EDITOR_BYTES = 400_000
 
 USERNAME = re.compile(r"[a-z][a-z0-9-]{2,29}")
 FOLDER = re.compile(r"src/variants/@([a-z0-9-]+)/")
+VARIANT_OPEN = re.compile(r"<variant\b", re.IGNORECASE)
 VARIANT_TAG = re.compile(r"<variant\b([^>]*?)/?>", re.IGNORECASE)
-ATTR = re.compile(r"""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+#: The lookbehind starts a name at its first letter only, so a long run of letters is read once, not once per letter.
+ATTR = re.compile(r"""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 MAX_NAME = 60
 #: An option's value: a slot's name, or a variant file under src/variants/ without .vue.
 OPTION_VALUE = re.compile(r"(?:@[a-z0-9-]+/|adopted/)?[A-Za-z0-9_][A-Za-z0-9._/-]*")
@@ -125,13 +127,12 @@ def username_of(user: str) -> str:
 
 
 def person(user: str) -> dict:
-	"""How a person shows in a list: username, full name, picture."""
+	"""How a person shows in a list: username, full name, picture. Never the email, which is the login."""
 	row = frappe.db.get_value("User", user, ["username", "full_name", "user_image"], as_dict=True) or {}
 	username = row.get("username") or ""
 	return {
-		"user": user,
 		"username": username,
-		"full_name": (row.get("full_name") or "").strip() or username or user,
+		"full_name": (row.get("full_name") or "").strip() or username,
 		"user_image": row.get("user_image") or "",
 	}
 
@@ -239,7 +240,10 @@ def invite(doc, username: str) -> dict:
 
 	The caller has checked that the session user owns `doc`. Raises
 	frappe.ValidationError with a message for the Share dialog to print.
+	Invites to one Prototype queue on its row, so the cap holds for two at once.
 	"""
+	from sketch import versions
+
 	typed = (username or "").strip().lstrip("@")
 	user = find_user(typed)
 	if not user or user in ("Administrator", "Guest"):
@@ -254,7 +258,8 @@ def invite(doc, username: str) -> dict:
 			frappe._("{0} is already an editor").format(who["full_name"]), frappe.ValidationError
 		)
 
-	if frappe.db.count(EDITOR, {"prototype": doc.name}) >= MAX_EDITORS:
+	versions.lock(doc.name)
+	if versions.count_fresh(EDITOR, prototype=doc.name) >= MAX_EDITORS:
 		frappe.throw(
 			frappe._("A prototype can be shared with {0} people at most").format(MAX_EDITORS),
 			frappe.ValidationError,
@@ -368,7 +373,7 @@ def variant_meta(source: str) -> dict | None:
 	frappe.ValidationError for a tag that cannot work, so the editor's agent
 	hears about it when it writes the file.
 	"""
-	match = VARIANT_TAG.search(source or "")
+	match = variant_tag(source)
 	if not match:
 		return None
 
@@ -404,6 +409,21 @@ def variant_meta(source: str) -> dict | None:
 		)
 
 	return {"name": name, "set": target_set, "component": component, "from": parent}
+
+
+def variant_tag(source: str) -> re.Match | None:
+	"""The first `<variant …>` tag in `source`, the match `VARIANT_TAG.search` finds, in linear time.
+
+	`VARIANT_TAG.search` alone tries again from every `<variant` and scans to the
+	end each time when no `>` follows: 200 KB of `<variant ` took 18 seconds. Only
+	the first `<variant` matters. When no `>` follows it, none follows a later one.
+	"""
+	source = source or ""
+	start = VARIANT_OPEN.search(source)
+	if not start or source.find(">", start.end()) < 0:
+		return None
+
+	return VARIANT_TAG.match(source, start.start())
 
 
 def check_sources(entries: list[dict]) -> None:

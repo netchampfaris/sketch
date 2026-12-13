@@ -15,6 +15,8 @@ The rules this file holds:
 """
 
 import json
+import time
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
@@ -138,6 +140,24 @@ class TestInvite(ShareCase):
 		self.assertTrue(state["public_url"].endswith("/u/d2tshown/d2t-share"))
 		with set_user(self.owner):
 			self.assertEqual(api.share_info(self.doc.slug)["editors"], state["editors"])
+
+	def test_the_share_state_never_carries_an_email(self):
+		"""A username is public, a login email is not: inviting then removing must not map one to the other."""
+		states = [self.invite()]
+		with set_user(self.owner):
+			states.append(api.share_info(self.doc.slug))
+			states.append(api.remove_editor(self.doc.slug, "d2tshed"))
+
+		for state in states:
+			for person in [state["owner"], *state["editors"]]:
+				self.assertEqual(set(person), {"username", "full_name", "user_image"})
+			self.assertNotIn("@example.com", frappe.as_json(state))
+
+	def test_the_editor_cap_holds(self):
+		with patch.object(sharing, "MAX_EDITORS", 1):
+			self.invite()
+			with self.assertRaises(frappe.ValidationError):
+				self.invite(self.other)
 
 	def test_an_at_sign_and_capitals_still_name_the_person(self):
 		with set_user(self.owner):
@@ -332,6 +352,37 @@ class TestWritePaths(ShareCase):
 				self.refused(self.agent(self.ed, "write_files", files=[{"path": self.folder + "a.vue", "content": bad}]))
 
 		self.ok(self.agent(self.ed, "write_files", files=[{"path": self.folder + "helper.vue", "content": "<template><i/></template>"}]))
+
+	def test_a_tag_with_no_end_is_read_in_linear_time(self):
+		"""`<variant ` repeated with no `>` took 18 s at 200 KB, on a web worker, before the folder quota ran."""
+		self.invite()
+		started = time.monotonic()
+		self.ok(
+			self.agent(
+				self.ed,
+				"write_files",
+				files=[{"path": self.folder + "open.vue", "content": "<variant " * 22_000}],
+			)
+		)
+		self.assertLess(time.monotonic() - started, 5)
+
+		started = time.monotonic()
+		self.assertIsNone(sharing.variant_meta("<variant " * 110_000))
+		self.assertLess(time.monotonic() - started, 1)
+
+	def test_the_tag_reader_finds_what_it_always_found(self):
+		for source, meta in (
+			('<variant set="A" name="B" />', {"name": "B", "set": "A", "component": "", "from": ""}),
+			(
+				"<p>x</p><VARIANT set='A' name='B' from=\"c\">",
+				{"name": "B", "set": "A", "component": "", "from": "c"},
+			),
+			('<variants><variant set="A" name="B"/>', {"name": "B", "set": "A", "component": "", "from": ""}),
+			("<variant set=A name=B", None),
+			("no tag", None),
+		):
+			with self.subTest(source=source):
+				self.assertEqual(sharing.variant_meta(source), meta)
 
 	def test_an_editors_folder_is_small(self):
 		self.invite()
