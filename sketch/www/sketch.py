@@ -81,10 +81,8 @@ def get_context():
 
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()
-	context = frappe._dict()
-	context.boot = get_boot()
-	context.boot.csrf_token = csrf_token
-	return context
+	# The page serves Guests too, so the boot holds the CSRF token and nothing about the server.
+	return frappe._dict(boot=frappe._dict(csrf_token=csrf_token))
 
 
 def _redirect_guest() -> None:
@@ -230,12 +228,3 @@ def is_safe_path(path: str) -> bool:
 		return False
 
 	return all(character >= " " and character != "\x7f" for character in path)
-
-
-def get_boot():
-	return frappe._dict(
-		{
-			"frappe_version": frappe.__version__,
-			"site_name": frappe.local.site,
-		}
-	)
