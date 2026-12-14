@@ -235,7 +235,8 @@ async function loadLazyPages() {
   )
   // By path, from the router's records: a page the live router visited before the canvas opened was loaded then, in its
   // record only. Top-level routes only: they are the pages discovery and hosts.ts read, and a '' child shares its
-  // parent's path, so a child would get its parent's layout.
+  // parent's path, so a child would get its parent's layout. That shared path is one key here: getRoutes() lists a ''
+  // child before its parent, so the parent's page wins it.
   const byPath = new Map(records.map((r) => [r.path, r.components?.default]))
   for (const r of router.options.routes as any[]) {
     const c = byPath.get(r.path)
