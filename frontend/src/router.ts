@@ -62,5 +62,11 @@ export const router = createRouter({
     // /about was a page of its own. Its links moved into the bar, so an old link
     // lands on the feed instead of a 404.
     { path: '/about', redirect: '/feed' },
+    {
+      path: '/changelog',
+      name: 'Changelog',
+      component: () => import('./pages/ChangelogScreen.vue'),
+      meta: { public: true },
+    },
   ],
 })

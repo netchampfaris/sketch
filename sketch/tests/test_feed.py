@@ -68,7 +68,7 @@ class TestFeedPage(IntegrationTestCase):
 			self.assertIn(mark, body)
 
 	def test_whats_new_is_not_a_page(self):
-		"""What's new is a modal, not a route. A direct load of /whats-new is an unknown path, and
+		"""The changelog lives at /changelog. An old /whats-new path is an unknown path, and
 		serves no bundle."""
 		response = utils.request("GET", "/whats-new")
 

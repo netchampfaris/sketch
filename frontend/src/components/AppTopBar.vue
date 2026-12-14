@@ -34,7 +34,6 @@ import {
 import { vPointerFocus } from '../pointerFocus'
 import { openSettings } from '../settings'
 import { goToLogin, logout, session, sessionSettled, signedIn } from '../store'
-import { openWhatsNew } from '../whatsnew'
 import GithubMark from './GithubMark.vue'
 import SketchLogo from './SketchLogo.vue'
 
@@ -153,7 +152,7 @@ const menu = computed<DropdownOptions>(() => [
     group: '',
     hideLabel: true,
     options: [
-      { label: "What's new", icon: 'lucide-sparkles', onClick: openWhatsNew },
+      { label: "What's new", icon: 'lucide-sparkles', route: '/changelog' },
       {
         label: 'GitHub repository',
         icon: GithubMark,
@@ -256,7 +255,7 @@ const menu = computed<DropdownOptions>(() => [
             label="What's new"
             theme="gray"
             variant="ghost"
-            @click="openWhatsNew"
+            route="/changelog"
           />
           <Button
             class="max-sm:hidden"

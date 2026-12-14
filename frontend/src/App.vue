@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import { Dialog, FrappeUIProvider, useColorScheme } from 'frappe-ui'
 import AppSettings from './components/AppSettings.vue'
 import AppTopBar from './components/AppTopBar.vue'
-import WhatsNew from './components/WhatsNew.vue'
 import { showFlash } from './flash'
 import { toSpaPath } from './router'
 import {
@@ -117,8 +116,6 @@ function goBackToWhereTheyWere(): void {
         <router-view />
       </div>
     </div>
-    <!-- Mounted once, so any screen can open it (`openWhatsNew`). -->
-    <WhatsNew />
     <!-- Settings, signed in only: the gear and a /settings link open it (`settings.ts`). -->
     <AppSettings v-if="signedIn" />
     <!-- The session ended while the gallery was open: one place says so, over whatever dialog is up. Mounted only then,
