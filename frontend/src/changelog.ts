@@ -26,10 +26,18 @@ export interface Change {
 
 const asset = (file: string) => `/assets/sketch/changelog/${file}`
 /** A clip is `<name>.mp4` with a poster `<name>.jpg`; a phone cut is `<name>-phone.*`, drawn in the ratio given. */
+/**
+ * Bump when a clip is re-recorded under the same file name. Assets are cached for
+ * 12 hours, so without it a returning reader keeps seeing the old recording.
+ */
+const CLIPS_VERSION = '2026-12-14.2'
+
+const media = (file: string) => `${asset(file)}?v=${CLIPS_VERSION}`
+
 const clip = (name: string, phoneRatio?: string): Pick<Change, 'video' | 'poster' | 'phone'> => ({
-  video: asset(`${name}.mp4`),
-  poster: asset(`${name}.jpg`),
-  ...(phoneRatio && { phone: { video: asset(`${name}-phone.mp4`), poster: asset(`${name}-phone.jpg`), ratio: phoneRatio } }),
+  video: media(`${name}.mp4`),
+  poster: media(`${name}.jpg`),
+  ...(phoneRatio && { phone: { video: media(`${name}-phone.mp4`), poster: media(`${name}-phone.jpg`), ratio: phoneRatio } }),
 })
 
 export const changes: Change[] = [

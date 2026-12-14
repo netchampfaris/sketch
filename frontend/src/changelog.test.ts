@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { changes } from './changelog.ts'
 
 const FOLDER = new URL('../../sketch/public/changelog/', import.meta.url)
-const fileOf = (url: string) => new URL(url.replace('/assets/sketch/changelog/', ''), FOLDER)
+const fileOf = (url: string) => new URL(url.replace('/assets/sketch/changelog/', '').split('?')[0], FOLDER)
 
 test('every entry has its own id', () => {
   const ids = changes.map((change) => change.id)
