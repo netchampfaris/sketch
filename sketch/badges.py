@@ -164,6 +164,8 @@ def _adopted(name: str, who: Standing, seen: dict, owner: dict | None) -> dict |
 		return None
 
 	looked = seen.get(OPENED)
+	# An adoption older than this account was of someone who held the username before.
+	joined = sharing.holders({who.username}).get(who.username)
 	found = []
 	for path, row in editor_variants.read_registry(name).items():
 		at = row.get("at") if isinstance(row, dict) else None
@@ -171,6 +173,9 @@ def _adopted(name: str, who: Standing, seen: dict, owner: dict | None) -> dict |
 			continue
 
 		when = frappe.utils.get_datetime(at)
+		if joined and when < joined:
+			continue
+
 		if not looked or when > looked:
 			found.append((when, path))
 

@@ -495,19 +495,46 @@ def adopted_authors(registry: dict) -> dict:
 	return people({v.get("author") for v in registry.values() if isinstance(v, dict)})
 
 
-def credited(name: str, tree_paths, registry: dict) -> dict:
-	"""`authors` and `adopted_authors` together, less anyone whose work here is older than their account.
+def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
+	"""Who the page shows as the author of each variant here: (authors, registry).
 
-	A username is free again once its person is deleted. A later account that takes it
-	is not the person whose folder and adopted variants are already here, so it is never
-	shown as their author: those variants stay hidden, as they were once the first
-	person was deleted (`stale`).
+	A username is free again once its person is deleted, and a later account that
+	takes it is not the person whose work is already here:
+
+	- A variant the owner adopted is the owner's to keep. One adopted from someone
+	  deleted since, or from a username another account holds now, reads as by
+	  `DELETED_AUTHOR` in the registry returned, which `authors` names "Deleted user".
+	  The file on disk is not changed.
+	- A deleted person's own folder stays hidden, as it is once nobody holds the
+	  username, and a later holder is never shown as its author (`stale`).
 	"""
-	found = {**authors(tree_paths), **adopted_authors(registry)}
-	for username in stale(name, found, registry):
+	from sketch.comments import DELETED_AUTHOR
+
+	adopted_by = {e.get("author") for e in registry.values() if isinstance(e, dict)}
+	since = holders(adopted_by - {DELETED_AUTHOR})
+	shown = {}
+	for path, entry in registry.items():
+		if isinstance(entry, dict) and entry.get("author") and entry["author"] != DELETED_AUTHOR:
+			who, at = entry["author"], _when(entry.get("at"))
+			if who not in since or (at and at < since[who]):
+				entry = {**entry, "author": DELETED_AUTHOR}
+		shown[path] = entry
+
+	found = {**authors(tree_paths), **adopted_authors(shown)}
+	for username in stale(name, found):
 		found.pop(username, None)
 
-	return found
+	if any(isinstance(e, dict) and e.get("author") == DELETED_AUTHOR for e in shown.values()):
+		found[DELETED_AUTHOR] = {"username": DELETED_AUTHOR, "name": frappe._("Deleted user"), "image": ""}
+
+	return found, shown
+
+
+def _when(value):
+	try:
+		return frappe.utils.get_datetime(value) if value else None
+	except Exception:
+		return None
 
 
 def holders(usernames) -> dict:
@@ -520,12 +547,11 @@ def holders(usernames) -> dict:
 	return {row.username: row.creation for row in rows}
 
 
-def stale(name: str, usernames, registry: dict | None = None) -> set:
-	"""The usernames whose work in this Prototype was made before the account that holds the name now.
+def stale(name: str, usernames) -> set:
+	"""The usernames whose folder in this Prototype is older than the account that holds the name now.
 
-	The work is a file the version history first saw in their folder
-	(`variant_order.first_seen`), or a variant of theirs the owner adopted (its `at`).
-	Either one older than the account is a deleted person's.
+	The folder's age is the first version that held a file in it
+	(`variant_order.first_seen`). One older than the account is a deleted person's.
 	"""
 	from sketch import variant_order, versions
 
@@ -533,35 +559,21 @@ def stale(name: str, usernames, registry: dict | None = None) -> set:
 	if not since:
 		return set()
 
-	earliest: dict = {}
-
-	def saw(username, when):
-		if username in since and when and (username not in earliest or when < earliest[username]):
-			earliest[username] = when
-
-	for entry in (registry or {}).values():
-		if isinstance(entry, dict) and entry.get("at"):
-			try:
-				saw(entry.get("author"), frappe.utils.get_datetime(entry["at"]))
-			except Exception:
-				continue
-
 	first: dict = {}
 	for path, sequence in variant_order.first_seen(name)["files"].items():
 		who = author_of_path(path)
 		if who in since and (who not in first or sequence < first[who]):
 			first[who] = sequence
 
-	if first:
-		made = dict(
-			frappe.get_all(
-				versions.VERSION,
-				filters={"prototype": name, "sequence": ["in", list(set(first.values()))]},
-				fields=["sequence", "creation"],
-				as_list=True,
-			)
-		)
-		for who, sequence in first.items():
-			saw(who, made.get(sequence))
+	if not first:
+		return set()
 
-	return {u for u, when in earliest.items() if when < since[u]}
+	made = dict(
+		frappe.get_all(
+			versions.VERSION,
+			filters={"prototype": name, "sequence": ["in", list(set(first.values()))]},
+			fields=["sequence", "creation"],
+			as_list=True,
+		)
+	)
+	return {who for who, sequence in first.items() if made.get(sequence) and made[sequence] < since[who]}

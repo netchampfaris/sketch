@@ -17,6 +17,7 @@ The rules this file holds:
   carries `None` or `//`. A username that is set is never changed.
 """
 
+import json
 import os
 from unittest import mock
 
@@ -27,6 +28,7 @@ from sketch import badges, comments, prototype, prototype_files, sharing, snapsh
 from sketch.mcp import tools
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
+from sketch.viewer import SketchViewerRenderer
 
 ANCHOR = {"route": "/", "selector": "main", "offset": {"x": 0.5, "y": 0.5}}
 
@@ -188,8 +190,10 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		self.take_the_name()
 
 		tree = prototype_files.read_tree(self.doc.name)
-		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, tree, {}))
-		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, [], adopted))
+		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, tree, {})[0])
+		authors, shown = sharing.credited(self.doc.name, [], adopted)
+		self.assertNotIn("d2tlcgone", authors)
+		self.assertEqual(shown["src/variants/adopted/old.vue"]["author"], comments.DELETED_AUTHOR)
 
 	def test_a_new_holders_own_variants_are_still_theirs(self):
 		"""Only work older than the account is held back: the heir's own folder, made after, is credited."""
@@ -198,8 +202,71 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
 		versions.note(self.doc.name, path, versions.ADDED, "d2tlcgone")
 		versions.commit(self.doc, "mine", by="d2tlcgone")
+		adopted = {
+			"src/variants/adopted/new.vue": {"author": "d2tlcgone", "default": True, "at": frappe.utils.now()}
+		}
 
-		self.assertIn("d2tlcgone", sharing.credited(self.doc.name, [path], {}))
+		authors, shown = sharing.credited(self.doc.name, [path], adopted)
+		self.assertIn("d2tlcgone", authors)
+		self.assertEqual(shown, adopted)
+
+	def adopt_from_gone(self) -> dict:
+		"""The owner adopted one of the person's variants: the file is the owner's, the registry names who made it."""
+		registry = {
+			"src/variants/adopted/compact.vue": {
+				"author": "d2tlcgone",
+				"default": True,
+				"at": frappe.utils.now(),
+			}
+		}
+		prototype_files.write_files(
+			self.doc.name,
+			[
+				{"path": "src/variants/adopted/compact.vue", "content": VARIANT},
+				{"path": sharing.ADOPTED_FILE, "content": json.dumps(registry)},
+			],
+		)
+		return registry
+
+	def frame(self) -> dict:
+		renderer = SketchViewerRenderer(path=f"u/d2tlchost/{self.doc.slug}")
+		self.assertTrue(renderer.can_render())
+		with set_user(self.host):
+			return renderer.frame_payload()
+
+	def test_a_variant_the_owner_adopted_from_them_stays_by_deleted_user(self):
+		registry = self.adopt_from_gone()
+		frappe.delete_doc("User", self.gone, ignore_permissions=True)
+
+		frame = self.frame()
+		shown = json.loads(frame["files"][sharing.ADOPTED_FILE])
+		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], comments.DELETED_AUTHOR)
+		self.assertEqual(frame["authors"][comments.DELETED_AUTHOR]["name"], "Deleted user")
+		self.assertIn("src/variants/adopted/compact.vue", frame["files"])
+		self.assertEqual(json.loads(prototype_files.read_tree(self.doc.name)[sharing.ADOPTED_FILE]), registry)
+
+	def test_a_variant_adopted_from_them_is_not_the_new_holders(self):
+		self.adopt_from_gone()
+		heir = self.take_the_name()
+
+		frame = self.frame()
+		shown = json.loads(frame["files"][sharing.ADOPTED_FILE])
+		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], comments.DELETED_AUTHOR)
+		self.assertNotIn("d2tlcgone", frame["authors"])
+		frappe.get_doc(
+			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": heir}
+		).insert(ignore_permissions=True)
+		owner = sharing.people({"d2tlchost"}).get("d2tlchost")
+		who = badges.standing(self.doc.name, heir)
+		self.assertIsNone(badges._adopted(self.doc.name, who, {}, owner))
+
+	def test_while_they_exist_the_adopted_variant_is_still_theirs(self):
+		self.adopt_from_gone()
+
+		frame = self.frame()
+		shown = json.loads(frame["files"][sharing.ADOPTED_FILE])
+		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], "d2tlcgone")
+		self.assertNotIn(comments.DELETED_AUTHOR, frame["authors"])
 
 	def test_undo_of_an_old_delete_does_not_hand_their_rows_to_the_new_holder(self):
 		say(self.doc.name, "d2tlcgone", self.gone, "first")

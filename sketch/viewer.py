@@ -417,13 +417,17 @@ class SketchViewerRenderer(BaseRenderer):
 		"""
 		tree = prototype_files.read_tree(self.doc.name)
 		adopted = sharing.read_adopted(tree)
+		authors, shown = sharing.credited(self.doc.name, tree, adopted)
+		if shown != adopted:
+			# A variant adopted from someone deleted since reads as by "Deleted user" (`sharing.credited`).
+			tree = {**tree, sharing.ADOPTED_FILE: json.dumps(shown)}
 		return {
 			"files": tree,
 			"name": self.doc.name,
 			"title": self.doc.title,
 			"slug": self.doc.slug,
 			"pin": self.doc.pin,
-			"authors": sharing.credited(self.doc.name, tree, adopted),
+			"authors": authors,
 			# When each variant option first appeared, so a set shows them oldest first (sketch/variant_order.py).
 			"variant_seen": variant_order.first_seen(self.doc.name),
 			"theme": url_theme(),

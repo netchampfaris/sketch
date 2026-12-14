@@ -86,4 +86,7 @@ export function parseBranches(text = '') {
 export const extraOf = (value: string) => extras.find((e) => e.value === value)
 
 // "Arohi", from "Arohi Sharma": the label has little room, the full name rides in the tooltip.
-export const shortName = (username: string) => personName(username).split(/\s+/)[0] || username
+// A variant adopted from someone deleted since reads "Deleted user" whole (sketch/sharing.py `credited`).
+const DELETED = '@deleted'
+export const shortName = (username: string) =>
+  username === DELETED ? personName(username) : personName(username).split(/\s+/)[0] || username
