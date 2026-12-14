@@ -2,8 +2,8 @@
 // with no tasks shows the same empty Home whatever layout its task groups take, and a guest-only view is drawn nowhere
 // while the Role is Admin. The canvas then tries the prototype's other demo values, one state at a time, and draws the
 // set's tiles under the first one where its options differ (Canvas.vue settleZoom), or where it draws at all (hosts.ts
-// drawHidden). The set's header on the canvas names that value, and Open page opens the live page with it.
-import { shallowReactive } from 'vue'
+// drawHidden), kept with the rest of how its tiles draw under that lens (snapshot.ts Settled). The set's header on the
+// canvas names that value, and Open page opens the live page with it.
 import { idOf } from './state'
 import type { RegInfo } from './snapshot'
 
@@ -15,10 +15,6 @@ export type Now = (id: string, options: string[]) => string
 
 // The most renders a set spends on looking: sets that already differ spend none.
 export const TRIES = 6
-
-// Per (set, lens values, window size), for the session: the value a set's tiles draw under, null when it was looked for
-// and none worked. Absent: not looked for yet.
-export const demoOf = shallowReactive<Record<string, Demo | null>>({})
 
 // What to try, in order: the app-wide states (View as, Role, Data) as declared, then the page's own. One state changed at
 // a time, its values in their declared order, skipping the one it has now (`now`). A component state (`of`) is not a

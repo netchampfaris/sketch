@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The canvas: one collection at a time (a variant set, a page's states, or one option's component states), picked in "Show".
 // The grid is laid out once per view (see layout.ts); zoom and pan only transform it.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { useElementBounding, useElementSize, useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { Button, Tooltip } from 'frappe-ui'
@@ -13,16 +13,16 @@ import { forget } from './badges'
 import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick, refOf, setOptionId } from './layout'
+import { asDrawn, fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
 import { drawElsewhere, drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
-import type { Snap } from './snapshot'
+import type { Settled, Snap } from './snapshot'
 import { drawnOf, sameOwn, zoomOf } from './zoom'
-import { candidates, demoOf, demoText, TRIES, type Demo, type Now } from './demo'
+import { candidates, demoText, TRIES, type Demo, type Now } from './demo'
 import {
   belongsTo,
   closeCanvas,
@@ -90,8 +90,7 @@ const countText = computed(() => {
   return `${n} ${n === 1 ? 'option' : 'options'}`
 })
 // The demo value a set's tiles draw under, when its options only differ under one other than the canvas's (demo.ts).
-const demoOfSet = (path: string, key: string): Demo | null =>
-  setOf(path, key)?.hidden?.how?.demo ?? demoOf[settledKey(path, key)] ?? null
+const demoOfSet = (path: string, key: string): Demo | null => settled[settledKey(path, key)]?.demo ?? null
 // After the count in the top-left pill: "Viewed as Swarali".
 const demoLabel = computed(() => {
   const p = pick.value
@@ -102,7 +101,7 @@ const demoLabel = computed(() => {
 const optView = computed(() => {
   const p = pick.value
   if (p?.kind !== 'opt') return null
-  const set = p.page.sets.find((s) => s.key === p.key)
+  const set = setOf(p.page.path, p.key)
   const opt = set?.options.find((o) => o.value === p.value)
   return set && opt ? { page: p.page, set, opt, cacheId: fullOptionId(p.page.path, set.key, opt.value) } : null
 })
@@ -174,74 +173,70 @@ async function settleZoom() {
   const view = pickValue.value
   const lensAt = lensStr.value
   if (p?.kind !== 'set' || !model.value) return false
-  const set = p.page.sets.find((s) => s.key === p.key)
+  const set = setOf(p.page.path, p.key)
   const k = settledKey(p.page.path, p.key)
   const was = settled[k]
   if (!set || was?.searching || was?.zoom !== undefined) return false
-  const at = was?.at
   const values = set.options.map((o) => o.value)
-  const d = drawnOf(values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v, at))]))
+  const d = drawnOf(values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v, was?.at, was?.demo))]))
   if (!d || !sameOwn(d.paints)) return false
   const live = () => alive && pickValue.value === view && lensStr.value === lensAt
   const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
   // An option's render on a page, or null once the canvas closed or moved on.
   const draw = (path: string, value: string) =>
     live() ? runJob(path, makeSandbox(tileOf(value)), refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
-  const again = await draw(at ?? p.page.path, values[d.first])
+  const again = await draw(was?.at ?? p.page.path, values[d.first])
   if (!again) return true
   // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
   const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
-  if (zoom) {
+  // Its tiles already draw under another demo value: that is all there is to try.
+  if (zoom || was?.demo) {
     settled[k] = { ...was, zoom }
     return true
   }
-  // Nothing differs on its page, nor on any other: under another demo value, perhaps.
-  if (set.drawn.at !== '' || set.hidden || was) {
-    if (!set.hidden?.how?.demo && !(k in demoOf)) return tryDemo(set, at, values[d.first], view)
-    settled[k] = { ...was, zoom: null }
-    return true
-  }
-  settled[k] = { searching: true }
-  const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
-  const found = await drawElsewhere(paths, values, draw)
-  if (found === 'closed') {
+  if (set.drawn.at === '' && !set.hidden && !was) {
+    settled[k] = { searching: true }
+    const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
+    const found = await drawElsewhere(paths, values, draw)
     delete settled[k]
-    return true
+    if (found === 'closed') return true
+    if (found) {
+      found.snaps.forEach((s, i) => (cache[keyOf(setOptionId(p.page.path, set.key, values[i], found.at))] = s))
+      settled[k] = { zoom: found.zoom, at: found.at }
+      return true
+    }
   }
-  if (!found) {
-    settled[k] = {}
-    return tryDemo(set, undefined, values[d.first], view)
-  }
-  found.snaps.forEach((s, i) => (cache[keyOf(setOptionId(p.page.path, set.key, values[i], found.at))] = s))
-  settled[k] = { zoom: found.zoom, at: found.at }
-  return true
+  // Nothing differs on its page, nor on any other: under another demo value, perhaps.
+  return tryDemo(set, k, was, values[d.first], live)
 }
 // A set whose options look the same everywhere, under the canvas's demo values: draw two of its options under each other
 // demo value in turn (demo.ts candidates), at most TRIES renders, and keep the first under which they differ, in their own
 // box or anywhere on the page (the first drawn once more, to leave out what moves by itself). The set's tiles then draw
-// under it. True when it drew.
-async function tryDemo(set: PageSet, at: string | undefined, first: string, view: string) {
+// under it (`settled` demo), and it settles its crop again. True when it drew.
+// `live`: false once the canvas closed or moved to another view or lens.
+async function tryDemo(set: PageSet, k: string, was: Settled | undefined, first: string, live: () => boolean) {
   const p = pick.value
   if (p?.kind !== 'set') return false
-  const k = settledKey(p.page.path, p.key)
-  demoOf[k] = null
+  const at = was?.at
   const other = set.options.find((o) => o.value !== first)?.value
   const snap = cache[keyOf(setOptionId(p.page.path, set.key, first, at))]
-  if (!other || !snap) return false
+  if (!other || !snap) {
+    settled[k] = { ...was, zoom: null }
+    return false
+  }
+  settled[k] = { ...was, searching: true }
   let left = TRIES
   const draw = (demo: Demo, value: string) => {
     left--
-    const sb = makeSandbox({ path: p.page.path, setKey: set.key, kind: 'set', option: value })
-    sb.states[demo.id] = demo.value
-    return runJob(at ?? p.page.path, sb, refOf(set))
+    return runJob(at ?? p.page.path, makeSandbox({ path: p.page.path, setKey: set.key, kind: 'set', option: value }, false, undefined, demo), refOf(set))
   }
-  const gone = () => !alive || pickValue.value !== view
   for (const demo of candidates(snap.reg.states, now)) {
     if (left < 2) break
     const a = await draw(demo, first)
     const b = await draw(demo, other)
-    if (gone()) {
-      delete demoOf[k]
+    if (!live()) {
+      if (was) settled[k] = was
+      else delete settled[k]
       return true
     }
     if (!a.paint || !b.paint || a.error || b.error) continue
@@ -249,20 +244,21 @@ async function tryDemo(set: PageSet, at: string | undefined, first: string, view
       // Nothing differs between the two at all, or only what moves by itself.
       if (!zoomOf([a.paint, b.paint], a.paint) || left < 1) continue
       const again = await draw(demo, first)
-      if (gone()) {
-        delete demoOf[k]
+      if (!live()) {
+        if (was) settled[k] = was
+        else delete settled[k]
         return true
       }
       if (!again.paint || !zoomOf([a.paint, b.paint], again.paint)) continue
     }
-    // Every tile of the set draws again under it: these two now, the rest as the canvas pumps.
-    demoOf[k] = demo
-    const id = (value: string) => keyOf(setOptionId(p.page.path, set.key, value, at))
-    for (const o of set.options) delete cache[id(o.value)]
+    // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
+    const id = (value: string) => keyOf(setOptionId(p.page.path, set.key, value, at, demo))
     cache[id(first)] = a
     cache[id(other)] = b
+    settled[k] = { ...was, demo }
     return true
   }
+  settled[k] = { ...was, zoom: null }
   return true
 }
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid
@@ -299,23 +295,27 @@ let seq = 0
 let pending: ((s: Snap) => void) | null = null
 let alive = true
 
-// A tile's render: the lens, what its set takes to draw when its page hides it (hosts.ts), then the tile's own pick.
-// Discovery passes `how` for a render that looks for a hidden set.
-const makeSandbox = (t: Partial<TileBox> | null, live = false, how?: How): Sandbox => {
+// A tile's render: the lens, what its set takes to draw when its page hides it (hosts.ts), the demo value its tiles draw
+// under when its options only differ under one other than the lens's (demo.ts), then the tile's own pick. A render that
+// looks for where a set draws passes its own `how` and `demo`.
+const makeSandbox = (t: Partial<TileBox> | null, live = false, how?: How, demo?: Demo): Sandbox => {
   const set = t?.setKey ? setOf(t.path!, t.setKey) : undefined
   how ??= set?.hidden?.how
   const sb = { states: lens(), variants: {} as Record<string, string>, reg: { states: [], sets: [] }, live, around: !!how?.around, only: how?.only }
   // A component state lives where its set's render puts it: in the set's page, outside every page, or in the tag alone.
   if (t?.kind === 'state') sb.states[idOf(t.setOption && set ? set.drawn.at : t.path!, t.stateKey!)] = t.option!
-  // A set whose options differ only under another demo value draws under it (demo.ts).
-  const demo = how?.demo ?? (t?.setKey ? demoOf[settledKey(t.path!, t.setKey)] : null)
+  demo ??= t?.setKey ? settled[settledKey(t.path!, t.setKey)]?.demo : undefined
   if (demo) sb.states[demo.id] = demo.value
   if (t?.kind === 'set' && set) sb.variants[refOf(set)] = t.option!
   // A component state: the page with that option showing, and then the state.
   if (t?.setOption && set) sb.variants[refOf(set)] = t.setOption
   return reactive({ ...sb, reg: sb.reg as any })
 }
-const setOf = (path: string, key: string) => model.value?.find((p) => p.path === path)?.sets.find((s) => s.key === key)
+// A set as its tiles draw it under the lens (layout.ts asDrawn).
+const setOf = (path: string, key: string) => {
+  const set = model.value?.find((p) => p.path === path)?.sets.find((s) => s.key === key)
+  return set && asDrawn(set, settled[settledKey(path, key)])
+}
 
 function runJob(path: string, sandbox: Sandbox, targetRef?: string | null, grow = false) {
   return new Promise<Snap>((resolve) => {
@@ -332,8 +332,8 @@ function runJob(path: string, sandbox: Sandbox, targetRef?: string | null, grow 
 }
 // A render that looks for a set its page hides (hosts.ts).
 // Null once the canvas closes, even for a render in flight as it closes.
-const render = (path: string, how: How) =>
-  alive ? runJob(path, makeSandbox(null, false, how)).then((s) => (alive ? s : null)) : Promise.resolve(null)
+const render = (path: string, how: How, demo?: Demo) =>
+  alive ? runJob(path, makeSandbox(null, false, how, demo)).then((s) => (alive ? s : null)) : Promise.resolve(null)
 const onReady = (s: Snap) => pending?.(s)
 const onError = (msg: string) => pending?.(errorSnap(msg))
 const idle = () =>
@@ -448,16 +448,14 @@ async function pump() {
       if (!t && (await settleZoom())) continue
       if (!t) break
       const k = keyOf(t.cacheId)
-      // A set no page drew as the canvas opened: first where it draws (hosts.ts), and its tiles follow. Drawn nowhere,
-      // its tiles say it needs its page.
+      // A set no page drew as the canvas opened: first where it draws under this lens (hosts.ts), and its tiles follow.
+      // Drawn nowhere, its tiles say it needs its page. A lens that changes meanwhile looks again.
       const set = t.setKey ? setOf(t.path, t.setKey) : undefined
       const hidden = set?.hidden
       if (hidden && !hidden.how) {
-        const at = await drawHidden(t.path, set!, render, now)
-        // Found on another page (under another demo value): its tiles draw there.
-        if (at) settled[settledKey(t.path, set!.key)] = { at }
-        triggerRef(model)
-        triggerRef(pagesModel)
+        const lensAt = lensStr.value
+        const found = await drawHidden(t.path, set!, render, now)
+        if (found !== 'closed' && lensStr.value === lensAt) settled[settledKey(t.path, set!.key)] = found
         continue
       }
       if (hidden?.how?.stuck) {
@@ -580,6 +578,9 @@ watch(
 
 async function openPage(t: TileBox) {
   nav.pushed = false
+  // The set as its tiles drew it, read before the demo value below changes the lens: under the new lens, nothing is found
+  // yet.
+  const listed = t.setKey ? setOf(t.path, t.setKey) : undefined
   // The demo value the tile drew under goes first: a prototype may move to its own landing page as the person it views as
   // changes, and the page then opens over that.
   const demo = t.setKey ? demoOfSet(t.path, t.setKey) : null
@@ -592,7 +593,6 @@ async function openPage(t: TileBox) {
   router.push({ path: t.at ?? t.path }).then(() => {
     if (t.kind === 'state') stateValues[idOf(t.path, t.stateKey!)] = t.option!
     // The set's copy in a dialog over that page follows the same pick.
-    const listed = setOf(t.path, t.setKey!)
     const set = { path: listed?.scope ?? t.path, key: listed?.drawn.key ?? t.setKey!, file: t.setFile, name: t.setName }
     if (t.kind === 'set') pickSet(router.currentRoute.value, set, t.option!)
     if (t.setOption) pickSet(router.currentRoute.value, set, t.setOption)

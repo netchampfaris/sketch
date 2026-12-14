@@ -5,16 +5,16 @@
 import type { Component } from 'vue'
 import type { Router } from 'vue-router'
 import type { PageModel, PageSet } from './layout'
-import type { RegInfo, Snap } from './snapshot'
+import type { RegInfo, Settled, Snap } from './snapshot'
 import { candidates, TRIES, type Demo, type Now } from './demo'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
 import { drawnOf, zoomOf } from './zoom'
 
-// What a tile's render takes beyond its page: every Dialog around the set open, the tag drawn on its own, or one demo value
-// other than the one the canvas draws with (demo.ts). `stuck`: nothing drew it, and its tiles say it needs its page.
-export type How = { around?: boolean; only?: Component; demo?: Demo; stuck?: boolean }
+// What a tile's render takes beyond its page: every Dialog around the set open, or the tag drawn on its own. `stuck`:
+// nothing drew it, and its tiles say it needs its page.
+export type How = { around?: boolean; only?: Component; stuck?: boolean }
 // A tag as the compiler read it. `name` is null when it is bound to something only a render knows.
 export type Tag = {
   file: string
@@ -27,8 +27,8 @@ export type Tag = {
   shownIf: [number, number][]
 }
 type Route = { path: string; component?: any }
-// A render, or null once the canvas has closed.
-type Render = (path: string, how: How) => Promise<Snap | null>
+// A render, under one demo value other than the canvas's when given, or null once the canvas has closed.
+type Render = (path: string, how: How, demo?: Demo) => Promise<Snap | null>
 type Host = { path: string; file?: string; scope: string; page?: PageModel; route?: Route }
 
 const catalog = {
@@ -99,26 +99,21 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 }
 
 // Where a set no page drew shows, the first place that works: its page as it opens (a route with params, which nothing
-// drew yet), that page with every dialog around the set open, its tag on its own, then its page under another demo value
-// (a guest-only view, under Role: Guest), there or on another page that reaches its file. Nothing works: its tiles say so.
-// `now`: the value each demo state has as the canvas draws. Returns the page it draws on when that is another page.
-export async function drawHidden(path: string, set: PageSet, render: Render, now: Now) {
-  const hidden = set.hidden!
-  const found = await ladder(path, hidden, render, (s) => rowOf(s) === set.tag, now)
-  // Closed mid-search: the next canvas searches again.
-  if (found === 'closed') return
-  if (!found) {
-    hidden.how = { stuck: true }
-    return
-  }
+// drew yet), that page with every dialog around the set open, then its page under another demo value (a guest-only view,
+// under Role: Guest), there or on another page that reaches its file, then its tag on its own. `now`: the value each demo
+// state has as the canvas draws. Returns all it found, for the canvas to keep under its lens (snapshot.ts Settled): what
+// its render takes, the id and box that render gave it, and the demo value and page when they are not the canvas's.
+// Nothing works: `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches again.
+export async function drawHidden(path: string, set: PageSet, render: Render, now: Now): Promise<Settled | 'closed'> {
+  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now)
+  if (found === 'closed') return found
+  if (!found) return { how: { stuck: true } }
   const s = found.sets[0]
-  hidden.how = found.how
-  set.drawn = { at: s.path, key: s.key, label: s.label }
-  set.meta = found.snap.sets.find((m) => m.id === setId(s)) ?? null
-  if (found.at === path) return
-  // Its picks go under the page it draws on.
-  set.scope = s.path
-  return found.at
+  const meta = found.snap.sets.find((m) => m.id === setId(s)) ?? null
+  const out: Settled = { how: found.how, drawn: { at: s.path, key: s.key, label: s.label }, meta }
+  if (found.demo) out.demo = found.demo
+  if (found.at !== path) out.at = found.at
+  return out
 }
 
 // An option of a set drawn on a page, or null once the canvas has closed or moved on.
@@ -153,12 +148,12 @@ async function ladder(
   match: (s: RegInfo['sets'][number]) => boolean,
   now?: Now,
 ) {
-  type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string }
-  const draw = async (at: string, how: How): Promise<Found | 'closed' | Snap> => {
-    const snap = await render(at, how)
+  type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string; demo?: Demo }
+  const draw = async (at: string, how: How, demo?: Demo): Promise<Found | 'closed' | Snap> => {
+    const snap = await render(at, how, demo)
     if (!snap) return 'closed'
     const sets = snap.error ? [] : snap.reg.sets.filter(match)
-    return sets.length ? { how, snap, sets, at } : snap
+    return sets.length ? { how, snap, sets, at, demo } : snap
   }
   const done = (r: Found | 'closed' | Snap): r is Found | 'closed' => r === 'closed' || 'how' in r
   // In its page: as it opens, then with every dialog around it open. The demo values that page declares are what the
@@ -176,7 +171,7 @@ async function ladder(
   search: for (const demo of now ? candidates(states, now) : []) {
     for (const at of [path, ...(hidden.others ?? [])]) {
       if (left-- <= 0) break search
-      const r = await draw(at, { demo })
+      const r = await draw(at, {}, demo)
       if (done(r)) return r
     }
   }
