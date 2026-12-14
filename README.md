@@ -50,12 +50,12 @@ Ask for several options of one component and see them side by side on a canvas, 
 
 **States**
 
-Flip a page between Loading, Empty, Error and more from the Demo pill, without asking your agent again.
+Your agent draws a component's Loading, Empty and Error states side by side on the canvas, and a page-wide state switches from the Demo pill, without asking again.
 
 <div align="center">
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/images/states-dark.webp">
-    <img alt="The Demo pill switching the board to its loading state" src=".github/images/states-light.webp">
+    <img alt="A component's Default, Loading, Empty and Error states side by side on the canvas" src=".github/images/states-light.webp">
 </picture>
 </div>
 
