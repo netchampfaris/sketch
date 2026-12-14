@@ -34,9 +34,9 @@ export type Snap = {
 export const cache = shallowReactive<Record<string, Snap>>({})
 // What a set's drawings settled about its tiles, once every option drew (Canvas.vue settleZoom). `zoom`: the part of the
 // page every tile shows (zoom.ts), null for the set's own box. `at`: the page its tiles draw, when it is not the set's
-// own (a set outside every page that changes nothing on the page it is listed on). `searching`: other pages are being
-// tried; until they are, the tiles keep their own page and box.
-export type Settled = { zoom: Crop | null; at?: string; searching?: boolean }
+// own (a set outside every page that changes nothing on the page it is listed on). While other pages are tried, it is
+// `{ zoom: null }`: the tiles keep their own page and box.
+export type Settled = { zoom: Crop | null; at?: string }
 // Per (set, lens values, window size), for the session.
 export const settled = shallowReactive<Record<string, Settled>>({})
 // What the canvas learned about the pages, and the last pan and zoom.
