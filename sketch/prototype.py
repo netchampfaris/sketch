@@ -82,14 +82,16 @@ def _version_key(version: str):
 		return (0, version)
 
 
-def create(title: str) -> "frappe.model.document.Document":
+def create(title: str, pin: str | None = None) -> "frappe.model.document.Document":
 	"""Create a Sketch Prototype for the session user. Does not create the directory.
 
-	The controller (`SketchPrototype.before_insert` and `after_insert`)
-	applies the rules: the account cap, the slug and the Pin. It holds them for REST and Desk too.
+	`pin` defaults to `newest_pin()`. The controller (`SketchPrototype.before_insert`
+	and `after_insert`) applies the rules: the account cap, the slug and the
+	Pin. It holds them for REST and Desk too.
 	"""
 	doc = frappe.new_doc("Sketch Prototype")
 	doc.title = (title or "").strip()
+	doc.pin = pin
 	doc.is_public = 0
 	doc.insert()
 	return doc
