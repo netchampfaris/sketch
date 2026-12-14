@@ -11,6 +11,7 @@
 import { computed, ref, watch } from 'vue'
 import { Avatar, Button, FileUploadHandler, Spinner, TextInput, Tooltip, call, toast } from 'frappe-ui'
 import { errorText, session } from '../store'
+import { enter } from './newPrototype/enter'
 
 /** The same limits and words as `sketch/profile.py`. */
 const NAME_MAX_LENGTH = 80
@@ -166,7 +167,7 @@ async function removePhoto(): Promise<void> {
           :disabled="!me"
           label="Name"
           :maxlength="NAME_MAX_LENGTH"
-          @keydown.enter="save"
+          @keydown.enter="enter($event, save)"
         />
         <Button
           v-if="canSave"
