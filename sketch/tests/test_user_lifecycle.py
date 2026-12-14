@@ -1,0 +1,201 @@
+# Copyright (c) 2026, Faris Ansari and contributors
+# For license information, please see license.txt
+
+"""What happens to a person's Sketch rows when an admin deletes or renames them, or they have no username.
+
+The rules this file holds:
+
+- A deleted person's Prototypes go with everything in them. Their token stops working
+  and their editor seats and read marks go.
+- Their comments on other people's Prototypes stay, shown as "Deleted user", and a later
+  account with the same username cannot edit, resolve or delete them.
+- A renamed person keeps their token and read marks. The old email never opens the token again.
+- Whoever makes a Prototype without a username gets one from their email, so no link
+  carries `None` or `//`. A username that is set is never changed.
+"""
+
+import os
+from unittest import mock
+
+import frappe
+from frappe.tests import IntegrationTestCase, set_user
+
+from sketch import badges, comments, prototype, prototype_files, snapshots, user_hooks
+from sketch.sketch.doctype.sketch_token import sketch_token
+from sketch.tests import utils
+
+ANCHOR = {"route": "/", "selector": "main", "offset": {"x": 0.5, "y": 0.5}}
+
+
+def say(name: str, username: str, user: str, text: str = "Looks off") -> str:
+	with set_user(user):
+		return comments.add_thread(name, comments.commenter(name, username, user), ANCHOR, text)
+
+
+class TestDeleteUser(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.host = utils.make_user("lchost", "d2tlchost")
+		self.addCleanup(utils.drop_user, self.host)
+		self.gone = utils.make_user("lcgone", "d2tlcgone")
+		self.addCleanup(utils.drop_user, self.gone)
+		self.doc = utils.make_prototype(
+			self.host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True
+		)
+		self.own = utils.make_prototype(
+			self.gone, "d2t-lc-own", files={"src/App.vue": "<template><p /></template>\n"}
+		)
+
+	def delete_gone(self):
+		frappe.delete_doc("User", self.gone, ignore_permissions=True)
+
+	def test_their_prototypes_token_seats_and_marks_go(self):
+		say(self.own.name, "d2tlcgone", self.gone, "on my own")
+		token = sketch_token.get_or_create(self.gone)
+		frappe.get_doc(
+			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": self.gone}
+		).insert(ignore_permissions=True)
+		badges.record(self.doc.name, self.gone, "Thread", "t1", frappe.utils.now())
+		tree, snaps = prototype_files.prototype_dir(self.own.name), snapshots.store_dir(self.own.name)
+
+		self.delete_gone()
+
+		self.assertFalse(frappe.db.exists("User", self.gone))
+		self.assertFalse(frappe.db.exists("Sketch Prototype", self.own.name))
+		self.assertEqual(frappe.db.count("Sketch Prototype Version", {"prototype": self.own.name}), 0)
+		self.assertEqual(frappe.db.count("Sketch Comment", {"prototype": self.own.name}), 0)
+		self.assertFalse(os.path.isdir(tree))
+		self.assertFalse(os.path.isdir(snaps))
+		self.assertIsNone(sketch_token.resolve(token))
+		self.assertEqual(frappe.db.count("Sketch Token", {"user": self.gone}), 0)
+		self.assertEqual(frappe.db.count("Sketch Prototype Editor", {"user": self.gone}), 0)
+		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.gone}), 0)
+		self.assertTrue(frappe.db.exists("Sketch Prototype", self.doc.name))
+
+	def test_their_comments_elsewhere_stay_as_deleted_user(self):
+		thread = say(self.doc.name, "d2tlcgone", self.gone, "on the host's")
+		self.delete_gone()
+
+		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), comments.DELETED_AUTHOR)
+		listed = next(t for t in comments.list_threads(self.doc.name) if t["id"] == thread)
+		self.assertEqual(listed["name"], "Deleted user")
+		self.assertEqual(comments.people_in([listed])[comments.DELETED_AUTHOR]["name"], "Deleted user")
+
+	def test_a_new_holder_of_the_username_cannot_touch_the_old_comments(self):
+		thread = say(self.doc.name, "d2tlcgone", self.gone)
+		self.delete_gone()
+		heir = utils.make_user("lcheir", "d2tlcgone")
+		self.addCleanup(utils.drop_user, heir)
+
+		with set_user(heir):
+			actor = comments.commenter(self.doc.name, "d2tlcgone", heir)
+			for attempt in (
+				lambda: comments.edit(self.doc.name, actor, thread, "rewritten"),
+				lambda: comments.set_resolved(self.doc.name, actor, thread, True),
+				lambda: comments.delete(self.doc.name, actor, thread),
+			):
+				with self.assertRaises(frappe.PermissionError):
+					attempt()
+
+	def test_the_owner_keeps_their_powers_over_the_old_comments(self):
+		thread = say(self.doc.name, "d2tlcgone", self.gone)
+		self.delete_gone()
+		with set_user(self.host):
+			actor = comments.commenter(self.doc.name, "d2tlchost", self.host)
+			comments.set_resolved(self.doc.name, actor, thread, True)
+			comments.delete(self.doc.name, actor, thread)
+		self.assertFalse(frappe.db.exists("Sketch Comment", thread))
+
+
+class TestRenameUser(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.old = utils.make_user("lcold", "d2tlcold")
+		self.new = f"{utils.PREFIX}-lcnew@example.com"
+		self.addCleanup(utils.drop_user, self.old)
+		self.addCleanup(utils.drop_user, self.new)
+		self.doc = utils.make_prototype(self.old, "d2t-lc-rename")
+
+	def rename(self):
+		# Core queues a sweep of owner fields; the test does not need it, and a queued one
+		# refuses the next rename or delete of this user (`validate_no_pending_owner_sweep`).
+		with mock.patch("frappe.enqueue"):
+			frappe.rename_doc("User", self.old, self.new, force=True, show_alert=False)
+
+	def test_the_token_moves_with_the_person(self):
+		token = sketch_token.get_or_create(self.old)
+		self.rename()
+
+		self.assertEqual(sketch_token.resolve(token), self.new)
+		self.assertTrue(sketch_token.get_token(self.new))
+		self.assertFalse(frappe.db.exists("Sketch Token", self.old))
+
+	def test_the_old_email_never_opens_the_token_again(self):
+		token = sketch_token.get_or_create(self.old)
+		self.rename()
+		utils.make_user("lcold", "d2tlcold2")
+
+		self.assertEqual(sketch_token.resolve(token), self.new)
+
+	def test_read_marks_move_with_the_person(self):
+		badges.record(self.doc.name, self.old, "Thread", "t1", frappe.utils.now())
+		self.rename()
+
+		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.old}), 0)
+		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.new}), 1)
+
+
+class TestUsernameOnCreate(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.user = utils.make_user("lcblank", "d2tlcblank")
+		self.addCleanup(utils.drop_user, self.user)
+		frappe.db.set_value("User", self.user, "username", None)
+
+	def test_a_prototype_gives_its_owner_a_username_from_their_email(self):
+		with set_user(self.user):
+			doc = prototype.create("d2t blank owner")
+		self.addCleanup(utils.drop_prototype, doc.name)
+
+		username = utils.username_of(self.user)
+		self.assertEqual(username, "d2t-lcblank")
+		link = prototype.public_url(doc)
+		self.assertTrue(link.endswith(f"/u/d2t-lcblank/{doc.slug}"), link)
+
+	def test_a_taken_username_gets_a_number(self):
+		taken = utils.make_user("lctaken", "d2t-lcblank")
+		self.addCleanup(utils.drop_user, taken)
+		with set_user(self.user):
+			doc = prototype.create("d2t blank owner")
+		self.addCleanup(utils.drop_prototype, doc.name)
+
+		self.assertEqual(utils.username_of(self.user), "d2t-lcblank-2")
+
+	def test_a_set_username_is_never_changed(self):
+		frappe.db.set_value("User", self.user, "username", "d2tlcblank")
+		with set_user(self.user):
+			doc = prototype.create("d2t blank owner")
+		self.addCleanup(utils.drop_prototype, doc.name)
+
+		self.assertEqual(utils.username_of(self.user), "d2tlcblank")
+
+
+class TestUsernameFromEmail(IntegrationTestCase):
+	def test_the_local_part_is_fitted_to_the_rules(self):
+		cases = {
+			"Jane.Doe+work@x.com": "jane-doe-work",
+			"42-ops@x.com": "ops",
+			"a@x.com": "a-user",
+			"__@x.com": "user",
+			f"{'x' * 40}@x.com": "x" * 30,
+			"anna--b-@x.com": "anna-b",
+		}
+		for email, expected in cases.items():
+			with self.subTest(email=email):
+				value = user_hooks.username_from_email(email)
+				self.assertEqual(value, expected)
+				user_hooks.check_format(value)
+
+	def test_a_suffix_still_fits_thirty(self):
+		with mock.patch.object(user_hooks, "is_taken", side_effect=lambda v: not v.endswith("-3")):
+			self.assertEqual(user_hooks.free_username("y" * 30), "y" * 28 + "-3")

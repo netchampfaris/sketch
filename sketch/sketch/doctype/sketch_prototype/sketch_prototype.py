@@ -30,12 +30,14 @@ class SketchPrototype(Document):
 	def before_insert(self):
 		"""The rules of a new Prototype, on every path that makes one: the app, MCP, REST and Desk.
 
-		The account cap, a slug made from the title (or a slug sent with it),
-		freed per owner, and an installed Pin.
+		The account cap, a username for an owner who has none (it is in the link),
+		a slug made from the title (or a slug sent with it), freed per owner, and an
+		installed Pin.
 		"""
-		from sketch import prototype
+		from sketch import prototype, user_hooks
 
 		prototype.hold_room(self.owner)
+		user_hooks.ensure_username(self.owner)
 		self.slug = prototype.free_slug(prototype.slugify(self.slug or self.title), self.owner)
 		self.pin = self.pin or prototype.newest_pin()
 		for field, start in SERVER_FIELDS.items():

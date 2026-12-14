@@ -1,4 +1,4 @@
-"""Sketch username rules on the core User doctype.
+"""Sketch's hooks on the core User doctype: the username rules, and what follows a delete or a rename.
 
 `validate_username` is a `doc_events` hook on `User.validate`. `Document.hook`
 composes the doc method first and the app hooks after it, so this code sees the
@@ -10,12 +10,16 @@ unscoped throw stops Desk user management. `user_type` alone is not enough:
 role with desk access, so a Desk-created System User passes through that test
 before its roles are added. A user is in scope when it holds the `Sketch User`
 role.
+
+`ensure_username` gives a username to anyone who makes a Prototype without one.
+`on_trash`, `after_delete` and `after_rename` keep Sketch's rows true to the person.
 """
 
 import re
 
 import frappe
 from frappe import _
+from frappe.utils.password import delete_all_passwords_for
 
 USERNAME_MIN_LENGTH = 3
 USERNAME_MAX_LENGTH = 30
@@ -154,3 +158,127 @@ def validate_username(doc, method=None) -> None:
 		)
 
 	doc.username = value
+
+
+# ------------------------------------------------------------------ a username when there is none
+
+
+def ensure_username(user: str) -> str:
+	"""The user's username, given one first when they have none. Returns it.
+
+	Every Prototype link is `/u/<username>/<slug>`, so a blank one makes a link that
+	is a 404. Core leaves a new System User blank when its first name is taken
+	(`User.validate_username`), and the Sketch rules above cover Sketch users only.
+	The username comes from the email's local part, fitted to the Sketch rules, with
+	-2, -3 and so on when it is taken. A username that is already set is never changed.
+
+	The caller holds the User row (`sketch.prototype.hold_room`), so two creates by the
+	same person agree on one.
+	"""
+	current = frappe.db.get_value("User", user, ["username", "email"], as_dict=True)
+	if not current or current.username:
+		return current.username if current else ""
+
+	value = free_username(username_from_email(current.email or user))
+	# Not `doc.save()`: a username is all this writes, and `validate_username` above,
+	# like core, refuses or blanks a username on save in ways that do not apply here.
+	frappe.db.set_value("User", user, "username", value, update_modified=False)
+	frappe.clear_cache(user=user)
+	return value
+
+
+def username_from_email(email: str) -> str:
+	"""The email's local part as a username: lowercase, `[a-z0-9-]`, starts with a letter, at most 30."""
+	local = (email or "").split("@", 1)[0].lower()
+	value = re.sub(r"[^a-z0-9]+", "-", local)
+	value = re.sub(r"^[^a-z]+", "", value)
+	value = value[:USERNAME_MAX_LENGTH].strip("-")
+	if len(value) < USERNAME_MIN_LENGTH:
+		value = f"{value}-user" if value else "user"
+	return value
+
+
+def free_username(base: str) -> str:
+	"""`base`, or `base-2`, `base-3` … cut to fit 30 characters, whichever nobody holds."""
+	value, n = base, 1
+	while is_taken(value):
+		n += 1
+		suffix = f"-{n}"
+		value = base[: USERNAME_MAX_LENGTH - len(suffix)].rstrip("-") + suffix
+	return value
+
+
+# ------------------------------------------------------------------ delete and rename
+
+
+def on_trash(doc, method=None) -> None:
+	"""The `User.on_trash` hook: what of Sketch's points at the person goes before the row.
+
+	Their token stops working at once. Their editor seats and read marks go. These
+	rows are cheap and roll back with the delete if core refuses it (a link
+	elsewhere). Their Prototypes and comments wait for `after_delete`, past every check,
+	because a Prototype's files go when its row does.
+
+	Sketch Event rows stay: they are the site's log, trimmed on their own
+	(`ignore_links_on_delete` in hooks.py).
+	"""
+	for token in frappe.get_all("Sketch Token", filters={"user": doc.name}, pluck="name"):
+		delete_all_passwords_for("Sketch Token", token)
+		frappe.db.delete("Sketch Token", {"name": token})
+
+	frappe.db.delete("Sketch Prototype Editor", {"user": doc.name})
+	frappe.db.delete("Sketch Seen", {"user": doc.name})
+
+
+def after_delete(doc, method=None) -> None:
+	"""The `User.after_delete` hook: the person's Prototypes go, and their other comments lose their name.
+
+	A Prototype goes with everything it holds (`SketchPrototype.on_trash`): versions,
+	editors, comments, read marks, files and snapshots. Their comments on other people's
+	Prototypes stay, shown as "Deleted user" (`sketch.comments.forget_author`).
+	"""
+	from sketch import comments
+
+	for name in frappe.get_all("Sketch Prototype", filters={"owner": doc.name}, pluck="name"):
+		frappe.delete_doc("Sketch Prototype", name, force=True, ignore_permissions=True)
+
+	comments.forget_author(doc.username)
+
+
+def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = False) -> None:
+	"""The `User.after_rename` hook: the token and the read marks move with the person.
+
+	Core moves every Link to the new name, but the Sketch Token is named after its user
+	(`field:user`) and its secret is stored under that name, and Sketch Seen keeps the
+	email in a Data field. Without this the renamed person's agent gets a 401, Settings
+	can neither show nor regenerate the token, and an account made later at the old email
+	would sign in with the old token.
+	"""
+	if frappe.db.exists("Sketch Token", old):
+		if merge and frappe.db.exists("Sketch Token", new):
+			# The person merged into keeps their own token; the other one stops working.
+			delete_all_passwords_for("Sketch Token", old)
+			frappe.db.delete("Sketch Token", {"name": old})
+		else:
+			frappe.rename_doc("Sketch Token", old, new, force=True, show_alert=False)
+			# `owner` is what the read rule and `SketchToken.validate` check. Core rewrites
+			# owner fields later, in a background job (`User.after_rename`).
+			frappe.db.set_value("Sketch Token", new, "owner", new, update_modified=False)
+
+	_move_seen(old, new)
+
+
+def _move_seen(old: str, new: str) -> None:
+	"""Move the read marks of `old` to `new`. A mark `new` already holds wins (`unique_sketch_seen`)."""
+	rows = frappe.get_all("Sketch Seen", filters={"user": old}, fields=["name", "prototype", "kind", "item"])
+	if not rows:
+		return
+
+	held = {
+		(r.prototype, r.kind, r.item)
+		for r in frappe.get_all("Sketch Seen", filters={"user": new}, fields=["prototype", "kind", "item"])
+	}
+	clash = [r.name for r in rows if (r.prototype, r.kind, r.item) in held]
+	if clash:
+		frappe.db.delete("Sketch Seen", {"name": ["in", clash]})
+	frappe.db.set_value("Sketch Seen", {"user": old}, "user", new, update_modified=False)

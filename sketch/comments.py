@@ -58,6 +58,10 @@ UNDO_TTL_SECONDS = 10 * 60
 #: How many threads one "Delete resolved" may name besides the resolved ones (threads on tiles that have gone).
 MAX_DELETE_ALSO = 200
 
+#: The author of a comment whose person was deleted (`sketch.user_hooks.after_delete`). Core strips a
+#: leading "@" from every username (`User.validate_username`), so no account can ever hold it.
+DELETED_AUTHOR = "@deleted"
+
 #: Strings in an anchor, and how long each may be.
 ANCHOR_TEXT = {
 	"route": 512,
@@ -161,6 +165,7 @@ def full_names(usernames) -> dict:
 		return {}
 
 	found = sharing.people(names, disabled=True)
+	found |= _deleted_person(names)
 	return {u: found[u]["name"] if u in found else u for u in names}
 
 
@@ -192,7 +197,11 @@ def outsiders(name: str) -> list[dict]:
 	owner = sharing.username_of(sharing.owner_of(name) or "")
 	editors = {e["username"] for e in sharing.editors(name)}
 	names = full_names(authors)
-	return [{"username": u, "full_name": names[u]} for u in authors if u != owner and u not in editors]
+	return [
+		{"username": u, "full_name": names[u]}
+		for u in authors
+		if u != owner and u not in editors and u != DELETED_AUTHOR
+	]
 
 
 def conversations(username: str, user: str) -> list[str]:
@@ -273,7 +282,15 @@ def people_in(threads: list[dict]) -> dict:
 	"""Name and picture of everyone who spoke in these threads, by username."""
 	names = {c["author"] for t in threads for c in (t, *t["replies"])}
 	names |= {u for t in threads for c in (t, *t["replies"]) for u in MENTION.findall(c["text"])}
-	return sharing.people(names, disabled=True)
+	return sharing.people(names, disabled=True) | _deleted_person(names)
+
+
+def _deleted_person(usernames) -> dict:
+	"""The one person a deleted account's comments name, when `usernames` holds it."""
+	if DELETED_AUTHOR not in usernames:
+		return {}
+
+	return {DELETED_AUTHOR: {"username": DELETED_AUTHOR, "name": frappe._("Deleted user"), "image": ""}}
 
 
 def one_thread(name: str, thread: str, user: str = "") -> dict | None:
@@ -493,6 +510,23 @@ def note_draft(name: str, actor: Actor, comment: str) -> dict:
 	names = full_names(r.author for r in rows)
 	lines = [f"{names[r.author]}: {' '.join(plain_mentions(r.text or '').split())}" for r in rows]
 	return {"note": "\n".join(lines), "anchor": _load(root.anchor)}
+
+
+def forget_author(username: str) -> int:
+	"""Hand the comments of a deleted person to `DELETED_AUTHOR`. Returns how many.
+
+	Comments authorise by username, so a later account that takes the same username would
+	otherwise be shown as their author and could edit, delete and resolve them. What a
+	Prototype's owner may do to other people's comments stays the same.
+	"""
+	if not username:
+		return 0
+
+	count = frappe.db.count(COMMENT, {"author": username})
+	if count:
+		frappe.db.set_value(COMMENT, {"author": username}, "author", DELETED_AUTHOR, update_modified=False)
+
+	return count
 
 
 # ------------------------------------------------------------------ validation

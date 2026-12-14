@@ -247,6 +247,9 @@ doc_events = {
 	"User": {
 		"before_insert": "sketch.oauth_hooks.set_username_for_social_signup",
 		"validate": "sketch.user_hooks.validate_username",
+		"on_trash": "sketch.user_hooks.on_trash",
+		"after_delete": "sketch.user_hooks.after_delete",
+		"after_rename": "sketch.user_hooks.after_rename",
 	},
 }
 
@@ -314,6 +317,8 @@ scheduler_events = {
 # -----------------------------------------------------------
 
 # ignore_links_on_delete = ["Communication", "ToDo"]
+# The site's event log keeps its rows when a User goes (`sketch.user_hooks.on_trash`).
+ignore_links_on_delete = ["Sketch Event"]
 
 # Request Events
 # ----------------
