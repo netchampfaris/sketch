@@ -6,7 +6,7 @@ import FlowScreens from './FlowScreens.vue'
 import IdeaField from './IdeaField.vue'
 import ScreenTiles from './ScreenTiles.vue'
 import StateDrawing from './StateDrawing.vue'
-import { enter } from './enter'
+import { enter } from '../../enter'
 import { STATES, type Brief, type Step } from '../../newPrompt'
 
 /** One question, in frappe-ui's own fields. Enter goes on; Shift Enter breaks a line. */

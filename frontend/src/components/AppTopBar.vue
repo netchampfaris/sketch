@@ -5,8 +5,8 @@
  * Sketch has two screens and one action, so a 14rem sidebar was furniture.
  * The mark goes left, the gallery switcher goes in the centre, and Settings
  * and the account menu go right. Settings is an icon button with a tooltip rather than a
- * menu row, because it is the one page a user has to find again: it holds the
- * agent token.
+ * menu row, because it is the one place a user has to find again: it holds the
+ * agent token. It opens the Settings dialog (`AppSettings.vue`) over the screen.
  *
  * The bar is a fixed h-12. Nothing in it depends on the session: the Avatar
  * keeps its size with no label and no image, and the name and the username
@@ -32,6 +32,7 @@ import {
   type TabButton,
 } from 'frappe-ui'
 import { vPointerFocus } from '../pointerFocus'
+import { openSettings } from '../settings'
 import { goToLogin, logout, session, sessionSettled, signedIn } from '../store'
 import { openWhatsNew } from '../whatsnew'
 import SketchLogo from './SketchLogo.vue'
@@ -47,7 +48,7 @@ const username = computed(() => session.data?.username ?? '')
  *
  * The route is the guess, and on every route but the public ones it is a
  * certainty: `sketch/www/sketch.py` refuses a Guest the bundle there, so
- * anybody reading /settings is signed in. On /feed and /about a Guest is the
+ * anybody reading / or /settings is signed in. On /feed and /about a Guest is the
  * common reader, so the bar opens signed out and swaps once if a session
  * lands. It never swaps twice, and it never changes height either way.
  */
@@ -79,14 +80,18 @@ const galleries: TabButton[] = [
  * The route is the model, and the model is read-only.
  *
  * The links do the navigating, so the setter has nothing to do: writing here
- * would move the pill before the route it points at had resolved. On
- * /settings and /about the value matches no option, and TabButtons then draws
- * no pill, which is the truth: neither page is a gallery. It has to be a
+ * would move the pill before the route it points at had resolved. /settings
+ * is the gallery under the Settings dialog, so it lights My prototypes. On
+ * /about the value matches no option, and TabButtons then draws no pill,
+ * which is the truth: it is not a gallery. It has to be a
  * string and not `undefined`, or the component falls back to holding its own
  * selection and the pill stops following the route.
  */
 const gallery = computed<string>({
-  get: () => (galleries.some((one) => one.value === route.path) ? route.path : ''),
+  get: () => {
+    const path = route.path === '/settings' ? '/' : route.path
+    return galleries.some((one) => one.value === path) ? path : ''
+  },
   set: () => {},
 })
 
@@ -234,13 +239,20 @@ const menu = computed<DropdownOptions>(() => [
         </template>
 
         <!--
-          Settings is its own control in the bar, not a row inside the account menu: the token lives on that page, and
+          Settings is its own control in the bar, not a row inside the account menu: the token lives there, and
           a user reconnecting on a second machine should not have to open a menu to find it. Icon only at every width,
           with a tooltip. `label` stays: on an icon-only Button it becomes the `aria-label` (`Button.vue:334`), so the
           control is still named to a screen reader.
         -->
         <Tooltip v-if="account" text="Settings">
-          <Button v-pointer-focus icon="lucide-settings" label="Settings" route="/settings" theme="gray" variant="ghost" />
+          <Button
+            v-pointer-focus
+            icon="lucide-settings"
+            label="Settings"
+            theme="gray"
+            variant="ghost"
+            @click="openSettings()"
+          />
         </Tooltip>
 
         <Dropdown v-if="account" align="end" :options="menu">

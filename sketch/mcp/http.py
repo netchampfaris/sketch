@@ -42,9 +42,10 @@ from sketch.auth import BEARER_PREFIX, TOKEN_AUTH_FLAG
 #: so `/MCP` reaches the endpoint instead of the website 404 (trap E8).
 MCP_PATH = "/mcp"
 
-#: Where every error body sends the user. The public base is read at request
-#: time, so the beta site and the test site each name themselves.
-SETTINGS_PATH = "/settings"
+#: Where every error body sends the user: the Agents tab, which holds the token
+#: and the setup prompt. The public base is read at request time, so the beta
+#: site and the test site each name themselves.
+SETTINGS_PATH = "/settings?tab=agents"
 
 #: The `/mcp` error contract: (status, message, `WWW-Authenticate` value).
 #: An agent reads JSON, so every failure names the mistake and the fix in the

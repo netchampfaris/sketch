@@ -5,6 +5,8 @@ export interface SketchSession {
   username: string
   full_name: string
   user_image: string
+  /** `Upload` while an uploaded photo is the Avatar. `GitHub` before that, and after Remove (`sketch/profile.py`). */
+  photo_source: 'GitHub' | 'Upload'
   has_token: boolean
   /**
    * When the agent last called /mcp with a good token. Null until it does.
