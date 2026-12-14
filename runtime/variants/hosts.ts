@@ -29,6 +29,8 @@ export type Tag = {
 type Route = { path: string; component?: any }
 // A render, under one demo value other than the canvas's when given, or null once the canvas has closed.
 type Render = (path: string, how: How, demo?: Demo) => Promise<Snap | null>
+// A page as the canvas already drew it, as it is, under the lens it draws with now, if it has.
+type Drawn = (path: string) => Snap | undefined
 type Host = { path: string; file?: string; scope: string; page?: PageModel; route?: Route }
 
 const catalog = {
@@ -92,7 +94,7 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
       continue
     }
     // Listed once for every lens, so it is not looked for under other demo values (`now` null).
-    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name), null, budget())
+    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name), null, () => undefined, budget())
     if (found === 'closed') return out
     for (const s of found?.sets ?? []) listOn(page.sets, { ...drawnSet(s, found!.snap, scope), hidden: { ...hidden, how: found!.how } })
   }
@@ -102,13 +104,14 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 // Where a set no page drew shows, the first place that works: its page as it opens (a route with params, which nothing
 // drew yet), that page with every dialog around the set open, each other page that reaches its file, then its page under
 // another demo value (a guest-only view, under Role: Guest), there or on those other pages, then its tag on its own.
-// `now`: the value each demo state has as the canvas draws. Returns all it found, for the canvas to keep under its lens
-// (snapshot.ts Settled): what its render takes, the id and box that render gave it, the demo value and page when they
-// are not the canvas's, and what is left of its budget for the demo values tried on its options. Nothing works:
-// `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches again.
-export async function drawHidden(path: string, set: PageSet, render: Render, now: Now): Promise<Settled | 'closed'> {
+// `now`: the value each demo state has as the canvas draws, `drawn` the pages it already drew with them. Returns all it
+// found, for the canvas to keep under its lens (snapshot.ts Settled): what its render takes, the id and box that render
+// gave it, the demo value and page when they are not the canvas's, and what is left of its budget for the demo values
+// tried on its options. Nothing works: `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches
+// again.
+export async function drawHidden(path: string, set: PageSet, render: Render, now: Now, drawn: Drawn): Promise<Settled | 'closed'> {
   const left = budget()
-  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now, left)
+  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now, drawn, left)
   if (found === 'closed') return found
   if (!found) return { how: { stuck: true } }
   const s = found.sets[0]
@@ -194,14 +197,17 @@ async function ladder(
   render: Render,
   match: (s: RegInfo['sets'][number]) => boolean,
   now: Now | null,
+  drawn: Drawn,
   budget: Budget,
 ) {
   type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string; demo?: Demo }
-  const draw = async (at: string, how: How, demo?: Demo): Promise<Found | 'closed' | Snap> => {
-    const snap = await render(at, how, demo)
-    if (!snap) return 'closed'
+  const check = (snap: Snap, at: string, how: How, demo?: Demo): Found | Snap => {
     const sets = snap.error ? [] : snap.reg.sets.filter(match)
     return sets.length ? { how, snap, sets, at, demo } : snap
+  }
+  const draw = async (at: string, how: How, demo?: Demo): Promise<Found | 'closed' | Snap> => {
+    const snap = await render(at, how, demo)
+    return snap ? check(snap, at, how, demo) : 'closed'
   }
   const done = (r: Found | 'closed' | Snap): r is Found | 'closed' => r === 'closed' || 'how' in r
   // In its page: as it opens, then with every dialog around it open. The demo values that page declares are what the
@@ -214,8 +220,15 @@ async function ladder(
     if (!r.error) states = r.reg.states
   }
   // On each other page that reaches its file, as the canvas draws: under this lens it may draw there and not on its own
-  // page (a value another lens found it under, now this lens's own).
+  // page (a value another lens found it under, now this lens's own). A page the canvas already drew under this lens
+  // answers without a render; under the lens the pages were listed with, none holds it, and the budget stays whole.
   for (const at of now ? hidden.others : []) {
+    const known = drawn(at)
+    if (known) {
+      const r = check(known, at, {})
+      if (done(r)) return r
+      continue
+    }
     if (budget.left <= 0) break
     budget.left--
     const r = await draw(at, {})

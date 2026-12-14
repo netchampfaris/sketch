@@ -438,7 +438,7 @@ async function pump() {
       const hidden = set?.hidden
       if (hidden && !hidden.how) {
         const lensAt = lensStr.value
-        const found = await drawHidden(t.path, set!, render, now)
+        const found = await drawHidden(t.path, set!, render, now, (path) => cache[keyOf(`${path}|default`)])
         if (found !== 'closed' && lensStr.value === lensAt) settled[settledKey(t.path, set!.key)] = found
         continue
       }
