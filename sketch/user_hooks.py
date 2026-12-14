@@ -12,7 +12,7 @@ before its roles are added. A user is in scope when it holds the `Sketch User`
 role.
 
 `ensure_username` gives a username to anyone who makes a Prototype without one.
-`on_trash`, `after_delete`, `before_rename` and `after_rename` keep Sketch's rows true to the person.
+`on_trash`, `after_delete`, `before_rename` and `after_rename` keep Sketch's rows and files true to the person.
 """
 
 import re
@@ -250,15 +250,17 @@ def after_delete(doc, method=None) -> None:
 	editors, comments, read marks, files and snapshots. Their comments on other people's
 	Prototypes stay, shown as "Deleted user" (`sketch.comments.forget_author`), and so
 	do the mentions of them (`forget_mentions`) and the versions they made as an editor
-	(`sketch.versions.forget_author`). Nothing keeps their username after this, so a
-	later account that takes it starts with none of their words, history or badges.
-	Their variants in other people's Prototypes stay where they are and stay hidden;
-	a later holder of the username is never shown as their author (`sharing.stale`).
+	(`sketch.versions.forget_author`). Their variants in other people's Prototypes move
+	out of their folder and stay as suggestions by "Deleted user"
+	(`sketch.variant_folders.move_out`). Nothing keeps their username after this, so a
+	later account that takes it starts with none of their words, history, badges or files.
 
 	A merge is no departure: core deletes the merged User row right after
 	`after_rename`, while the person lives on as the one merged into. Their
 	Prototypes stay for core's owner sweep to hand over, and nothing is forgotten.
 	"""
+	from sketch import variant_folders
+
 	if doc.name in (frappe.flags.sketch_merged_users or ()):
 		frappe.flags.sketch_merged_users.discard(doc.name)
 		return
@@ -266,6 +268,7 @@ def after_delete(doc, method=None) -> None:
 	for name in frappe.get_all("Sketch Prototype", filters={"owner": doc.name}, pluck="name"):
 		frappe.delete_doc("Sketch Prototype", name, force=True, ignore_permissions=True)
 
+	variant_folders.move_out(doc.username)
 	forget_username(doc.username)
 
 
@@ -288,9 +291,13 @@ def before_rename(doc, method=None, old: str = "", new: str = "", merge: bool = 
 	Core moves every Link from `old` to `new` before `after_rename`, and a token's `user`
 	and an editor seat's (prototype, user) are unique, so the old person's copy would
 	stop the merge with a duplicate-key error. Their other token stops working.
+
+	Their username is kept for `after_rename`, which moves their variant folders.
 	"""
 	if not merge:
 		return
+
+	frappe.flags.sketch_merged_usernames = {**(frappe.flags.sketch_merged_usernames or {}), old: doc.username}
 
 	if frappe.db.exists("Sketch Token", {"user": new}):
 		for token in frappe.get_all("Sketch Token", filters={"user": old}, pluck="name"):
@@ -311,10 +318,16 @@ def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = F
 	can neither show nor regenerate the token, and an account made later at the old email
 	would sign in with the old token.
 
-	On a merge, core deletes the old User row next; `after_delete` is told so.
+	On a merge, core deletes the old User row next; `after_delete` is told so. Their
+	variants move into the folder of the person merged into (`variant_folders.move_to`).
 	"""
+	from sketch import variant_folders
+
 	if merge:
 		frappe.flags.sketch_merged_users = (frappe.flags.sketch_merged_users or set()) | {old}
+		was = (frappe.flags.sketch_merged_usernames or {}).pop(old, None)
+		if was and was != doc.username and variant_folders.holding(was):
+			variant_folders.move_to(was, doc.username or ensure_username(new))
 
 	if frappe.db.exists("Sketch Token", old):
 		# On a merge into someone with a token of their own, `before_rename` has dropped this one.

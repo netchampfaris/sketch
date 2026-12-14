@@ -51,6 +51,25 @@ def first_held(name: str) -> dict:
 	return {path: state["files_at"].get(path) for path in state["files"]}
 
 
+def moved(name: str, moves: dict) -> None:
+	"""Files moved ({old path: new path}, `sketch.variant_folders.move`): each variant keeps its place.
+
+	The version that moved them is folded in first. A moved file may not keep its
+	bytes (a branch link in it changed), so its place is carried by path. Its old
+	path is forgotten: a later holder of the username whose folder it was would
+	otherwise look older than their account (`sharing.stale`).
+	"""
+	state = catch_up(name)
+	for old, new in moves.items():
+		state["files"].pop(old, None)
+		state["files_at"].pop(old, None)
+		if old.endswith(".vue") and editor_variants.is_variant_path(old):
+			place = state["extras"].pop(editor_variants.option_of(old), None)
+			if place is not None:
+				state["extras"][editor_variants.option_of(new)] = place
+	_write(name, state)
+
+
 def catch_up(name: str) -> dict:
 	"""Fold every version newer than the last one read into `first-seen.json`, and write it. Returns the state.
 

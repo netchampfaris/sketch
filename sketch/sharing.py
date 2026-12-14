@@ -83,6 +83,10 @@ OPTION_VALUE = re.compile(r"(?:@[a-z0-9-]+/|adopted/)?[A-Za-z0-9_][A-Za-z0-9._/-
 #: runtime/variants/extras.ts reads the `deleted` flag of its entry in `people`, not this value.
 DELETED_AUTHOR = "@deleted"
 
+#: The folder a deleted person's variants move to in one Prototype: `src/variants/@-deleted-1/`, `@-deleted-2/` …
+#: (`sketch.variant_folders.move_out`). A username starts with a letter, so no account's folder is one.
+GONE = "-deleted-"
+
 
 # ---------------------------------------------------------------------- access
 
@@ -306,6 +310,11 @@ def folder(username: str) -> str:
 	return f"{EDITOR_PREFIX}{username}/"
 
 
+def is_gone(folder_name: str | None) -> bool:
+	"""True for the folder of a deleted person's variants (`GONE`)."""
+	return bool(folder_name) and folder_name.startswith(GONE)
+
+
 def author_of_path(path: str) -> str | None:
 	"""The username whose folder holds this path, or None for the owner's own files."""
 	match = FOLDER.match(normal(path))
@@ -482,11 +491,13 @@ def people(usernames, disabled: bool = False) -> dict:
 	"""{username: {"username", "name", "image"}} for the people who exist. The name falls back to the username.
 
 	A disabled person is left out, unless `disabled`: an old comment's author still shows by name.
-	`DELETED_AUTHOR`, when asked for, is the one entry every deleted person shares (`deleted_person`).
+	`DELETED_AUTHOR`, when asked for, is the one entry every deleted person shares (`deleted_person`),
+	and so is the folder a deleted person's variants moved to (`sketch.variant_folders`).
 	"""
 	usernames = {u for u in usernames if u}
-	found = {DELETED_AUTHOR: deleted_person()} if DELETED_AUTHOR in usernames else {}
-	usernames.discard(DELETED_AUTHOR)
+	gone = {u for u in usernames if u == DELETED_AUTHOR or is_gone(u)}
+	found = {u: deleted_person() for u in gone}
+	usernames -= gone
 	if not usernames:
 		return found
 
@@ -524,8 +535,10 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 	  deleted since, or from a username another account holds now, reads as by
 	  `DELETED_AUTHOR` in the registry returned, which `authors` names "Deleted user" (`people`).
 	  The file on disk is not changed.
-	- A deleted person's own folder stays hidden, as it is once nobody holds the
-	  username, and a later holder is never shown as its author (`stale`).
+	- A deleted person's own folder moved to a folder of its own when they went, and
+	  reads as by "Deleted user" (`sketch.variant_folders`, `people`). One left under
+	  their username from before that stays hidden, and a later holder is never shown
+	  as its author (`stale`).
 	"""
 	adopted_by = {e.get("author") for e in registry.values() if isinstance(e, dict)}
 	since = holders(adopted_by - {DELETED_AUTHOR})
@@ -544,8 +557,11 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 
 
 def holders(usernames) -> dict:
-	"""{username: when that account was made} for every account that holds one of these names, enabled or not."""
-	usernames = {u for u in usernames if u}
+	"""{username: when that account was made} for every account that holds one of these names, enabled or not.
+
+	A deleted person's folder (`is_gone`) is nobody's.
+	"""
+	usernames = {u for u in usernames if u and not is_gone(u)}
 	if not usernames:
 		return {}
 
@@ -592,7 +608,7 @@ def stale(name: str, usernames) -> set:
 	and has not committed.
 
 	A folder whose first version was pruned before its time was kept has no age. It
-	is the holder's only when that is certain (`_surely_theirs`), and a deleted
+	is the holder's only when that is certain (`surely_theirs`), and a deleted
 	person's otherwise, so their work is never credited to whoever took the name.
 	"""
 	from sketch import variant_order
@@ -616,10 +632,10 @@ def stale(name: str, usernames) -> set:
 			first[who] = at
 
 	gone = {who for who, at in first.items() if who not in unknown and not belongs(who, at, since)}
-	return gone | {who for who in unknown if not _surely_theirs(name, who, since[who])}
+	return gone | {who for who in unknown if not surely_theirs(name, who, since[who])}
 
 
-def _surely_theirs(name: str, username: str, joined) -> bool:
+def surely_theirs(name: str, username: str, joined) -> bool:
 	"""Is every folder of `username` here the work of the account that holds it now, whatever its age?
 
 	It is when that account is older than the Prototype, which no folder in it can be,

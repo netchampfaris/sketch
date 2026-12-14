@@ -337,7 +337,9 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 
 	Every file the version held comes back, invited editors' folders
 	(`src/variants/@name/`) included: an option Keep only this removed, or an
-	editor's file changed since, goes back as it was. The owner is the one
+	editor's file changed since, goes back as it was. A file of a person deleted
+	since comes back in a folder of its own, not under their old username
+	(`variant_folders.rehome`). The owner is the one
 	restoring, so writing there is allowed. An editor's file the version never
 	held, one added after it, stays: a restore never deletes an editor's work.
 	The new version's tree is the target plus those files, so restoring the
@@ -349,11 +351,17 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	that would change. A restore that would change nothing records nothing.
 	`source` says who asked: "App" for the Sketch UI, "Agent" for the MCP tool.
 	"""
+	from sketch import editor_variants, variant_folders
+
 	target = _manifest_of(doc.name, sequence)
+	made = frappe.db.get_value(VERSION, {"prototype": doc.name, "sequence": sequence}, "creation")
 	if dry_run:
 		current = snapshots.manifest(doc.name)
 		kept = count_newer_editor_files(current, target)
-		changes = diff(current, keep_newer_editor_files(current, target))
+		restored, _moved = variant_folders.rehome(
+			doc.name, keep_newer_editor_files(current, target), current, made
+		)
+		changes = diff(current, restored)
 		return {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
 
 	lock(doc.name)
@@ -363,8 +371,9 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	# Stored now, so the tree being replaced can always be put back.
 	current = snapshots.capture(doc.name)
 	kept = count_newer_editor_files(current, target)
-	target = keep_newer_editor_files(current, target)
-	if kept:
+	# A deleted person's variants come back in a folder of their own, never under a username that is free.
+	target, moved = variant_folders.rehome(doc.name, keep_newer_editor_files(current, target), current, made)
+	if kept or moved:
 		_check_restored_tree(doc.name, target, current, kept)
 	changes = diff(current, target)
 	result = {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
@@ -384,9 +393,7 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	)
 	snapshots.apply(doc.name, target, current)
 	# A variant the restore moves between an editor's folder and `adopted/` takes its threads along.
-	from sketch import editor_variants
-
-	editor_variants.follow(doc.name, current, target)
+	editor_variants.follow(doc.name, current, target, moved)
 	thumbnails.request_refresh(doc.name)
 	return {
 		**result,
@@ -453,6 +460,8 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 			frappe.throw(changed_since, frappe.ValidationError)
 
 	back = {path: snapshots.read_blob(doc.name, before[path]).decode("utf-8") for path in paths if path in before}
+	if _brings_back_the_gone(doc.name, list(back), sequence - 1):
+		frappe.throw(changed_since, frappe.ValidationError)
 	_check_editor_folders(doc.name, back, [path for path in paths if path not in before and path in current])
 	commit_before(doc, "Changes before an undo", paths, by)
 	for path in paths:
@@ -471,6 +480,22 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 	undone.update({path: before[path] for path in paths if path in before})
 	editor_variants.follow(doc.name, current, undone)
 	return {"sequence": version.sequence if version else None}
+
+
+def _brings_back_the_gone(name: str, paths: list[str], sequence: int) -> bool:
+	"""Would writing `paths` as version `sequence` held them put a file in a deleted person's old folder?
+
+	Their folder moved when they went (`variant_folders.move_out`), and its username may be someone else's now.
+	"""
+	from sketch import variant_folders
+
+	folders = {sharing.author_of_path(p) for p in paths} - {None}
+	if not folders:
+		return False
+
+	made = frappe.db.get_value(VERSION, {"prototype": name, "sequence": sequence}, "creation")
+	since = sharing.holders(folders)
+	return any(variant_folders.departed(who, made, since) for who in folders)
 
 
 def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) -> None:

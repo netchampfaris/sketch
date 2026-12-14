@@ -143,8 +143,17 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 			self.host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True
 		)
 
-	def take_the_name(self) -> str:
-		frappe.delete_doc("User", self.gone, ignore_permissions=True)
+	def take_the_name(self, left_behind: bool = False) -> str:
+		"""Delete the person and make a later account with their username.
+
+		`left_behind`: their folder stays under the username, as a delete did before
+		`variant_folders.move_out` (and as `move_deleted_peoples_variants` finds it).
+		"""
+		if left_behind:
+			with mock.patch("sketch.variant_folders.move_out"):
+				frappe.delete_doc("User", self.gone, ignore_permissions=True)
+		else:
+			frappe.delete_doc("User", self.gone, ignore_permissions=True)
 		heir = utils.make_user("lcheir", "d2tlcgone")
 		self.addCleanup(utils.drop_user, heir)
 		return heir
@@ -248,9 +257,9 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		state.pop("files_at")
 		variant_order._write(self.doc.name, state)
 
-	def test_their_folder_is_not_the_new_holders_after_its_first_version_is_pruned(self):
+	def test_a_folder_left_behind_is_not_the_new_holders_after_its_first_version_is_pruned(self):
 		sequence = self.commit_variant("d2tlcgone")
-		self.take_the_name()
+		self.take_the_name(left_behind=True)
 		self.prune_through(sequence)
 
 		self.assertIn("d2tlcgone", sharing.stale(self.doc.name, {"d2tlcgone"}))
@@ -317,7 +326,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 	def test_a_deleted_persons_folder_pruned_before_upgrade_is_not_the_new_holders(self):
 		sequence = self.add_variant("d2tlcgone")
 		self.add_variant("d2tlcgone", "roomy")
-		self.take_the_name()
+		self.take_the_name(left_behind=True)
 		self.pruned_before_upgrade(sequence)
 
 		self.assertIn("d2tlcgone", sharing.stale(self.doc.name, {"d2tlcgone"}))

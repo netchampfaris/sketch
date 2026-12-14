@@ -222,17 +222,19 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 	return destination
 
 
-def follow(name: str, old: dict, new: dict) -> None:
+def follow(name: str, old: dict, new: dict, moved: dict | None = None) -> None:
 	"""Threads follow each variant a change of tree moved between an editor's folder and `adopted/`.
 
 	`old` and `new` are the manifests ({path: sha}) before and after an undo or a restore
-	(`versions.undo`, `versions.restore`).
+	(`versions.undo`, `versions.restore`). `moved` ({path: path}) names an editor's file the
+	restore put back somewhere else: a deleted person's (`variant_folders.rehome`).
 	An adoption's registry entry names the editor's file it came from (`move_in`). When the
 	adopted file goes and that file comes back, the threads go back to the editor's option;
 	the other way round, they go to the adopted one. An entry without `from` was adopted
 	before threads moved with an adoption, so its threads never moved and stay.
 	"""
 	for adopted, source in _adoptions(name, old):
+		source = (moved or {}).get(source, source)
 		if adopted in old and adopted not in new and source in new and source not in old:
 			comments.move_tile_option(name, option_of(adopted), option_of(source))
 
