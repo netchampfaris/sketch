@@ -222,17 +222,11 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 	return destination
 
 
-def undo_adopt(doc, sequence: int, prompt: str) -> dict:
-	"""Undo version `sequence`, which adopted editors' variants, as `versions.undo` does. Their threads go back too."""
-	result = versions.undo(doc, sequence, prompt)
-	follow(doc.name, versions._manifest_of(doc.name, sequence), versions._manifest_of(doc.name, sequence - 1))
-	return result
-
-
 def follow(name: str, old: dict, new: dict) -> None:
 	"""Threads follow each variant a change of tree moved between an editor's folder and `adopted/`.
 
-	`old` and `new` are the manifests ({path: sha}) before and after an undo or a restore.
+	`old` and `new` are the manifests ({path: sha}) before and after an undo or a restore
+	(`versions.undo`, `versions.restore`).
 	An adoption's registry entry names the editor's file it came from (`move_in`). When the
 	adopted file goes and that file comes back, the threads go back to the editor's option;
 	the other way round, they go to the adopted one. An entry without `from` was adopted

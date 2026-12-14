@@ -434,6 +434,12 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 			note(doc.name, path, DELETED, by)
 
 	version = commit(doc, prompt, source="App", by=by)
+	# A variant the undo moves between an editor's folder and `adopted/` takes its threads along.
+	from sketch import editor_variants
+
+	undone = {path: sha for path, sha in current.items() if path not in paths}
+	undone.update({path: before[path] for path in paths if path in before})
+	editor_variants.follow(doc.name, current, undone)
 	return {"sequence": version.sequence if version else None}
 
 

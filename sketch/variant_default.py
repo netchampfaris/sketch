@@ -346,7 +346,7 @@ def undo_default(doc, file: str, sequence, name: str, option: str) -> dict:
 	if any(str(change.get("path", "")).startswith("src/variants/") for change in versions.changes_of(doc.name, sequence)):
 		# The version names the option the way the owner saw it, "KPI strip" and not "@arohi/kpi-strip".
 		label = done.label or label_of(option)
-		result = editor_variants.undo_adopt(doc, sequence, f"Undid making \u201c{label}\u201d the default for {name}")
+		result = versions.undo(doc, sequence, f"Undid making \u201c{label}\u201d the default for {name}")
 	else:
 		label = label_of(option)
 		result = versions.undo(
@@ -510,7 +510,7 @@ def undo_keep(doc, file: str, sequence, name: str, option: str) -> dict:
 
 	# The version names the option the way the owner saw it: "KPI strip", not "adopted/kpi-strip".
 	label = done.label or label_of(option)
-	result = editor_variants.undo_adopt(doc, sequence, f"Undid keeping only \u201c{label}\u201d in {name}")
+	result = versions.undo(doc, sequence, f"Undid keeping only \u201c{label}\u201d in {name}")
 	return {"file": file, "name": name, "set": name, "option": option, "label": label, **result}
 
 
