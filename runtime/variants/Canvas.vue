@@ -16,12 +16,12 @@ import type { TileHit, TileSpot } from './bridge'
 import { asDrawn, fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
-import { drawElsewhere, drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
+import { drawElsewhere, drawHidden, zoomOn, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Settled, Snap } from './snapshot'
-import { drawnOf, sameOwn, zoomOf } from './zoom'
+import { sameOwn, zoomOf } from './zoom'
 import { candidates, demoText, TRIES, type Demo, type Now } from './demo'
 import {
   belongsTo,
@@ -162,12 +162,12 @@ const layout = computed(() =>
   }),
 )
 const settledKey = (path: string, key: string) => keyOf(`${path}|${key}`)
-// Once a set's tiles have drawn, it settles what they show, once per lens and window (`settled`). When they look the same
-// in their own box, its first option draws again: what differs between the two moves by itself (an animation, a chart
-// drawing in), and the rest of what differs between options is where the tiles zoom to (zoom.ts). A set outside every
-// page (App.vue) draws on every page: when its options change nothing on the page it is listed on, its tiles draw the
-// first page where they do (hosts.ts drawElsewhere), the page the canvas opened over, then the others in order. When
-// nothing differs anywhere, the other demo values are tried (tryDemo). True when it drew. A canvas that closes, or moves to another view or lens, stops looking, and looks again next time.
+// Once a set's tiles have drawn, it settles what they show, once per lens and window (`settled`): the part of the page
+// they zoom to when they look the same in their own box (hosts.ts zoomOn). A set outside every page (App.vue) draws on
+// every page: when its options change nothing on the page it is listed on, its tiles draw the first page where they do
+// (hosts.ts drawElsewhere), the page the canvas opened over, then the others in order. When nothing differs anywhere,
+// the other demo values are tried (tryDemo). True when it drew. A canvas that closes, or moves to another view or lens,
+// stops looking, and looks again next time.
 async function settleZoom() {
   const p = pick.value
   const view = pickValue.value
@@ -178,20 +178,17 @@ async function settleZoom() {
   const was = settled[k]
   if (!set || was?.searching || was?.zoom !== undefined) return false
   const values = set.options.map((o) => o.value)
-  const d = drawnOf(values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v, was?.at, was?.demo))]))
-  if (!d || !sameOwn(d.paints)) return false
   const live = () => alive && pickValue.value === view && lensStr.value === lensAt
   const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
   // An option's render on a page, or null once the canvas closed or moved on.
   const draw = (path: string, value: string) =>
     live() ? runJob(path, makeSandbox(tileOf(value)), refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
-  const again = await draw(was?.at ?? p.page.path, values[d.first])
-  if (!again) return true
-  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
-  const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
-  // Its tiles already draw under another demo value: that is all there is to try.
-  if (zoom || was?.demo) {
-    settled[k] = { ...was, zoom }
+  const zoom = await zoomOn(was?.at ?? p.page.path, values, values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v, was?.at, was?.demo))]), draw)
+  if (zoom === 'closed') return true
+  // Only a page where nothing differs looks further; a set whose tiles already draw under another demo value has nothing
+  // more to try.
+  if (zoom !== 'same' || was?.demo) {
+    settled[k] = { ...was, zoom: zoom === 'same' ? null : zoom }
     return true
   }
   if (set.drawn.at === '' && !set.hidden && !was) {
@@ -207,22 +204,24 @@ async function settleZoom() {
     }
   }
   // Nothing differs on its page, nor on any other: under another demo value, perhaps.
-  return tryDemo(set, k, was, values[d.first], live)
+  return tryDemo(set, k, was, live)
 }
 // A set whose options look the same everywhere, under the canvas's demo values: draw two of its options under each other
 // demo value in turn (demo.ts candidates), at most TRIES renders, and keep the first under which they differ, in their own
 // box or anywhere on the page (the first drawn once more, to leave out what moves by itself). The set's tiles then draw
 // under it (`settled` demo), and it settles its crop again. True when it drew.
 // `live`: false once the canvas closed or moved to another view or lens.
-async function tryDemo(set: PageSet, k: string, was: Settled | undefined, first: string, live: () => boolean) {
+async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: () => boolean) {
   const p = pick.value
   if (p?.kind !== 'set') return false
   const at = was?.at
   // An option's drawing, under the lens or under `demo`.
   const id = (value: string, demo?: Demo) => keyOf(setOptionId(p.page.path, set.key, value, at, demo))
+  // The first option that drew: its states are the ones to try.
+  const first = set.options.find((o) => cache[id(o.value)]?.paint)?.value
   const other = set.options.find((o) => o.value !== first)?.value
   const snap = cache[id(first)]
-  if (!other || !snap) {
+  if (!first || !other || !snap) {
     settled[k] = { ...was, zoom: null }
     return false
   }
