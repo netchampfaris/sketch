@@ -30,37 +30,11 @@ GAP = 48
 MARGIN = 16
 
 
-def bundle_inputs() -> tuple[str, str, str] | None:
-	"""(esbuild, node_modules, runtime/variants) from the first Runtime version that has installed its tools."""
-	runtime = os.path.abspath(os.path.join(frappe.get_app_path("sketch"), "..", "runtime"))
-	versions = os.path.join(runtime, "versions")
-	for version in sorted(os.listdir(versions)) if os.path.isdir(versions) else []:
-		modules = os.path.join(versions, version, "node_modules")
-		esbuild = os.path.join(modules, ".bin", "esbuild")
-		if os.path.exists(esbuild):
-			return esbuild, modules, os.path.join(runtime, "variants")
-
-	return None
-
-
 class TestCanvasTilesHug(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		reason = utils.node_reason()
-		inputs = bundle_inputs()
-		if reason is None and inputs is None:
-			reason = "esbuild is not installed under runtime/versions/*/node_modules; run runtime/build-all.sh"
-
-		if reason:
-			raise unittest.SkipTest(reason)
-
-		entry = os.path.join(utils.playwright_root(), "playwright", "index.mjs")
-		run = utils.run_node(SCRIPT, entry, *inputs)
-		if run.returncode:
-			raise AssertionError(f"{SCRIPT} failed: {run.stderr[-1500:]}")
-
-		cls.answer = json.loads(run.stdout.strip().splitlines()[-1])
+		cls.answer = utils.run_bundled(SCRIPT)
 
 	def test_the_page_ran_without_errors(self):
 		self.assertEqual(self.answer["errors"], [])

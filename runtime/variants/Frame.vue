@@ -119,7 +119,7 @@ onMounted(async () => {
   await render!.settled(el.value)
   render!.stop()
   if (gone || reported || !el.value) return
-  // The dialogs drawn open around a set: measured at full size, not mid-way through their opening scale.
+  // As on the live path, now that the page has settled.
   if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
   try {
     reported = true

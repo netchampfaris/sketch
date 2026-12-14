@@ -17,7 +17,7 @@ import unittest
 
 from frappe.tests import IntegrationTestCase
 
-from sketch.tests import test_canvas_tiles_hug, utils
+from sketch.tests import utils
 
 SCRIPT = "canvas_settle.mjs"
 CAP = 1000
@@ -31,22 +31,7 @@ class TestCanvasSettle(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		reason = utils.node_reason()
-		inputs = test_canvas_tiles_hug.bundle_inputs()
-		if reason is None and inputs is None:
-			reason = (
-				"esbuild is not installed under runtime/versions/*/node_modules; run runtime/build-all.sh"
-			)
-
-		if reason:
-			raise unittest.SkipTest(reason)
-
-		entry = os.path.join(utils.playwright_root(), "playwright", "index.mjs")
-		run = utils.run_node(SCRIPT, entry, *inputs)
-		if run.returncode:
-			raise AssertionError(f"{SCRIPT} failed: {run.stderr[-1500:]}")
-
-		cls.answer = json.loads(run.stdout.strip().splitlines()[-1])
+		cls.answer = utils.run_bundled(SCRIPT)
 
 	def test_the_page_ran_without_errors(self):
 		self.assertEqual(self.answer["errors"], [])
