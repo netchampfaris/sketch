@@ -44,7 +44,7 @@ export const changes: Change[] = [
   {
     id: 'delete-account',
     date: '2026-12-14',
-    kind: 'feature',
+    kind: 'improvement',
     title: 'Delete your account',
     line: 'Settings > Profile can delete your account. You type your username first, so it never happens by accident.',
     ...clip('delete-account', '420 / 440'),
@@ -133,7 +133,7 @@ export const changes: Change[] = [
   {
     id: 'delete-variant',
     date: '2026-12-07',
-    kind: 'improvement',
+    kind: 'feature',
     title: 'Delete one variant',
     line: 'Remove a single option from the canvas. Keep only this asks before it deletes the rest.',
     ...clip('delete-variant', '470 / 450'),
