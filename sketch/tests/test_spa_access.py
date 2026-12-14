@@ -109,7 +109,7 @@ class TestSpaAccess(IntegrationTestCase):
 		"""`sketch/www/sketch.py` PUBLIC_PATHS, and the same paths in
 		`hooks.py` `website_route_rules`. Either one missing is a 404 or a
 		redirect for the page the front door points at."""
-		for path in ("/feed", "/about"):
+		for path in ("/feed", "/about", "/changelog"):
 			response = utils.request("GET", path)
 
 			self.assertEqual(response.status_code, 200, path)

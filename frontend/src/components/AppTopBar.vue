@@ -34,7 +34,6 @@ import {
 import { vPointerFocus } from '../pointerFocus'
 import { openSettings } from '../settings'
 import { goToLogin, logout, session, sessionSettled, signedIn } from '../store'
-import { openWhatsNew } from '../whatsnew'
 import SketchLogo from './SketchLogo.vue'
 
 const { colorScheme, setColorScheme } = useColorScheme()
@@ -139,7 +138,7 @@ const menu = computed<DropdownOptions>(() => [
           onClick: () => setColorScheme(scheme.value),
         })),
       },
-      { label: "What's new", icon: 'lucide-sparkles', onClick: openWhatsNew },
+      { label: 'Changelog', icon: 'lucide-scroll-text', route: '/changelog' },
       { label: 'Log out', icon: 'lucide-log-out', onClick: logout },
     ],
   },

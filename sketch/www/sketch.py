@@ -1,7 +1,7 @@
 """The one page that boots the Sketch SPA, and where a Guest goes instead.
 
 `home_page = "sketch"` in hooks.py points the site root here, and
-`website_route_rules` sends `/settings`, `/feed` and `/about` here as well.
+`website_route_rules` sends `/settings`, `/feed`, `/about` and `/changelog` here as well.
 """
 
 import frappe
@@ -14,9 +14,9 @@ FEED_PATH = "/feed"
 
 #: The SPA routes a Guest is served, rather than redirected away from.
 #:
-#: /feed is the front door and /about is the page it links to, and neither
+#: /feed is the front door, /about is the page it links to and /changelog lists what changed, and none
 #: needs a session: `sketch.api.public_prototypes` carries `allow_guest`, and
-#: /about is prose. Both are routes of the SPA, so a Guest on one of them does
+#: /about and /changelog are static text. All are routes of the SPA, so a Guest on one of them does
 #: download the bundle. That is the trade this page used to refuse (problem
 #: B4): the feed was a server-rendered template, and it is a frappe-ui screen
 #: now, with the same card, the same Files browser and the same Export the
@@ -24,7 +24,7 @@ FEED_PATH = "/feed"
 #:
 #: `website_route_rules` in hooks.py has to name each one as well, or a direct
 #: load of it is a 404.
-PUBLIC_PATHS = ("/feed", "/about")
+PUBLIC_PATHS = ("/feed", "/about", "/changelog")
 
 #: The request paths that count as the site root. `/` resolves through
 #: `home_page`, and `/index` reaches the same renderer, so both are the root as
