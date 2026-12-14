@@ -288,9 +288,9 @@ function menuOptions(version: PrototypeVersion) {
 
 // ------------------------------------------------------------------- dates
 
-/** The server sends `YYYY-MM-DD HH:mm:ss[.ffffff]`, read as local time. */
+/** The server sends ISO 8601 with the site's offset, so this is the same moment in the viewer's time zone. */
 function versionDate(version: PrototypeVersion): Date {
-  return new Date(version.creation.replace(' ', 'T'))
+  return new Date(version.creation)
 }
 
 function dayKey(date: Date): string {
@@ -574,7 +574,7 @@ function fileLabel(count: number): string {
                 <span :title="fullDate(version)">{{ timeLabel(version) }}</span>
                 <template v-if="version.author">
                   <span aria-hidden="true">&middot;</span>
-                  <span class="truncate" :title="`@${version.author.username}`">by {{ version.author.full_name }}</span>
+                  <span class="truncate" :title="version.author.username ? `@${version.author.username}` : undefined">by {{ version.author.full_name }}</span>
                 </template>
                 <template v-if="version.kind === 'request' && version.source === 'App'">
                   <span aria-hidden="true">&middot;</span>

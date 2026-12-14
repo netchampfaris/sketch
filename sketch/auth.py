@@ -151,4 +151,4 @@ def _stamp_last_used(user: str) -> None:
 		frappe.db.set_value("Sketch Token", row.name, "last_used", now_datetime(), update_modified=False)
 		frappe.db.commit()
 	except Exception:
-		frappe.logger("sketch.auth").warning("could not stamp last_used", exc_info=True)
+		frappe.logger("sketch.auth").error("could not stamp last_used", exc_info=True)

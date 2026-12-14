@@ -32,13 +32,15 @@ class SketchPrototype(Document):
 		"""The rules of a new Prototype, on every path that makes one: the app, MCP, REST and Desk.
 
 		The owner's row held for the account cap (`after_insert` counts it), a
-		slug made from the title (or a slug sent with it), freed per owner, and
-		an installed Pin. An empty tree sorts by its creation,
-		the way the gallery card reads it, whatever `tree_modified` was sent.
+		username for an owner who has none (it is in the link), a slug made from
+		the title (or a slug sent with it), freed per owner, and an installed Pin.
+		An empty tree sorts by its creation, the way the gallery card reads it,
+		whatever `tree_modified` was sent.
 		"""
-		from sketch import prototype
+		from sketch import prototype, user_hooks
 
 		prototype.hold_room(self.owner)
+		user_hooks.ensure_username(self.owner)
 		self.slug = prototype.free_slug(prototype.slugify(self.slug or self.title), self.owner)
 		self.pin = self.pin or prototype.newest_pin()
 		for field, start in SERVER_FIELDS.items():

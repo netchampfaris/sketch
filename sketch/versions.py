@@ -24,12 +24,13 @@ restored.
 """
 
 import json
+import os
 import re
 
 import frappe
 from frappe.query_builder import Order
 
-from sketch import badges, snapshots, thumbnails
+from sketch import badges, sharing, snapshots, thumbnails
 
 ADDED = "added"
 MODIFIED = "modified"
@@ -47,6 +48,9 @@ MADE_DEFAULT = "Made Default"
 KEPT_ONLY = "Kept Only"
 DELETED_VARIANT = "Deleted Variant"
 DELETED_OPTION = "Deleted Option"
+#: Not an action anyone undoes: a person's variant folder moved when they were deleted or merged
+#: (`sketch.variant_folders.move`), so a restore can find where their files went.
+MOVED_FOLDER = "Moved Folder"
 
 #: Versions saved before `action` existed say what they did in the prompt only.
 #: Each pattern's group is the option's label. Straight quotes are what versions
@@ -65,6 +69,43 @@ def lock(name: str) -> None:
 	(or a commit) in flight and never lands in the middle of one.
 	"""
 	frappe.db.get_value(PROTOTYPE, name, "name", for_update=True)
+
+
+def forget_author(username: str, before=None) -> int:
+	"""Hand a deleted editor's versions to `sharing.DELETED_AUTHOR`. Returns how many.
+
+	An editor reads, and undoes, their own versions by username (`sketch.mcp.tools`,
+	`sketch.editor_variants.undo_delete`), so a later account that takes the same
+	username would otherwise read the first person's prompts and be shown as theirs.
+	With `before`, only the versions made before then.
+	"""
+	if not username:
+		return 0
+
+	filters = {"author": username}
+	if before:
+		filters["creation"] = ["<", before]
+	count = frappe.db.count(VERSION, filters)
+	if count:
+		frappe.db.set_value(VERSION, filters, "author", sharing.DELETED_AUTHOR, update_modified=False)
+
+	return count
+
+
+def names(username: str) -> bool:
+	"""Does a version still name `username`: as its author (`forget_author`), or by a file in their folder it holds?"""
+	if not username:
+		return False
+
+	if frappe.db.exists(VERSION, {"author": username}):
+		return True
+
+	held = f"%{sharing.folder(username)}%"
+	return bool(
+		frappe.get_all(
+			VERSION, or_filters=[["changes", "like", held], ["manifest", "like", held]], limit=1, pluck="name"
+		)
+	)
 
 
 def count_fresh(doctype: str, **filters) -> int:
@@ -299,7 +340,9 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 
 	Every file the version held comes back, invited editors' folders
 	(`src/variants/@name/`) included: an option Keep only this removed, or an
-	editor's file changed since, goes back as it was. The owner is the one
+	editor's file changed since, goes back as it was. A file whose folder moved
+	since (its person was deleted or merged) comes back where the move put it,
+	not under the old username (`variant_folders.rehome`). The owner is the one
 	restoring, so writing there is allowed. An editor's file the version never
 	held, one added after it, stays: a restore never deletes an editor's work.
 	The new version's tree is the target plus those files, so restoring the
@@ -311,11 +354,17 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	that would change. A restore that would change nothing records nothing.
 	`source` says who asked: "App" for the Sketch UI, "Agent" for the MCP tool.
 	"""
+	from sketch import editor_variants, variant_folders
+
 	target = _manifest_of(doc.name, sequence)
 	if dry_run:
 		current = snapshots.manifest(doc.name)
-		kept = count_newer_editor_files(current, target)
-		changes = diff(current, keep_newer_editor_files(current, target))
+		restored, rehomed = variant_folders.rehome(
+			doc.name, keep_newer_editor_files(current, target), current, sequence
+		)
+		# A moved file the restore writes into is not one it left alone.
+		kept = count_newer_editor_files(current, {**target, **dict.fromkeys(rehomed.values())})
+		changes = diff(current, restored)
 		return {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
 
 	lock(doc.name)
@@ -324,8 +373,12 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 
 	# Stored now, so the tree being replaced can always be put back.
 	current = snapshots.capture(doc.name)
-	kept = count_newer_editor_files(current, target)
-	target = keep_newer_editor_files(current, target)
+	# A file whose folder moved since (its person was deleted or merged) comes back where the move put it.
+	restored, moved = variant_folders.rehome(doc.name, keep_newer_editor_files(current, target), current, sequence)
+	kept = count_newer_editor_files(current, {**target, **dict.fromkeys(moved.values())})
+	target = restored
+	if kept or moved:
+		_check_restored_tree(doc.name, target, current, kept)
 	changes = diff(current, target)
 	result = {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
 	if not changes:
@@ -343,6 +396,8 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 		source=source,
 	)
 	snapshots.apply(doc.name, target, current)
+	# A variant the restore moves between an editor's folder and `adopted/` takes its threads along.
+	editor_variants.follow(doc.name, current, target, moved)
 	thumbnails.request_refresh(doc.name)
 	return {
 		**result,
@@ -408,18 +463,55 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 		if current.get(path) != after.get(path):
 			frappe.throw(changed_since, frappe.ValidationError)
 
+	back = {path: snapshots.read_blob(doc.name, before[path]).decode("utf-8") for path in paths if path in before}
+	from sketch import variant_folders
+
+	if variant_folders.cannot_come_back(doc.name, list(back), sequence - 1):
+		# The file's folder moved when its person was deleted or merged, and the username may be someone else's now.
+		frappe.throw(frappe._("its variant moved to another folder since, so it can't come back here."), frappe.ValidationError)
+	_check_editor_folders(doc.name, back, [path for path in paths if path not in before and path in current])
 	commit_before(doc, "Changes before an undo", paths, by)
 	for path in paths:
-		if path in before:
-			content = snapshots.read_blob(doc.name, before[path]).decode("utf-8")
-			prototype_files.write_files(doc.name, [{"path": path, "content": content}])
+		if path in back:
+			prototype_files.write_files(doc.name, [{"path": path, "content": back[path]}])
 			note(doc.name, path, MODIFIED if path in current else ADDED, by)
 		elif path in current:
 			prototype_files.delete_file(doc.name, path)
 			note(doc.name, path, DELETED, by)
 
 	version = commit(doc, prompt, source="App", by=by)
+	# A variant the undo moves between an editor's folder and `adopted/` takes its threads along.
+	from sketch import editor_variants
+
+	undone = {path: sha for path, sha in current.items() if path not in paths}
+	undone.update({path: before[path] for path in paths if path in before})
+	editor_variants.follow(doc.name, current, undone)
 	return {"sequence": version.sequence if version else None}
+
+
+def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) -> None:
+	"""Hold each editor folder this undo writes into to the editor quota.
+
+	`files` ({path: content}) are written back and `removed` deleted. The MCP write
+	checks the quota, and an undo writes files back too: without this a delete, a
+	new file and an undo would take a folder past its cap.
+	"""
+	by_editor: dict[str, list[dict]] = {}
+	for path, content in files.items():
+		editor = sharing.author_of_path(path)
+		if editor:
+			by_editor.setdefault(editor, []).append({"path": path, "content": content})
+
+	def undo_refusal(editor: str):
+		"""Someone else's undo is told whose folder it would fill."""
+		return lambda _kind, _count, _cap: frappe._(
+			"This undo would put {0}'s folder past its {1} files or {2} KB. Delete some of their files, then undo again."
+		).format(editor, sharing.MAX_EDITOR_FILES, sharing.MAX_EDITOR_BYTES // 1000)
+
+	me = sharing.username_of(frappe.session.user)
+	for editor, entries in by_editor.items():
+		gone = [path for path in removed if sharing.author_of_path(path) == editor]
+		sharing.check_quota(name, editor, entries, gone, None if editor == me else undo_refusal(editor))
 
 
 def prune(doc, sequence: int, dry_run: bool = False) -> dict:
@@ -444,6 +536,12 @@ def prune(doc, sequence: int, dry_run: bool = False) -> dict:
 	if dry_run:
 		freed = snapshots.collect(doc.name, _kept_blobs(doc.name, sequence), dry_run=True)
 		return {"deleted": deleted, "freed_bytes": freed}
+
+	# When each file first appeared is read from the versions that go, before they go: it places
+	# each variant option, and says whose a teammate's folder is (`sharing.stale`).
+	from sketch import variant_order
+
+	variant_order.catch_up(doc.name)
 
 	# Rows go first and are committed, so a failure from here on leaves only
 	# orphan blobs, which the next prune clears. Never a row without its blobs.
@@ -525,6 +623,46 @@ def _set_pending(name: str, changes: list[dict]) -> None:
 	"""
 	frappe.db.set_value(
 		PROTOTYPE, name, "pending_changes", json.dumps(changes), update_modified=True
+	)
+
+
+def _check_restored_tree(name: str, target: dict, current: dict, kept: int) -> None:
+	"""Refuse a restore whose tree breaks the tree quotas (`prototype_files.check_tree`).
+
+	The version passed them when it was written, but a restore also keeps the
+	editor files added since (`keep_newer_editor_files`), and that union was
+	never measured. `snapshots.apply` writes without a preflight, and a tree
+	over its quotas refuses every later write, an overwrite included.
+
+	A file is measured as the restore leaves it: the copy on disk when the
+	restore keeps it as it is, the version's bytes when it writes them.
+	"""
+	from sketch import prototype_files
+
+	def size(path: str, sha: str) -> int:
+		if current.get(path) == sha:
+			return os.path.getsize(prototype_files.safe_join(name, path))
+		return len(snapshots.read_blob(name, sha))
+
+	def refusal(kind: str, count: int, cap: int) -> str:
+		if kind == "files":
+			message = frappe._(
+				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} files, more than {2}. Delete some files, then restore again."
+			)
+		elif kind == "bytes":
+			message = frappe._(
+				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} bytes, more than {2}. Delete some files, then restore again."
+			)
+		else:
+			message = frappe._(
+				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} folders, more than {2}. Delete some files, then restore again."
+			)
+		return message.format(kept, count, cap)
+
+	prototype_files.check_tree(
+		{path: size(path, sha) for path, sha in target.items()},
+		prototype_files.folders_of(target),
+		refusal,
 	)
 
 

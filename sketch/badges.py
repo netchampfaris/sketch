@@ -9,7 +9,8 @@ gallery card, the Variants tab dot, the "New" badge on a tile, the Demo pill's d
 mark on a thread.
 
 What a person has seen is kept on the server, per Prototype (`Sketch Seen`, written by
-`mark`; its "Removed" kind is written by `sketch.shared_list`):
+`mark`; its "Removed" kind is written by `sketch.shared_list`; `moved` carries a variant's
+rows to its new path when its file moves, and `forget_folder` drops a departed person's):
 
 - **A variant** is seen once the person has opened its set, or its row in the Demo card.
   When it was made comes from `Sketch Variant Stamp`, written when an agent adds a file
@@ -90,6 +91,31 @@ def stamp(name: str, path: str) -> None:
 	frappe.get_doc({"doctype": STAMP, "prototype": name, "path": path}).insert(ignore_permissions=True)
 
 
+def moved(name: str, old: str, new: str) -> None:
+	"""A variant file moved from `old` to `new` (`sketch.variant_folders`): its stamp and who has seen it go with it."""
+	from sketch import editor_variants
+
+	was, now = editor_variants.option_of(old), editor_variants.option_of(new)
+	frappe.db.delete(STAMP, {"prototype": name, "path": new})
+	frappe.db.set_value(STAMP, {"prototype": name, "path": old}, "path", new, update_modified=False)
+	frappe.db.delete(SEEN, {"prototype": name, "kind": "Variant", "item": now})
+	frappe.db.set_value(SEEN, {"prototype": name, "kind": "Variant", "item": was}, "item", now, update_modified=False)
+
+
+def forget_folder(root: str) -> None:
+	"""A deleted or merged person's folder `root` is forgotten: no stamp or seen row of a file in it stays for the next holder."""
+	option = root[len("src/variants/") :]
+	# LIKE narrows the rows; `_` in it matches any character, so the match is made here.
+	stamps = frappe.get_all(STAMP, filters={"path": ["like", f"{root}%"]}, fields=["name", "path"])
+	for row in stamps:
+		if row.path.startswith(root):
+			frappe.db.delete(STAMP, row.name)
+	seen = frappe.get_all(SEEN, filters={"kind": "Variant", "item": ["like", f"{option}%"]}, fields=["name", "item"])
+	for row in seen:
+		if row.item.startswith(option):
+			frappe.db.delete(SEEN, row.name)
+
+
 # -------------------------------------------------------------------- reading
 
 
@@ -164,13 +190,17 @@ def _adopted(name: str, who: Standing, seen: dict, owner: dict | None) -> dict |
 		return None
 
 	looked = seen.get(OPENED)
+	since = sharing.holders({who.username})
 	found = []
 	for path, row in editor_variants.read_registry(name).items():
-		at = row.get("at") if isinstance(row, dict) else None
-		if not at or row.get("author") != who.username or not row.get("default"):
+		if not isinstance(row, dict) or row.get("author") != who.username or not row.get("default"):
 			continue
 
-		when = frappe.utils.get_datetime(at)
+		# One with no time, or older than this account, was of someone who held the username before.
+		when = sharing.parse_time(row.get("at"))
+		if not sharing.belongs(who.username, when, since):
+			continue
+
 		if not looked or when > looked:
 			found.append((when, path))
 
@@ -218,6 +248,8 @@ def new_variants(name: str, who: Standing, seen: dict, files: list | None = None
 
 	on_disk = {f["path"] for f in (files if files is not None else prototype_files.list_files(name))}
 	made_by = sharing.people({author for _row, author, _option in fresh})
+	for username in sharing.stale(name, made_by):
+		made_by.pop(username, None)
 	found = []
 	for row, author, option in fresh:
 		meta = editor_variants.meta_at(name, row.path) if row.path in on_disk and author in made_by else None
@@ -323,7 +355,8 @@ def card(name: str, user: str, files: list | None = None) -> dict | None:
 		[(v["at"], v["author"]) for v in variants] + [(r.creation, r.author) for r in fresh], reverse=True
 	)
 	order = list(dict.fromkeys(author for _at, author in activity))
-	known = sharing.people(order)
+	# A deleted person's old comments are nobody's news.
+	known = sharing.people(set(order) - {sharing.DELETED_AUTHOR})
 	people = [known[u] for u in order if u in known]
 	mentions = [s["mention"] for s in state.values() if s["mention"]]
 	mention = None
@@ -433,6 +466,10 @@ def record(name: str, user: str, kind: str, item: str, when) -> None:
 
 	try:
 		frappe.get_doc({"doctype": SEEN, **filters, "seen_at": when}).insert(ignore_permissions=True)
-	except frappe.DuplicateEntryError:
-		# Two tabs marked the same thing at once.
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError) as e:
+		# Two tabs marked the same thing at once. The row is hash-named, so the
+		# clash is on `unique_sketch_seen`, which Frappe raises as UniqueValidationError
+		# after it queues "must be unique" for the reply.
+		if isinstance(e, frappe.UniqueValidationError):
+			frappe.clear_last_message()
 		frappe.db.set_value(SEEN, filters, "seen_at", when, update_modified=False)

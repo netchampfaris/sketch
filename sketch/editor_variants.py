@@ -27,7 +27,7 @@ import re
 
 import frappe
 
-from sketch import prototype_files, sharing, variant_branches, versions
+from sketch import comments, prototype_files, sharing, snapshots, variant_branches, versions
 
 OPTION = re.compile(r"(?:@[a-z0-9-]+|adopted)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 
@@ -189,7 +189,7 @@ def adoptable(doc, host_file: str, set_name: str, option: str) -> dict:
 
 	_check_target(doc.name, meta, host_file, set_name)
 	author = sharing.author_of_path(source_path)
-	if author not in sharing.authors([source_path]):
+	if author not in sharing.authors([source_path]) or author in sharing.stale(doc.name, {author}):
 		frappe.throw(frappe._("The author of that variant is not a Sketch user."), frappe.ValidationError)
 
 	return {"path": source_path, "source": source, "meta": meta, "author": author}
@@ -203,7 +203,13 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 	destination = _destination(doc.name, found)
 	clear_defaults(doc.name, host_file, set_name)
 	registry = read_registry(doc.name)
-	registry[destination] = {"author": found["author"], "default": True, "at": str(frappe.utils.now_datetime())}
+	registry[destination] = {
+		"author": found["author"],
+		"default": True,
+		"at": str(frappe.utils.now_datetime()),
+		# Where it came from, so an undo or a restore that puts it back moves its threads back (`follow`).
+		"from": found["path"],
+	}
 
 	prototype_files.write_files(doc.name, [{"path": destination, "content": found["source"]}])
 	prototype_files.delete_file(doc.name, found["path"])
@@ -211,7 +217,49 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 	versions.note(doc.name, destination, versions.ADDED)
 	versions.note(doc.name, found["path"], versions.DELETED)
 	versions.note(doc.name, sharing.ADOPTED_FILE, versions.MODIFIED)
+	# The threads pinned to its tile follow it to its new option.
+	comments.move_tile_option(doc.name, option_of(found["path"]), option_of(destination))
 	return destination
+
+
+def follow(name: str, old: dict, new: dict, moved: dict | None = None) -> None:
+	"""Threads follow each variant a change of tree moved between an editor's folder and `adopted/`.
+
+	`old` and `new` are the manifests ({path: sha}) before and after an undo or a restore
+	(`versions.undo`, `versions.restore`). `moved` ({path: path}) names an editor's file the
+	restore put back somewhere else: a deleted person's (`variant_folders.rehome`).
+	An adoption's registry entry names the editor's file it came from (`move_in`). When the
+	adopted file goes and that file comes back, the threads go back to the editor's option;
+	the other way round, they go to the adopted one. An entry without `from` was adopted
+	before threads moved with an adoption, so its threads never moved and stay.
+	"""
+	for adopted, source in _adoptions(name, old):
+		source = (moved or {}).get(source, source)
+		if adopted in old and adopted not in new and source in new and source not in old:
+			comments.move_tile_option(name, option_of(adopted), option_of(source))
+
+	for adopted, source in _adoptions(name, new):
+		if adopted in new and adopted not in old and source in old and source not in new:
+			comments.move_tile_option(name, option_of(source), option_of(adopted))
+
+
+def _adoptions(name: str, manifest: dict) -> list[tuple[str, str]]:
+	"""(adopted path, editor's path it came from) of each adoption the manifest's registry records with its `from`."""
+	sha = manifest.get(sharing.ADOPTED_FILE)
+	if not sha:
+		return []
+
+	registry = sharing.read_adopted({sharing.ADOPTED_FILE: snapshots.read_blob(name, sha).decode("utf-8")})
+	return [
+		(path, entry["from"])
+		for path, entry in registry.items()
+		if isinstance(entry, dict)
+		and path.startswith(sharing.ADOPTED_DIR)
+		and path.endswith(".vue")
+		and isinstance(entry.get("from"), str)
+		and sharing.is_editor_path(entry["from"])
+		and entry["from"].endswith(".vue")
+	]
 
 
 def _destination(name: str, found: dict) -> str:
