@@ -34,7 +34,7 @@ import requests
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from sketch import api, checkd
+from sketch import api, checkd, prototype_files
 from sketch.mcp import tools
 from sketch.tests import utils
 
@@ -173,8 +173,15 @@ class TestCheckLock(IntegrationTestCase):
 	def test_refresh_preview_gives_the_slot_back_when_it_opens_no_browser(self):
 		"""`capture` answers a tree with no revision without calling `run`, so
 		the release in `run` never happens. An empty Prototype must not lock
-		the account out for the cooldown."""
-		with self.assertRaises(frappe.ValidationError) as caught:
+		the account out for the cooldown.
+
+		A Prototype with a pin always has a revision now (`revision_stamp`), so the
+		no-revision path is reached by asking for it, not by an empty tree, which
+		would open a browser and need sketch-checkd."""
+		with (
+			patch.object(prototype_files, "revision", return_value=""),
+			self.assertRaises(frappe.ValidationError) as caught,
+		):
 			api.refresh_preview(EMPTY_SLUG)
 
 		self.assertIn("did not render", str(caught.exception))

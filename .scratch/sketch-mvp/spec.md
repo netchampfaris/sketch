@@ -1,6 +1,6 @@
 # Sketch MVP: specification
 
-Sketch is hosted at `sketch.netchamp.dev`. Anyone signs up. Their own agent
+Sketch is hosted at `sketch.frappe.io`. Anyone signs up. Their own agent
 connects over MCP and writes high-fidelity frappe-ui prototypes. Sketch has no
 agent panel of its own.
 
@@ -30,7 +30,7 @@ Already built and running. Do not re-create it.
 | App | `apps/sketch`, branch `forge/mvp` |
 | Ports | web 8007, socketio 9007, redis cache 13007, redis queue 11007, file watcher 6797, Vite dev 8087 |
 | Passwords | `sites/sketch.localhost/site_config.json` (git-ignored) |
-| Public URL | `https://sketch.netchamp.dev`, site `host_name` set |
+| Public URL | `https://sketch.frappe.io`, site `host_name` set |
 
 Frontend pins, exact: frappe-ui `1.0.0-rc.2`, vue 3.5.41, vue-router 4.6.4,
 vite 8.2.2, `@vitejs/plugin-vue` 6.0.8, tailwindcss 3.4.19, typescript 5.9.3,

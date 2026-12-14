@@ -1,5 +1,5 @@
 // The shell's boot JSON (sketch/viewer.py shell_payload). Never the tree: the frame has that.
-export type Person = { user: string; username: string; full_name: string; user_image: string }
+export type Person = { username: string; full_name: string; user_image: string }
 
 export type ShellBoot = {
 	name: string

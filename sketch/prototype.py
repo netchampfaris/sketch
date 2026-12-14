@@ -19,6 +19,9 @@ SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 #: own, so an unbounded create loop is the cheapest way to fill the disk.
 MAX_PROTOTYPES_PER_USER = 100
 
+#: Undone when the account cap refuses a row already inserted.
+ROOM = "sketch_prototype_room"
+
 
 def slugify(title: str) -> str:
 	"""Lowercase, [a-z0-9-], no doubled or trailing hyphen. Raises if empty."""
@@ -82,30 +85,55 @@ def _version_key(version: str):
 		return (0, version)
 
 
-def create(title: str) -> "frappe.model.document.Document":
-	"""Create a Sketch Prototype for the session user.
+def create(title: str, pin: str | None = None) -> "frappe.model.document.Document":
+	"""Create a Sketch Prototype for the session user. Does not create the directory.
 
-	Derives a unique slug from title, sets pin to newest_pin(). Does not create
-	the directory.
-
-	Refuses the create once the account holds MAX_PROTOTYPES_PER_USER of them.
+	`pin` defaults to `newest_pin()`. The controller (`SketchPrototype.before_insert`
+	and `after_insert`) applies the rules: the account cap, the slug and the
+	Pin. It holds them for REST and Desk too.
 	"""
-	if frappe.db.count("Sketch Prototype", {"owner": frappe.session.user}) >= MAX_PROTOTYPES_PER_USER:
-		frappe.throw(
-			frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
-			frappe.ValidationError,
-		)
-
 	doc = frappe.new_doc("Sketch Prototype")
 	doc.title = (title or "").strip()
-	doc.slug = _free_slug(slugify(title), frappe.session.user)
-	doc.pin = newest_pin()
+	doc.pin = pin
 	doc.is_public = 0
 	doc.insert()
 	return doc
 
 
-def _free_slug(base: str, user: str) -> str:
+def hold_room(owner: str) -> None:
+	"""Hold the owner's User row before the insert, so two creates by one owner run one after the other.
+
+	The second one's `check_room` then counts the first one's row. Opens the
+	savepoint `check_room` rolls back to.
+	"""
+	frappe.db.get_value("User", owner, "name", for_update=True)
+	frappe.db.savepoint(ROOM)
+
+
+def check_room(owner: str) -> None:
+	"""Refuse the Prototype just inserted when it takes `owner` past MAX_PROTOTYPES_PER_USER.
+
+	Counted after the insert, not before (`versions.refuse_past`), so two
+	owners creating at once never deadlock.
+	"""
+	from sketch import versions
+
+	versions.refuse_past(
+		ROOM,
+		MAX_PROTOTYPES_PER_USER,
+		frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
+		"Sketch Prototype",
+		owner=owner,
+	)
+
+
+def check_pin(pin: str) -> None:
+	"""Refuse a Pin with no installed Runtime: the Viewer could not render the Prototype."""
+	if pin not in available_pins():
+		frappe.throw(frappe._("{0} is not an installed Runtime version").format(pin), frappe.ValidationError)
+
+
+def free_slug(base: str, user: str) -> str:
 	"""The first slug this user does not already hold. Adds -2, -3, and so on."""
 	slug = base
 	suffix = 1
@@ -225,7 +253,7 @@ def resolve_agent(ref: str):
 
 
 def site_url() -> str:
-	"""The absolute https://sketch.netchamp.dev origin a shared link starts with."""
+	"""The absolute https://sketch.frappe.io origin a shared link starts with."""
 	# get_url() appends webserver_port in developer mode, which a shared link
 	# must never carry. site_config host_name is the public host.
 	base = (frappe.local.conf.host_name or frappe.local.conf.hostname or get_url()).rstrip("/")
@@ -236,6 +264,6 @@ def site_url() -> str:
 
 
 def public_url(doc) -> str:
-	"""The absolute https://sketch.netchamp.dev/u/<username>/<slug> URL."""
+	"""The absolute https://sketch.frappe.io/u/<username>/<slug> URL."""
 	username = frappe.db.get_value("User", doc.owner, "username")
 	return f"{site_url()}/u/{username}/{doc.slug}"

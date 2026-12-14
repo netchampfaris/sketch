@@ -25,6 +25,7 @@ import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
+import frappe
 from frappe.tests import IntegrationTestCase
 
 from sketch import api as sketch_api
@@ -114,6 +115,16 @@ class TestSpaAccess(IntegrationTestCase):
 			self.assertEqual(response.status_code, 200, path)
 			for mark in BUNDLE_MARKS:
 				self.assertIn(mark, response.text, f"{path} lost {mark}")
+
+	def test_the_page_a_guest_gets_says_nothing_about_the_server(self):
+		"""The boot printed the Frappe version and the site name to anyone, and nothing read them."""
+		for path in ("/feed", "/about"):
+			response = utils.request("GET", path)
+
+			self.assertIn("csrf_token", response.text, path)
+			self.assertNotIn("frappe_version", response.text, path)
+			self.assertNotIn("site_name", response.text, path)
+			self.assertNotIn(frappe.__version__, response.text, path)
 
 	def test_the_viewer_still_serves_a_stranger(self):
 		"""Do not break this. A public link works with no session."""

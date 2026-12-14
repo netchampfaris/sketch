@@ -70,7 +70,7 @@ def resolve_owned(slug: str):
     user. Every MCP tool and SPA method resolves this way."""
 
 def public_url(doc) -> str:
-    """The absolute https://sketch.netchamp.dev/u/<username>/<slug> URL."""
+    """The absolute https://sketch.frappe.io/u/<username>/<slug> URL."""
 ```
 
 ## Contract 2 — `sketch.prototype_files` (A1 writes; B2, B3, C2 call)
