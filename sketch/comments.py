@@ -540,35 +540,41 @@ def move_tile_option(name: str, old: str, new: str) -> int:
 	return moved
 
 
-def forget_author(username: str) -> int:
+def forget_author(username: str, before=None) -> int:
 	"""Hand the comments of a deleted person to `DELETED_AUTHOR`. Returns how many.
 
 	Comments authorise by username, so a later account that takes the same username would
 	otherwise be shown as their author and could edit, delete and resolve them. What a
-	Prototype's owner may do to other people's comments stays the same.
+	Prototype's owner may do to other people's comments stays the same. With `before`,
+	only the comments made before then.
 	"""
 	if not username:
 		return 0
 
-	count = frappe.db.count(COMMENT, {"author": username})
+	filters = {"author": username}
+	if before:
+		filters["creation"] = ["<", before]
+	count = frappe.db.count(COMMENT, filters)
 	if count:
-		frappe.db.set_value(COMMENT, {"author": username}, "author", DELETED_AUTHOR, update_modified=False)
+		frappe.db.set_value(COMMENT, filters, "author", DELETED_AUTHOR, update_modified=False)
 
 	return count
 
 
-def forget_mentions(username: str) -> int:
+def forget_mentions(username: str, before=None) -> int:
 	"""Turn every mention of a deleted person into the plain words "@Deleted user". Returns how many comments changed.
 
 	A mention is found by username (`conversations`, `badges`), so a later account that
 	takes the same username would otherwise be shown in the old words, see the
-	Prototypes as theirs to talk in and get the mention badges.
+	Prototypes as theirs to talk in and get the mention badges. With `before`, only
+	the comments made before then.
 	"""
 	if not username:
 		return 0
 
 	rows = frappe.get_all(
 		COMMENT,
+		filters={"creation": ["<", before]} if before else None,
 		or_filters=[["mentions", "like", f'%"{username}"%'], ["text", "like", f"%@[{username}]%"]],
 		fields=["name", "text", "mentions"],
 		limit_page_length=0,

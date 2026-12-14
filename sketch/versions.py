@@ -68,21 +68,25 @@ def lock(name: str) -> None:
 	frappe.db.get_value(PROTOTYPE, name, "name", for_update=True)
 
 
-def forget_author(username: str) -> int:
+def forget_author(username: str, before=None) -> int:
 	"""Hand a deleted editor's versions to `comments.DELETED_AUTHOR`. Returns how many.
 
 	An editor reads, and undoes, their own versions by username (`sketch.mcp.tools`,
 	`sketch.editor_variants.undo_delete`), so a later account that takes the same
 	username would otherwise read the first person's prompts and be shown as theirs.
+	With `before`, only the versions made before then.
 	"""
 	from sketch.comments import DELETED_AUTHOR
 
 	if not username:
 		return 0
 
-	count = frappe.db.count(VERSION, {"author": username})
+	filters = {"author": username}
+	if before:
+		filters["creation"] = ["<", before]
+	count = frappe.db.count(VERSION, filters)
 	if count:
-		frappe.db.set_value(VERSION, {"author": username}, "author", DELETED_AUTHOR, update_modified=False)
+		frappe.db.set_value(VERSION, filters, "author", DELETED_AUTHOR, update_modified=False)
 
 	return count
 

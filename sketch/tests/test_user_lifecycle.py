@@ -400,6 +400,51 @@ class TestMergeUser(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.new}), 2)
 
 
+class TestForgetPatch(IntegrationTestCase):
+	"""People deleted before Sketch forgot them on delete: the patch forgets them after."""
+
+	def setUp(self):
+		super().setUp()
+		self.host = utils.make_user("lchost", "d2tlchost")
+		self.addCleanup(utils.drop_user, self.host)
+		self.gone = utils.make_user("lcgone", "d2tlcgone")
+		self.addCleanup(utils.drop_user, self.gone)
+		self.doc = utils.make_prototype(
+			self.host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True
+		)
+
+	def delete_the_old_way(self):
+		"""A delete from before `after_delete` forgot anything: the rows keep the username."""
+		with mock.patch.object(user_hooks, "after_delete"):
+			frappe.delete_doc("User", self.gone, ignore_permissions=True)
+
+	def test_rows_older_than_the_account_that_holds_the_name_now_are_forgotten(self):
+		from sketch.patches.v1_0 import forget_deleted_people
+
+		old = say(self.doc.name, "d2tlcgone", self.gone, "theirs")
+		mention = say(self.doc.name, "d2tlchost", self.host, "@[d2tlcgone] look")
+		self.delete_the_old_way()
+		heir = utils.make_user("lcheir", "d2tlcgone")
+		self.addCleanup(utils.drop_user, heir)
+		mine = say(self.doc.name, "d2tlcgone", heir, "mine, @[d2tlchost]")
+		again = say(self.doc.name, "d2tlchost", self.host, "@[d2tlcgone] and you")
+
+		forget_deleted_people.execute()
+
+		author = lambda c: frappe.db.get_value("Sketch Comment", c, "author")
+		self.assertEqual(author(old), comments.DELETED_AUTHOR)
+		self.assertEqual(author(mine), "d2tlcgone")
+		row = frappe.db.get_value("Sketch Comment", mention, ["text", "mentions"], as_dict=True)
+		self.assertEqual((row.text, badges.mentions(row)), ("@Deleted user look", []))
+		self.assertEqual(badges.mentions(frappe.db.get_value("Sketch Comment", again, ["mentions"], as_dict=True)), ["d2tlcgone"])
+
+	def test_it_runs_before_owners_are_given_a_username(self):
+		"""The backfill may hand a deleted person's username to an owner; forgetting comes first."""
+		lines = [line.strip() for line in open(frappe.get_app_path("sketch", "patches.txt"))]
+		forget = lines.index("sketch.patches.v1_0.forget_deleted_people")
+		self.assertLess(forget, lines.index("sketch.patches.v1_0.give_prototype_owners_a_username"))
+
+
 class TestUsernameOnCreate(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()

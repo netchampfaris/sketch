@@ -7,12 +7,18 @@ A comment's author, a mention and an editor's version name a person by username.
 Once that person is deleted the username is free, and a later account that takes it
 would be shown as the author, get the mentions and read the versions. Every username
 these rows name that no account holds now goes the way `sketch.user_hooks.after_delete`
-sends a deleted person's: "Deleted user".
+sends a deleted person's: "Deleted user". A username an account holds now is that
+account's from the moment it was made (`sharing.holders`), so its rows made before
+then were a deleted person's, and go the same way.
+
+It runs before `give_prototype_owners_a_username`, which may hand a deleted person's
+old username to an owner who had none.
 """
 
 import frappe
 
-from sketch import badges, comments, versions
+from sketch import badges, comments, sharing, versions
+from sketch.user_hooks import forget_username
 
 
 def execute():
@@ -29,8 +35,6 @@ def execute():
 		named.update(badges.mentions(row))
 
 	named -= {"", None, comments.DELETED_AUTHOR}
-	held = set(frappe.get_all("User", filters={"username": ["in", list(named) or [""]]}, pluck="username"))
-	for username in sorted(named - held):
-		comments.forget_author(username)
-		comments.forget_mentions(username)
-		versions.forget_author(username)
+	held = sharing.holders(named)
+	for username in sorted(named):
+		forget_username(username, before=held.get(username))

@@ -253,11 +253,20 @@ def after_delete(doc, method=None) -> None:
 	for name in frappe.get_all("Sketch Prototype", filters={"owner": doc.name}, pluck="name"):
 		frappe.delete_doc("Sketch Prototype", name, force=True, ignore_permissions=True)
 
+	forget_username(doc.username)
+
+
+def forget_username(username: str, before=None) -> None:
+	"""Nothing of Sketch's names `username` any more: its comments, mentions and editor versions read "Deleted user".
+
+	With `before`, only the rows made before then: a username held now is the holder's
+	from the moment their account was made (`sharing.holders`).
+	"""
 	from sketch import comments, versions
 
-	comments.forget_author(doc.username)
-	comments.forget_mentions(doc.username)
-	versions.forget_author(doc.username)
+	comments.forget_author(username, before)
+	comments.forget_mentions(username, before)
+	versions.forget_author(username, before)
 
 
 def before_rename(doc, method=None, old: str = "", new: str = "", merge: bool = False) -> None:
