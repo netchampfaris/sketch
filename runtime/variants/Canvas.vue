@@ -16,7 +16,7 @@ import type { TileHit, TileSpot } from './bridge'
 import { fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
-import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
+import { drawElsewhere, drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
@@ -155,8 +155,8 @@ const settledKey = (path: string, key: string) => keyOf(`${path}|${key}`)
 // in their own box, its first option draws again: what differs between the two moves by itself (an animation, a chart
 // drawing in), and the rest of what differs between options is where the tiles zoom to (zoom.ts). A set outside every
 // page (App.vue) draws on every page: when its options change nothing on the page it is listed on, its tiles draw the
-// first page where they do, the page the canvas opened over, then the others in order. True when it drew. A canvas that
-// closes, or moves to another view or lens, stops looking, and looks again next time.
+// first page where they do (hosts.ts drawElsewhere), the page the canvas opened over, then the others in order. True
+// when it drew. A canvas that closes, or moves to another view or lens, stops looking, and looks again next time.
 async function settleZoom() {
   const p = pick.value
   const view = pickValue.value
@@ -183,29 +183,13 @@ async function settleZoom() {
   }
   settled[k] = { zoom: null, searching: true }
   const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
-  for (const path of paths) {
-    const snaps: Snap[] = []
-    for (const value of values) {
-      const s = await draw(path, value)
-      if (!s) {
-        delete settled[k]
-        return true
-      }
-      snaps.push(s)
-    }
-    const there = drawnOf(snaps)
-    const again = there && (await draw(path, values[there.first]))
-    if (there && !again) {
-      delete settled[k]
-      return true
-    }
-    const zoom = there && again?.paint ? zoomOf(there.paints, again.paint) : null
-    if (!zoom) continue
-    snaps.forEach((s, i) => (cache[keyOf(setOptionId(p.page.path, set.key, values[i], path))] = s))
-    settled[k] = { zoom, at: path }
+  const found = await drawElsewhere(paths, values, draw)
+  if (found === 'closed') {
+    delete settled[k]
     return true
   }
-  settled[k] = { zoom: null }
+  found?.snaps.forEach((s, i) => (cache[keyOf(setOptionId(p.page.path, set.key, values[i], found.at))] = s))
+  settled[k] = found ? { zoom: found.zoom, at: found.at } : { zoom: null }
   return true
 }
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid
