@@ -512,6 +512,33 @@ def note_draft(name: str, actor: Actor, comment: str) -> dict:
 	return {"note": "\n".join(lines), "anchor": _load(root.anchor)}
 
 
+def move_tile_option(name: str, old: str, new: str) -> int:
+	"""Point every thread pinned to a tile of option `old` at option `new`. Returns how many moved.
+
+	An invited editor's variant changes its option when the owner adopts it (`@arohi/compact`
+	becomes `adopted/compact`), and an undo changes it back. Its threads follow, or the page finds
+	no tile for them and shows them as resolved, ready for "Delete resolved".
+	"""
+	rows = frappe.get_all(
+		COMMENT,
+		filters={"prototype": name, "thread": ["is", "not set"], "anchor": ["like", '%"tile"%']},
+		fields=["name", "anchor"],
+		limit_page_length=0,
+	)
+	moved = 0
+	for row in rows:
+		anchor = _load(row.anchor)
+		tile = anchor.get("tile")
+		if not isinstance(tile, dict) or tile.get("option") != old:
+			continue
+
+		tile["option"] = new
+		frappe.db.set_value(COMMENT, row.name, "anchor", json.dumps(anchor), update_modified=False)
+		moved += 1
+
+	return moved
+
+
 def forget_author(username: str) -> int:
 	"""Hand the comments of a deleted person to `DELETED_AUTHOR`. Returns how many.
 

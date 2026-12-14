@@ -27,7 +27,7 @@ import re
 
 import frappe
 
-from sketch import prototype_files, sharing, variant_branches, versions
+from sketch import comments, prototype_files, sharing, variant_branches, versions
 
 OPTION = re.compile(r"(?:@[a-z0-9-]+|adopted)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 
@@ -211,13 +211,55 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 	versions.note(doc.name, destination, versions.ADDED)
 	versions.note(doc.name, found["path"], versions.DELETED)
 	versions.note(doc.name, sharing.ADOPTED_FILE, versions.MODIFIED)
+	# The threads pinned to its tile follow it to its new option.
+	comments.move_tile_option(doc.name, option_of(found["path"]), option_of(destination))
 	return destination
+
+
+def moved_back(doc, sequence: int) -> list[tuple[str, str]]:
+	"""The (adopted option, option it had) of every variant version `sequence` adopted. Read it before the undo.
+
+	The undo puts the editor's file back and takes the adopted one away, so the threads on
+	the adopted tile go back to the editor's option. The version recorded both files of
+	each move (`move_in`): the adopted one added, the editor's deleted, under the same name
+	or that name with -2, -3 … (`_free_path`). When two editors' files share that name, the
+	adopted file's author in the registry tells them apart.
+	"""
+	changes = versions.changes_of(doc.name, sequence)
+	gone = [
+		str(c.get("path"))
+		for c in changes
+		if c.get("action") == versions.DELETED and sharing.is_editor_path(str(c.get("path", "")))
+	]
+	registry = read_registry(doc.name)
+	moves = []
+	for change in changes:
+		path = str(change.get("path", ""))
+		if change.get("action") != versions.ADDED or not path.startswith(sharing.ADOPTED_DIR):
+			continue
+
+		stem = _stem(path)
+		found = [p for p in gone if _stem(p) == stem] or [
+			p for p in gone if re.fullmatch(rf"{re.escape(_stem(p))}-\d+", stem)
+		]
+		if len(found) > 1:
+			author = (registry.get(path) or {}).get("author")
+			found = [p for p in found if sharing.author_of_path(p) == author]
+
+		if len(found) == 1:
+			moves.append((option_of(path), option_of(found[0])))
+
+	return moves
+
+
+def _stem(path: str) -> str:
+	"""A variant file's name without its folder and `.vue`."""
+	return path.rsplit("/", 1)[-1][: -len(".vue")]
 
 
 def _destination(name: str, found: dict) -> str:
 	"""Where an adoptable variant's file moves to in the owner's tree."""
-	stem = found["path"].rsplit("/", 1)[1][: -len(".vue")]
-	return _free_path(name, f"{sharing.ADOPTED_DIR}{stem}.vue")
+	return _free_path(name, f"{sharing.ADOPTED_DIR}{_stem(found['path'])}.vue")
 
 
 IMPORT = re.compile(r"""(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}(?:/[^"']*)?)\2""")

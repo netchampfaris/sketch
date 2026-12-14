@@ -878,6 +878,46 @@ class TestDeleteAndDefault(ShareCase):
 			with self.assertRaises(frappe.ValidationError):
 				versions._check_editor_folders(self.doc.name, {self.folder + "other.vue": COMPACT}, [])
 
+	def tile_thread(self, option="@d2tshed/compact"):
+		"""The editor's thread on the canvas tile of `option`. Returns its id."""
+		anchor = {
+			"route": "/",
+			"viewport": "1440x900",
+			"offset": {"x": 0.5, "y": 0.5},
+			"tile": {"kind": "set", "page": "Home", "group": "KPI strip", "groupKey": "src/pages/Home.vue::KPI strip", "option": option},
+		}
+		with set_user(self.ed):
+			return viewer_api.comment_add(self.doc.name, anchor=json.dumps(anchor), text="Tighter?")["id"]
+
+	def tile_option(self, thread):
+		return json.loads(frappe.db.get_value("Sketch Comment", thread, "anchor"))["tile"]["option"]
+
+	def test_threads_on_an_editors_variant_follow_it_when_it_is_made_default_and_back_on_undo(self):
+		self.add_variant()
+		thread = self.tile_thread()
+		with set_user(self.owner):
+			done = api.set_variant_default(self.doc.slug, "src/pages/Home.vue", "KPI strip", "@d2tshed/compact")
+			self.assertEqual(self.tile_option(thread), "adopted/compact")
+			api.undo_variant_default(self.doc.slug, "src/pages/Home.vue", done["sequence"], "KPI strip", "adopted/compact")
+
+		self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+	def test_an_undo_moves_threads_back_to_the_editor_whose_variant_was_adopted(self):
+		"""Two editors' files share a name: the adopted one's author picks which option the threads go back to."""
+		self.add_variant()
+		with set_user(self.owner):
+			api.invite_editor(self.doc.slug, "d2tshoth")
+		prototype_files.write_files(self.doc.name, [{"path": "src/variants/@d2tshoth/compact.vue", "content": COMPACT}])
+		versions.note(self.doc.name, "src/variants/@d2tshoth/compact.vue", versions.ADDED, "d2tshoth")
+		versions.commit(self.doc, "theirs", by="d2tshoth")
+		thread = self.tile_thread("@d2tshoth/compact")
+		with set_user(self.owner):
+			done = api.keep_variant(self.doc.slug, "src/pages/Home.vue", "KPI strip", "@d2tshoth/compact")
+			self.assertEqual(self.tile_option(thread), "adopted/compact")
+			api.undo_keep_variant(self.doc.slug, "src/pages/Home.vue", done["sequence"], "KPI strip", "@d2tshoth/compact")
+
+		self.assertEqual(self.tile_option(thread), "@d2tshoth/compact")
+
 	def test_make_default_copies_the_variant_into_the_owners_files_and_keeps_the_author(self):
 		self.add_variant()
 		with set_user(self.owner):

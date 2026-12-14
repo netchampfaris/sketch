@@ -21,7 +21,7 @@ import re
 
 import frappe
 
-from sketch import editor_variants, prototype_files, sharing, variant_branches, versions
+from sketch import comments, editor_variants, prototype_files, sharing, variant_branches, versions
 
 #: HTML elements with no closing tag, so they never open a depth.
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -346,7 +346,9 @@ def undo_default(doc, file: str, sequence, name: str, option: str) -> dict:
 	if any(str(change.get("path", "")).startswith("src/variants/") for change in versions.changes_of(doc.name, sequence)):
 		# The version names the option the way the owner saw it, "KPI strip" and not "@arohi/kpi-strip".
 		label = done.label or label_of(option)
+		moves = editor_variants.moved_back(doc, sequence)
 		result = versions.undo(doc, sequence, f"Undid making \u201c{label}\u201d the default for {name}")
+		_move_threads_back(doc, moves)
 	else:
 		label = label_of(option)
 		result = versions.undo(
@@ -510,14 +512,16 @@ def undo_keep(doc, file: str, sequence, name: str, option: str) -> dict:
 
 	# The version names the option the way the owner saw it: "KPI strip", not "adopted/kpi-strip".
 	label = done.label or label_of(option)
-	return {
-		"file": file,
-		"name": name,
-		"set": name,
-		"option": option,
-		"label": label,
-		**versions.undo(doc, sequence, f"Undid keeping only \u201c{label}\u201d in {name}"),
-	}
+	moves = editor_variants.moved_back(doc, sequence)
+	result = versions.undo(doc, sequence, f"Undid keeping only \u201c{label}\u201d in {name}")
+	_move_threads_back(doc, moves)
+	return {"file": file, "name": name, "set": name, "option": option, "label": label, **result}
+
+
+def _move_threads_back(doc, moves: list[tuple[str, str]]) -> None:
+	"""After an undo of an adopt: each moved variant's comment threads go back to the option it has again."""
+	for adopted, before in moves:
+		comments.move_tile_option(doc.name, adopted, before)
 
 
 # ---------------------------------------------------------------- delete one option
