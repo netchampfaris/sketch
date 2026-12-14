@@ -21,6 +21,9 @@ export type Note = {
   state?: string
   extras?: ElInfo[]
   box?: BoxInfo
+  // The element sat in a floating layer (a dialog, popover, menu or sheet): its pin finds only an element in one.
+  // Unknown on notes made before it was kept.
+  layer?: boolean
   // What was open around the element when the note was made (a popover, a section, a tab), outermost first, so its pin
   // can open it again once it has closed.
   reveal?: RevealStep[]

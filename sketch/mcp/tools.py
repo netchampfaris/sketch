@@ -26,7 +26,18 @@ from frappe.utils import strip_html
 from jsonschema import Draft202012Validator
 
 from sketch import annotations as page_annotations
-from sketch import assets, checkd, comments, events, prototype, prototype_files, sharing, thumbnails, versions
+from sketch import (
+	assets,
+	build_state,
+	checkd,
+	comments,
+	events,
+	prototype,
+	prototype_files,
+	sharing,
+	thumbnails,
+	versions,
+)
 
 logger = frappe.logger("sketch.mcp")
 
@@ -173,6 +184,8 @@ def reachable(args: dict):
 		frappe.throw(frappe._("prototype is required. It is the slug, not the title."))
 
 	doc = prototype.resolve_agent(slug)
+	# Every tool call that names a Prototype passes here, so this is where the Viewer learns the agent is at work.
+	build_state.touch(doc.name)
 	return doc, sharing.role_of(doc.name, frappe.session.user)
 
 
@@ -499,6 +512,10 @@ def do_commit(args: dict) -> ToolResult:
 	summary = summary.strip() if isinstance(summary, str) else None
 
 	version = versions.commit(doc, prompt, summary or None, by=editor_of(role))
+	# The owner's agent finished its request, recorded or not: the Viewer stops saying it is building
+	# (sketch/build_state.py). An editor's commit and the App's own commits leave it alone.
+	if role == "owner":
+		build_state.settle(doc.name)
 	if version is None:
 		return ToolResult(
 			text="No file changed since the last version. Nothing recorded.",
@@ -576,6 +593,9 @@ def do_restore_version(args: dict) -> ToolResult:
 	"""Restore the files to how they were after an earlier version."""
 	doc = owned(args)
 	result = versions.restore(doc, int(args["sequence"]), bool(args.get("dry_run")), source="Agent")
+	# An undo ends the request without a commit, so it ends "building" too (sketch/build_state.py).
+	if not args.get("dry_run"):
+		build_state.settle(doc.name)
 	counts = "{0} added, {1} changed, {2} deleted".format(
 		result["files_added"], result["files_modified"], result["files_deleted"]
 	)

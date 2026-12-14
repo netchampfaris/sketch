@@ -230,14 +230,14 @@ class TestRevisionEndpoint(IntegrationTestCase):
 		with set_user(self.user):
 			answer = api.prototype_revision(self.doc.slug)
 
-		self.assertEqual(answer, {"rev": prototype_files.revision(self.doc.name)})
+		self.assertEqual(answer, {"rev": prototype_files.revision(self.doc.name), "building": False})
 
 	def test_it_answers_the_revision_and_nothing_else(self):
-		"""No title, no owner, no file. One number is the whole answer."""
+		"""No title, no owner, no file. The revision and whether the agent is building (sketch/build_state.py)."""
 		with set_user(self.user):
 			answer = api.prototype_revision(self.doc.slug)
 
-		self.assertEqual(list(answer), ["rev"])
+		self.assertEqual(list(answer), ["rev", "building"])
 
 	def test_a_guest_is_refused(self):
 		with set_user("Guest"), self.assertRaises(frappe.DoesNotExistError):

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Avatar, Badge, PageHeader, PageHeaderTitle, TextInput } from 'frappe-ui'
+import { Avatar, Badge, Breadcrumbs, PageHeader, TextInput } from 'frappe-ui'
 import { List, ListCell, ListRow } from 'frappe-ui/list'
 import { discussions } from '../data'
 
@@ -20,7 +20,7 @@ const results = computed(() => {
 
 <template>
   <PageHeader>
-    <PageHeaderTitle>Search</PageHeaderTitle>
+    <Breadcrumbs :items="[{ label: 'Search' }]" />
   </PageHeader>
 
   <div class="mx-auto mt-5 w-full max-w-[940px] px-3 pb-10 sm:px-5">

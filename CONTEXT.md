@@ -18,7 +18,7 @@ The wayfinder map for the MVP spec lives in `.scratch/sketch-mvp/map.md`.
 - **Comment**: words from a person on a Public Prototype, pinned to an element of the live page. Anyone signed in can start a thread, reply, edit and delete their own, and resolve their own threads; the owner can resolve or delete any, and can copy one into their notes ("Add to notes"). Comments are stored apart from notes and tweaks (`Sketch Comment`), so `get_annotations` never returns one and `clear_annotations` never removes one. A private Prototype hides them from everyone but the owner; they return if it is made public again.
 - **Note**: the owner's instruction to their own agent, pinned to an element (toolbar mode Note, once called comment). A **Tweak** is a live token change. The toolbar's three modes are Note, Tweak and Comment; a reader sees Comment only, a Guest sees "Sign in to comment".
 - **Token**: the per-user Bearer credential an agent sends to `/mcp`.
-- **Recipe**: a starter Prototype tree the user picks when creating a Prototype in the Sketch UI. Eight come from `ui.frappe.io/recipes`, plus Blank. The agent has no recipe tool: it meets a Recipe as working code, not as a document.
+- **Recipe**: a starter Prototype tree. Eight come from `ui.frappe.io/recipes`, plus Blank. The Sketch UI offers none for now: New prototype only writes a prompt for the user's agent. The agent has no recipe tool: it meets a Recipe as working code, not as a document.
 - **Fixture**: sample data for a Prototype. Always inline, in plain `ref`s inside the prototype files. There is no Fixture API and no backend.
 
 ## Production

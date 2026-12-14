@@ -15,6 +15,8 @@ export type ShellBoot = {
 	annotations: unknown
 	annotations_epoch: number
 	rev: string
+	// Whether the agent is still at work on it at load (sketch/build_state.py). The owner's poller keeps it current.
+	building: boolean
 	csrf_token: string
 	prototype_theme: string | null
 	frame_src: string

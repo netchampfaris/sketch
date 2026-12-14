@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
+  Breadcrumbs,
   Button,
   PageHeader,
-  PageHeaderTitle,
   TabButtons,
 } from 'frappe-ui'
 import { List, ListCell, ListRow, ListRows } from 'frappe-ui/list'
@@ -22,7 +22,7 @@ const flowRows = computed(() => transactions[flowTab.value])
 
 <template>
   <PageHeader>
-    <PageHeaderTitle>Cashflow</PageHeaderTitle>
+    <Breadcrumbs :items="[{ label: 'Cashflow' }]" />
     <div class="flex items-center gap-2">
       <TabButtons
         v-model="flowTab"

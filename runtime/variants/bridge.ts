@@ -8,7 +8,7 @@ import { ofOption, slugOf } from './state'
 
 // A canvas tile in plain data, the tile's words (whereOf, tileLabel) and sameTile live in runtime/shared/tiles.ts,
 // which the Viewer shell shares.
-import { sameTile, type TileHit, type TileRef, type TileSpot } from '../shared/tiles'
+import { sameSpot, type TileHit, type TileRef, type TileSpot } from '../shared/tiles'
 import type { CanvasPage, CanvasTile, EmptyView, FromFrame, Pill, PickItem as ShownItem, ZoomTo } from '../shared/protocol'
 
 export { sameTile, tileLabel, whereOf } from '../shared/tiles'
@@ -44,6 +44,9 @@ export const bridge = shallowReactive({
   // `busyTile` is the tile whose action the shell is saving (its ⋯ spins), `menuTile` the one whose menu is open (its ⋯
   // looks pressed); `openTile` is the menu's Open page.
   tileMenu: null as ((tileId: string, rect: { x: number; y: number; w: number; h: number }) => void) | null,
+  // The live (ringed) tile, set by the canvas, and Delete pressed on it: the shell asks first, and deletes.
+  live: '',
+  deleteTile: null as ((tileId: string) => void) | null,
   busyTile: '',
   menuTile: '',
   openTile: null as ((tileId: string) => void) | null,
@@ -84,9 +87,10 @@ export const spotOf = (t: TileBox, view: string): TileSpot | null => {
 }
 
 export function findTile(tiles: TileBox[], spot: TileSpot, view: string): TileBox | undefined {
+  const pages = pagesOf(bridge.model) ?? []
   return tiles.find((t) => {
     const s = spotOf(t, view)
-    return !!s && sameTile(s, spot)
+    return !!s && sameSpot(pages, spot, s)
   })
 }
 
@@ -110,6 +114,7 @@ export function tilesOf(tiles: TileBox[], view: string): CanvasTile[] {
         setName: set ? (t.setName ?? '') : '',
         setFile: set ? (t.setFile ?? '') : '',
         setCount: set ? (t.setOptions?.length ?? 0) : 0,
+        branches: t.branches ?? 0,
       },
     ]
   })
@@ -121,7 +126,7 @@ export const itemsOf = (items: PickItem[]): ShownItem[] =>
 
 // What the canvas shows now, whole. The pages are left out until the canvas has looked: none is not an empty list.
 export function canvasReport(): FromFrame['canvas'] {
-  const at = { open: bridge.open, phone: bridge.phone, view: String(bridge.view ?? ''), zoom: bridge.zoom, pan: bridge.pan, corner: bridge.corner, pills: bridge.pills, empty: bridge.open ? bridge.empty : null }
+  const at = { open: bridge.open, phone: bridge.phone, view: String(bridge.view ?? ''), zoom: bridge.zoom, pan: bridge.pan, corner: bridge.corner, pills: bridge.pills, live: bridge.open ? bridge.live : '', empty: bridge.open ? bridge.empty : null }
   if (!bridge.open) return at
   const pages = pagesOf(bridge.model)
   return { ...at, tiles: tilesOf(bridge.tiles, bridge.view), items: itemsOf(bridge.items), ...(pages ? { pages } : {}) }
@@ -134,10 +139,13 @@ export const pagesOf = (model: PageModel[] | null): CanvasPage[] | null =>
   model.map((p) => ({
     path: p.path,
     title: p.title,
-    sets: p.sets.map((s) => ({ key: s.key, options: s.options.map((o) => o.value) })),
+    // The other routes that draw a set: a pin made on one of them is on this page's tile (runtime/shared/tiles.ts
+    // spotOn).
+    sets: p.sets.map((s) => ({ key: s.key, options: s.options.map((o) => o.value), also: s.also.map((a) => a.path) })),
     states: p.states.map((s) => ({ key: s.key, options: s.options })),
     // A component state stands while its set's option does: the options as `of` names them ("Supplier card/Compact").
-    ofs: p.sets.flatMap((s) => s.options.map((o) => slugOf(ofOption(s.label, o.label)))),
+    ofs: p.sets.flatMap((s) => s.options.map((o) => slugOf(ofOption(s.drawn.label, o.label)))),
+    ...(p.main ? { main: p.main } : {}),
   }))
 
 // The option a write has just put in place (Make default, Keep only this, or their Undo, saved by the shell): the canvas

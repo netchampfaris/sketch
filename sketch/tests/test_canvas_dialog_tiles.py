@@ -10,7 +10,7 @@ with no dialog, and the two routes listed every set and state of Gallery twice.
 
 Now, in a canvas frame (`runtime/variants/Frame.vue`), a frappe-ui Dialog portals into the frame and is never modal,
 and the target set's dialogs show open. Its tiles show the panel alone, as a self-framed card. Two routes of one
-component are one page in Browse (`runtime/variants/Canvas.vue` `discover`).
+component are one page in the Variants tab (`runtime/variants/Canvas.vue` `discover`).
 
 `canvas_dialog_tiles.mjs` drives the canvas in a real browser. Skips when node, Playwright, the web server or the built
 shell is absent. A skip is not a pass.

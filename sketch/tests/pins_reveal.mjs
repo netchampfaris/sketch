@@ -182,7 +182,7 @@ try {
 		answer.listed[key] = await opened('comment', key, 'list')
 	}
 
-	// Old notes, made before a way was kept: one sits on its nearest ancestor on the page, one has none small enough.
+	// Old notes, made before a way was kept: with their elements hidden, neither has a pin.
 	await closedPins('note')
 	for (const words of ['old near', 'old gone']) {
 		const pin = page.locator(`button[data-annotate-pin][aria-label$=": ${words}"]`).first()

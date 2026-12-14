@@ -1,0 +1,193 @@
+// The sets a Prototype's source writes, and where the canvas draws the ones no page draws as it opens. A set is one
+// tag, its file and its name (state.ts rowOf), however many pages draw it. The Viewer hands over every `<Variants>` the
+// compiler read (runtime-entry/compiler.js variantsIn), every file's imports and every path the source writes as text
+// (boot.js catalogOf), so every tag is listed whether or not a page draws it.
+import type { Component } from 'vue'
+import type { Router } from 'vue-router'
+import type { PageModel, PageSet } from './layout'
+import type { RegInfo, Snap } from './snapshot'
+import { mergeOptions } from './extras'
+import { mainFirst } from './picker'
+import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
+
+// What a tile's render takes beyond its page: every Dialog around the set open, or the tag drawn on its own. `stuck`:
+// nothing drew it, and its tiles say it needs its page.
+export type How = { around?: boolean; only?: Component; stuck?: boolean }
+// A tag as the compiler read it. `name` is null when it is bound to something only a render knows.
+export type Tag = {
+  file: string
+  name: string | null
+  slots: string[]
+  default?: string
+  branches?: string
+  at: [number, number]
+  template: [number, number]
+  shownIf: [number, number][]
+}
+type Route = { path: string; component?: any }
+// A render, or null once the canvas has closed.
+type Render = (path: string, how: How) => Promise<Snap | null>
+type Host = { path: string; file?: string; scope: string; page?: PageModel; route?: Route }
+
+const catalog = {
+  tags: [] as Tag[],
+  imports: {} as Record<string, string[]>,
+  paths: [] as string[],
+  isolate: async (_t: Tag): Promise<unknown> => undefined,
+}
+export function registerCatalog(c: { tags: Tag[]; imports: Record<string, string[]>; paths: string[] }, isolate: (t: Tag) => Promise<unknown>) {
+  Object.assign(catalog, c, { isolate })
+  names.clear()
+}
+
+// A set as a render drew it, listed on the page whose picks it takes (`scope`, the render's own page key by default).
+export function drawnSet(s: RegInfo['sets'][number], snap: Snap, scope = s.path): PageSet {
+  const meta = snap.sets.find((m) => m.id === setId(s)) ?? null
+  return { key: s.key, label: s.label, name: s.name, file: s.file, options: s.options, meta, scope, tag: rowOf(s), also: [], drawn: { at: s.path, key: s.key, label: s.label } }
+}
+
+// Lists a set on a page. Two sets of one name there (one outside every page, or a tag no page drew) are told apart the
+// way Variants.vue tells twins apart: the second is "Name 2", and its rows and links say so. Its render still knows it
+// by its own key and label (`drawn`).
+export function listOn(sets: PageSet[], set: PageSet) {
+  let n = 1
+  const numbered = () => (n === 1 ? set.key : `${set.key}-${n}`)
+  while (sets.some((s) => s.key === numbered())) n++
+  sets.push(n === 1 ? set : { ...set, key: numbered(), label: `${set.label} ${n}` })
+}
+
+// Every tag no render drew, listed on the page whose component reaches its file through its imports: a page already
+// drawn (a main page first), else a route with params, added as a page at a path the source links to. A tag in App.vue,
+// or only in what App.vue imports, goes on the first page. Its tiles find where it draws as they draw (drawHidden). A
+// tag bound to a name only a render knows is drawn now, the same way, to learn its name.
+export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Router, render: Render) {
+  const routes = router.options.routes as Route[]
+  const out = [...pages]
+  const drawn = snaps.flatMap((d) => d.reg.sets)
+  const seen = new Set(drawn.map(rowOf))
+  const hosts = hostsOf(out, router, snaps.map((d) => d.html))
+  for (const tag of catalog.tags) {
+    const named = tag.name !== null
+    const row = rowOf({ ...tag, path: '', key: '' })
+    if (named ? seen.has(row) : drawsUnnamed(tag, drawn)) continue
+    const place = placeOf(tag, hosts)
+    if (!place) continue
+    const { host, scope, reached } = place
+    const page = host.page ?? (host.page = asPage(host, out))
+    const hidden = { tag, reached, unvisited: !!host.route }
+    if (named) {
+      const key = slugOf(tag.name!)
+      const options = mergeOptions(
+        tag.slots.map((value) => ({ value, label: humanise(value) })),
+        { name: tag.name!, wrapper: false, file: tag.file, default: tag.default, branches: tag.branches },
+      )
+      const set = { key, label: tag.name!, name: tag.name!, file: tag.file, options, meta: null, scope, tag: row, also: [] }
+      listOn(page.sets, { ...set, drawn: { at: '', key, label: tag.name! }, hidden })
+      // A second tag of this name in this file is this set too (Variants.vue shares it as it draws).
+      seen.add(row)
+      continue
+    }
+    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name))
+    if (found === 'closed') return out
+    for (const s of found?.sets ?? []) listOn(page.sets, { ...drawnSet(s, found!.snap, scope), hidden: { ...hidden, how: found!.how } })
+  }
+  return out
+}
+
+// Where a set no page drew shows, the first place that works: its page as it opens (a route with params, which nothing
+// drew yet), that page with every dialog around the set open, its tag on its own. Nothing works: its tiles say so.
+export async function drawHidden(path: string, set: PageSet, render: Render) {
+  const hidden = set.hidden!
+  const found = await ladder(path, hidden, render, (s) => rowOf(s) === set.tag)
+  // Closed mid-search: the next canvas searches again.
+  if (found === 'closed') return
+  if (!found) {
+    hidden.how = { stuck: true }
+    return
+  }
+  const s = found.sets[0]
+  hidden.how = found.how
+  set.drawn = { at: s.path, key: s.key, label: s.label }
+  set.meta = found.snap.sets.find((m) => m.id === setId(s)) ?? null
+}
+
+async function ladder(path: string, hidden: NonNullable<PageSet['hidden']>, render: Render, match: (s: RegInfo['sets'][number]) => boolean) {
+  const tries: (() => Promise<How | null>)[] = [
+    async () => (hidden.unvisited ? {} : null),
+    async () => ({ around: true }),
+    async () => {
+      const only = await catalog.isolate(hidden.tag).catch(() => undefined)
+      return only ? { only: only as Component } : null
+    },
+  ]
+  for (const next of tries) {
+    const how = await next()
+    if (!how) continue
+    const snap = await render(path, how)
+    if (!snap) return 'closed' as const
+    const sets = snap.error ? [] : snap.reg.sets.filter(match)
+    if (sets.length) return { how, snap, sets }
+  }
+  return null
+}
+
+// The pages a set can be listed on, in order: the pages drawn (main pages first), then each route with params at the
+// first path that fills it.
+function hostsOf(pages: PageModel[], router: Router, htmls: string[]): Host[] {
+  const routes = router.options.routes as Route[]
+  const fileOf = (path: string) => routes.find((r) => r.path === path)?.component?.__file as string | undefined
+  const drawn = mainFirst(pages).map((page) => ({ path: page.path, file: fileOf(page.path), scope: page.path, page }))
+  const links = [...catalog.paths, ...htmls.flatMap((h) => [...h.matchAll(/href="#?(\/[^"#?]*)/g)].map((m) => m[1]))]
+  const withParams = routes
+    .filter((r) => r.component && r.path.includes(':'))
+    .map((route) => ({ path: filled(route, router, links), file: route.component.__file as string | undefined, scope: route.path, route }))
+  return [...drawn, ...withParams]
+}
+
+// A path that opens a route with params: the first the source writes or a page links to that the router sends to that
+// route (not '/issues/new' beside '/issues/:id', nor a pattern as router.ts writes it), else a route of the same
+// component with none, else the pattern itself (its params read as written).
+function filled(route: Route, router: Router, links: string[]) {
+  const routes = router.options.routes as Route[]
+  const opens = (l: string) => !l.includes('/:') && router.resolve(l).matched.at(-1)?.path === route.path
+  return links.find(opens) ?? routes.find((r) => r.component === route.component && !r.path.includes(':'))?.path ?? route.path
+}
+
+// `scope`: the page key the set's picks go under on the live page. `reached`: some page is known to draw its file.
+function placeOf(tag: Tag, hosts: Host[]) {
+  const inPage = hosts.find((h) => h.file && reach(h.file).has(tag.file))
+  if (inPage) return { host: inPage, scope: inPage.scope, reached: true }
+  const first = hosts.find((h) => h.page) ?? hosts[0]
+  // App.vue, or a file only it imports, draws on every page, outside it. A file nothing imports draws nowhere.
+  return first ? { host: first, scope: '', reached: reach('src/App.vue').has(tag.file) } : null
+}
+
+function asPage(host: Host, pages: PageModel[]): PageModel {
+  const taken = (slug: string) => pages.some((p) => p.slug === slug || p.aliases.some((a) => a.slug === slug))
+  const slug = slugOfRoute(host.route)
+  const page = { path: host.path, slug: taken(slug) ? `${slug}-${slugOf(host.path) || 'home'}` : slug, title: titleOfRoute(host.route), aliases: [], states: [], sets: [] }
+  pages.push(page)
+  return page
+}
+
+// The names a file writes, read once per catalog.
+const names = new Map<string, Set<string | null>>()
+const written = (file: string) => {
+  if (!names.has(file)) names.set(file, new Set(catalog.tags.filter((t) => t.file === file && t.name !== null).map((t) => t.name)))
+  return names.get(file)!
+}
+// A tag bound to a name only a render knows is drawn when its file drew a set that is none of the file's written names.
+const drawsUnnamed = (tag: Tag, drawn: RegInfo['sets']) => drawn.some((s) => s.file === tag.file && !written(tag.file).has(s.name))
+
+// The files a component can draw: its own and every file it imports.
+function reach(file: string) {
+  const out = new Set<string>()
+  const todo = [file]
+  while (todo.length) {
+    const f = todo.pop()!
+    if (out.has(f)) continue
+    out.add(f)
+    todo.push(...(catalog.imports[f] ?? []))
+  }
+  return out
+}

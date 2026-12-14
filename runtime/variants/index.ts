@@ -11,6 +11,7 @@ import { applyStateLink, hookRouter, humanise, idOf, mirrorStates, pageKeyOf, re
 export { Variants }
 export { default as Chrome } from './Chrome.vue'
 export { registerExtras, registerSeen } from './extras'
+export { registerCatalog } from './hosts'
 export { badges } from './badges'
 export { bridge, canvasReport, findTile, landed } from './bridge'
 export { closeCanvas, openCanvas, titleOfRoute } from './state'

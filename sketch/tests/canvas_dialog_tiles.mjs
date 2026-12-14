@@ -4,7 +4,7 @@
 //
 //   node canvas_dialog_tiles.mjs <playwright entry> <host> <port> <viewer path> <sid>
 //
-// Opens the canvas on the dialog set, reads what each tile shows and what the shell's Browse list holds, makes a tile
+// Opens the canvas on the dialog set, reads what each tile shows and what the shell's Variants tab holds, makes a tile
 // live, then presses Escape. Then a page tile, live, with the dialog its button opens. Then opens the canvas from
 // /demo/new and from a page: link to it. Last, the page itself: the dialog its button opens is still a real modal one.
 import { pathToFileURL } from 'node:url'
@@ -104,7 +104,7 @@ try {
   answer.hash = await frame.evaluate(() => location.hash)
   answer.tiles = await frame.evaluate(tiles)
   answer.drawnState = await frame.evaluate(pageState)
-  // The shell's Browse list: one row per set and per page with states.
+  // The shell's Variants tab: one row per set and per page with states.
   answer.browse = await page.locator('[data-panel-row]').allInnerTexts()
 
   // 2. One tile made live.

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { Button, Dropdown, PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, Button, Dropdown, PageHeader } from 'frappe-ui'
 import DiscussionList from '../components/DiscussionList.vue'
 import { discussionsInSpace, spaceActions } from '../data'
 
@@ -14,8 +14,8 @@ const items = computed(() => discussionsInSpace(spaceName.value))
 
 <template>
   <PageHeader>
-    <div class="flex items-center gap-1">
-      <PageHeaderTitle>{{ spaceName }}</PageHeaderTitle>
+    <div class="flex min-w-0 items-center gap-1">
+      <Breadcrumbs :items="[{ label: spaceName }]" />
       <Dropdown :options="spaceActions">
         <Button variant="ghost" icon="lucide-ellipsis" label="Space actions" />
       </Dropdown>

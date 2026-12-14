@@ -24,8 +24,17 @@ session, so nothing else forks.
 | `resultType` on results | no | yes, always |
 | `ttlMs`, `cacheScope` | no | yes, on `tools/list` and `server/discover` |
 
-An unknown protocol version is an error in both eras. Builder downgrades it in
-silence; Sketch must not.
+Version negotiation follows each era's own rule:
+
+- A legacy `initialize` naming a version Sketch does not serve, such as
+  `2025-11-25`, is answered with `2025-06-18`: the spec says the server MUST
+  answer with a version it supports, and the client disconnects if it cannot
+  use it. `2025-06-18` is the latest version that opens with `initialize`;
+  `2026-07-28` has none, so offering it there offers nothing the client can use.
+- After `initialize`, a legacy `MCP-Protocol-Version` header naming an unknown
+  version is a 400.
+- A modern request naming an unknown version is `-32022` with HTTP 400 and the
+  supported list, which the client retries with.
 """
 
 import json
@@ -132,7 +141,9 @@ def handle(raw: bytes, headers=None) -> tuple[int, dict | None]:
 		modern = is_modern(params)
 		if modern:
 			validate_modern(method, params, headers)
-		else:
+		elif method != "initialize":
+			# `initialize` is where the version is negotiated, so a header
+			# naming another version must not refuse it.
 			validate_legacy(headers)
 
 		methods = MODERN_METHODS if modern else LEGACY_METHODS
@@ -264,13 +275,12 @@ def server_info() -> dict:
 
 
 def handle_initialize(params: dict, modern: bool) -> dict:
-	"""Legacy only. Echo the requested version, or refuse it."""
-	requested = params.get("protocolVersion")
-	if requested and requested not in SUPPORTED_VERSIONS:
-		raise unsupported_version(requested)
+	"""Legacy only. Always answers `LEGACY_VERSION`, whatever was requested.
 
+	See "Version negotiation" in the module docstring for why.
+	"""
 	return {
-		"protocolVersion": requested or LEGACY_VERSION,
+		"protocolVersion": LEGACY_VERSION,
 		"capabilities": {"tools": {}},
 		"serverInfo": server_info(),
 		"instructions": INSTRUCTIONS,

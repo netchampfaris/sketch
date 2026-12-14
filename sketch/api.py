@@ -12,18 +12,22 @@ is set in hooks.py.
 """
 
 import os
+from datetime import timedelta
 
 import frappe
-from frappe.utils import cint, pretty_date
+from frappe.rate_limiter import rate_limit
+from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 
 from sketch import (
 	badges,
+	build_state,
 	checkd,
 	comments,
 	feed,
 	prototype,
 	prototype_files,
 	prototype_theme,
+	shared_list,
 	sharing,
 	snapshots,
 	thumbnail,
@@ -314,11 +318,13 @@ def _social_logins() -> list[str]:
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def sign_in_url() -> str | None:
-	"""Where "Continue with GitHub" goes, when the site has exactly one way in.
+	"""Where signing in goes, when the site has exactly one way in.
 
-	The provider's authorize URL, the one /login prints on its button. A visitor
-	on the feed skips the login page with it. None when the site has no provider
-	or several, and the caller falls back to /login, which lists them.
+	The provider's authorize URL, the one /login prints on its button. Every
+	Sign in button and the feed's "Continue with GitHub" skip the login page
+	with it, and so does a Guest bounced off a private page (sketch/www/sketch.py).
+	None when the site has no provider or several, and the caller falls back to
+	/login, which lists them.
 
 	`allow_guest`, because the caller is signed out by definition. The URL holds a
 	single-use state token and no secret: it is the link the login page would
@@ -382,15 +388,56 @@ def list_prototypes() -> list[dict]:
 	rows = frappe.get_list(
 		"Sketch Prototype",
 		filters={"owner": frappe.session.user},
-		fields=["name", "title", "slug", "pin", "is_public", "creation", "owner"],
+		fields=["name", "title", "slug", "pin", "is_public", "creation", "owner", "pending_changes"],
 		order_by="creation desc",
 		limit_page_length=0,
 	)
-	items = [_row(row, new_for=frappe.session.user) for row in rows]
+	committed = _committed({row.name for row in rows})
+	items = [
+		_with_progress(_row(row, new_for=frappe.session.user), row, row.name in committed) for row in rows
+	]
 	# Python's sort is stable, so the SQL order above survives as the tiebreak
 	# between two Prototypes whose newest file carries the same second.
 	items.sort(key=lambda item: item["modified"], reverse=True)
 	return items
+
+
+#: How many of the newest pending paths a gallery row carries, for the first-use "Building" list.
+WRITING_SHOWN = 3
+
+#: How long after its last write a Prototype still reads as being built. Past it, an agent that never
+#: committed has stopped, and the gallery must not say "Building" forever.
+BUILDING_FOR = timedelta(minutes=30)
+
+
+def _committed(names: set[str]) -> set[str]:
+	"""The Prototypes among `names` that hold at least one version. One query for the whole list."""
+	if not names:
+		return set()
+	return set(
+		frappe.get_all(
+			versions.VERSION, filters={"prototype": ["in", list(names)]}, pluck="prototype", distinct=True
+		)
+	)
+
+
+def _with_progress(item: dict, row, committed: bool) -> dict:
+	"""Add whether the agent is still at work on an owned Prototype, for the gallery's first use.
+
+	`writing` is the newest paths written since the last commit, newest last. `committed` is false
+	for a Prototype the agent created over MCP and has not committed yet: `create_prototype` over
+	MCP records no version, while the app's own create and fork record "Created". `building` is
+	true while it is uncommitted or has pending writes, and its tree changed in the last
+	`BUILDING_FOR`.
+	"""
+	pending = [change.get("path") for change in versions._parse(row.get("pending_changes"))]
+	recent = bool(item["modified"]) and get_datetime(item["modified"]) > now_datetime() - BUILDING_FOR
+	return {
+		**item,
+		"writing": [path for path in pending if path][-WRITING_SHOWN:],
+		"committed": committed,
+		"building": recent and (not committed or bool(pending)),
+	}
 
 
 @frappe.whitelist(allow_guest=True)
@@ -583,6 +630,24 @@ def undo_keep_variant(slug: str, file: str, sequence: int, name: str, option: st
 
 
 @frappe.whitelist(methods=["POST"])
+def delete_variant_option(slug: str, file: str, name: str, option: str) -> dict:
+	"""Delete one option written as a slot of `<Variants name="{name}">` in `file`; the others stay in their order.
+
+	`resolve_owned` is the permission check, as for Keep only this. A teammate's
+	variant goes through `viewer_api.delete_variant`. See `variant_default.delete_option`.
+	"""
+	doc = prototype.resolve_owned(slug)
+	return variant_default.delete_option(doc, file, name, option)
+
+
+@frappe.whitelist(methods=["POST"])
+def undo_delete_variant_option(slug: str, file: str, sequence: int, name: str, option: str) -> dict:
+	"""Bring back the option version `sequence` deleted. Refused when the file changed since."""
+	doc = prototype.resolve_owned(slug)
+	return variant_default.undo_delete_option(doc, file, sequence, name, option)
+
+
+@frappe.whitelist(methods=["POST"])
 def delete_versions(slug: str, sequence: int, dry_run: int = 0) -> dict:
 	"""Delete one version and every older one, to free history space.
 
@@ -609,20 +674,26 @@ def prototype_revision(slug: str) -> dict:
 	The Viewer's shell polls it for the owner's live reload (runtime/shell/liveReload.ts):
 	the shell is Sketch's own page and sends the session. The Prototype's frame
 	sends no cookie and cannot call it.
+
+	`building` says whether the agent is still at work on it (sketch/build_state.py), so a
+	Prototype that does not open reads "building" until the agent goes quiet.
 	"""
 	doc = prototype.resolve_owned(slug)
-	return {"rev": prototype_files.revision(doc.name)}
+	return {"rev": prototype_files.revision(doc.name), "building": build_state.building(doc.name)}
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def sign_in_to_comment(back: str = "/") -> None:
-	"""Send a signed-out visitor to the login page and bring them back to `back`.
+	"""Send a signed-out visitor to sign in and bring them back to `back`.
 
 	The Viewer's "Sign in to comment" button comes here, so the path to come
 	back to is checked and remembered on the server, in the same
 	`sketch_after_login` cookie login reads (sketch/www/sketch.py). Only a path
 	into a Prototype is remembered; anything else is dropped and the visitor
 	lands where login normally sends them.
+
+	It goes where every other Sign in goes: the provider's own page when the
+	site has one, else /login (`_sign_in_location`, with its loop guard).
 	"""
 	from sketch.www import sketch as sketch_page
 
@@ -630,7 +701,7 @@ def sign_in_to_comment(back: str = "/") -> None:
 		sketch_page._remember_path(back)
 
 	frappe.local.response["type"] = "redirect"
-	frappe.local.response["location"] = sketch_page.LOGIN_PATH
+	frappe.local.response["location"] = sketch_page._sign_in_location(frappe.local.request)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -869,12 +940,30 @@ def share_info(slug: str) -> dict:
 	return _share_state(prototype.resolve_owned(slug))
 
 
+try:
+	_searches_per_minute = rate_limit(limit=60, seconds=60, user_based=True)
+except TypeError:
+	# Frappe before 2026-09-16 has no `user_based`: count per IP, so an older Frappe still loads this module.
+	_searches_per_minute = rate_limit(limit=60, seconds=60)
+
+
+@frappe.whitelist(methods=["GET"])
+@_searches_per_minute
+def search_people(slug: str, query: str) -> list[dict]:
+	"""The people the Share dialog suggests as the owner types. Owner only.
+
+	At most six, no emails, and 60 searches a minute per person, so the list of
+	users cannot be read out page by page (`sharing.search`).
+	"""
+	return sharing.search(prototype.resolve_owned(slug), query)
+
+
 @frappe.whitelist(methods=["POST"])
 def invite_editor(slug: str, username: str) -> dict:
 	"""Invite a person by their exact Sketch username. Owner only.
 
-	No search and no listing of users: the answer to a name is the person it
-	names or a refusal that says so. Returns the Share dialog's state.
+	The answer to a name is the person it names or a refusal that says so; the
+	dialog's suggestions (`search_people`) end here too. Returns the Share dialog's state.
 	"""
 	doc = prototype.resolve_owned(slug)
 	sharing.invite(doc, username)
@@ -914,7 +1003,8 @@ def shared_prototypes() -> list[dict]:
 	address is the owner's. `modified` orders nothing here: an invitation is
 	the order a person thinks in.
 	"""
-	rows = (_shared_row(name, frappe.session.user) for name in sharing.shared_with(frappe.session.user))
+	user = frappe.session.user
+	rows = (_shared_row(name, user) for name in shared_list.visible(sharing.shared_with(user), user))
 	return [row for row in rows if row]
 
 
@@ -926,8 +1016,25 @@ def conversations() -> list[dict]:
 	editor still reaches them (decision 43). A Prototype made private since is not listed: they can no longer open it.
 	"""
 	user = frappe.session.user
-	rows = (_shared_row(name, user) for name in comments.conversations(_username(), user))
+	rows = (
+		_shared_row(name, user)
+		for name in shared_list.visible(comments.conversations(_username(), user), user)
+	)
 	return [row for row in rows if row]
+
+
+@frappe.whitelist(methods=["POST"])
+def remove_from_shared(name: str) -> dict:
+	"""Take a Prototype somebody else owns off the caller's Shared list (`sketch.shared_list`). Access stays as it was."""
+	shared_list.remove(name, frappe.session.user)
+	return {"name": name}
+
+
+@frappe.whitelist(methods=["POST"])
+def restore_to_shared(name: str) -> dict:
+	"""Undo "Remove from Shared"."""
+	shared_list.restore(name, frappe.session.user)
+	return {"name": name}
 
 
 @frappe.whitelist(methods=["POST"])

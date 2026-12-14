@@ -46,6 +46,7 @@ CREATED = "Created"
 MADE_DEFAULT = "Made Default"
 KEPT_ONLY = "Kept Only"
 DELETED_VARIANT = "Deleted Variant"
+DELETED_OPTION = "Deleted Option"
 
 #: Versions saved before `action` existed say what they did in the prompt only.
 #: Each pattern's group is the option's label. Straight quotes are what versions

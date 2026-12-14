@@ -34,6 +34,7 @@ from frappe.website.page_renderers.template_page import TemplatePage
 from sketch import (
 	annotations,
 	badges,
+	build_state,
 	comments,
 	prototype,
 	prototype_files,
@@ -45,6 +46,7 @@ from sketch import (
 	thumbnails,
 	variant_order,
 )
+from sketch.install import ICON_LINK
 
 #: The literal build.sh stamps into each per-Pin viewer.html (contract 4).
 SLOT = "SKETCH_DATA"
@@ -332,7 +334,7 @@ class SketchViewerRenderer(BaseRenderer):
 		return self.build_response(body, 200, dict(SHELL_HEADERS))
 
 	def head_html(self) -> str:
-		"""The <title> and the Open Graph tags a link preview reads.
+		"""The <title>, the tab icon, and the Open Graph tags a link preview reads.
 
 		A crawler runs no script, so boot.js setting the title is too late for
 		it. The image is the light Thumbnail, and only on a public Prototype:
@@ -360,6 +362,7 @@ class SketchViewerRenderer(BaseRenderer):
 
 		tags = [
 			f"<title>{escape_html(self.doc.title)}</title>",
+			ICON_LINK,
 			meta_tag("name", "description", properties["og:description"]),
 			meta_tag("name", "twitter:card", "summary_large_image" if image else "summary"),
 		]
@@ -425,6 +428,10 @@ class SketchViewerRenderer(BaseRenderer):
 			"variant_seen": variant_order.first_seen(self.doc.name),
 			"theme": url_theme(),
 			"chrome": "off" if self.mode == "check" else "shell",
+			# Whether the agent is still at work (sketch/build_state.py): a Prototype that does not open
+			# paints "building" instead of its errors. A fact about the Prototype, the same for every
+			# reader. `check` is the agent itself asking, so it always sees the settled screen.
+			"building": self.mode != "check" and build_state.building(self.doc.name),
 		}
 
 	def shell_payload(self) -> dict:
@@ -472,6 +479,9 @@ class SketchViewerRenderer(BaseRenderer):
 			if live
 			else 0,
 			"rev": prototype_files.revision(self.doc.name) if live else "",
+			# The build state at load (sketch/build_state.py). The owner's poller keeps it current; a
+			# visitor keeps this one.
+			"building": build_state.building(self.doc.name),
 			"csrf_token": csrf_token,
 			# The theme this person's prototypes open in (`sketch.prototype_theme`), apart from Sketch's own UI theme. The
 			# shell hands it to the frame in its URL, and saves the Prototype's own switch over the session. A Guest
@@ -571,7 +581,7 @@ def _error_html(title: str, detail: str, action: str = "") -> str:
 	return (
 		"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
 		"<meta name='viewport' content='width=device-width, initial-scale=1'>"
-		f"<title>{title}</title></head>"
+		f"<title>{title}</title>{ICON_LINK}</head>"
 		'<body style="margin:0;padding:2rem;font:14px/1.6 ui-sans-serif,system-ui,sans-serif">'
 		f"<h1 style='font-size:1rem;margin:0 0 .5rem'>{title}</h1>"
 		f"<p style='margin:0 0 .5rem'>{detail}</p>"

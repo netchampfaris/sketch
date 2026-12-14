@@ -5,15 +5,20 @@
 //
 // What goes to the shell is geometry and words about elements: a rect, a selector, a component name. An element
 // picked this visit gets a `ref`, so the shell can name the same element again (the box's selection, a step to its
-// parent, a pin's place) while it lives; once it is gone, the selector stands in.
+// parent, a pin's place) while it lives; once it is gone, its selector finds it, but only an element that agrees with
+// what the pin kept of it (dom.ts findOn).
 import {
 	analyzeBox,
 	childOf,
 	clamp,
 	componentOf,
 	drawn,
+	findOn,
+	firstChoice,
 	fracRect,
 	infoOf,
+	isBehind,
+	isLookAlike,
 	isOpen,
 	isOpener,
 	isOurs,
@@ -26,10 +31,12 @@ import {
 	revealOf,
 	tagOf,
 	targetOf,
+	topModal,
 	type Redline,
 } from './dom'
-import type { BoxInfo, FromFrame, Pick, Rect, ToFrame } from '../shared/protocol'
+import type { BoxInfo, FromFrame, Pick, Rect, RevealStep, Seek, ToFrame } from '../shared/protocol'
 import { elOf, refOf } from './refs'
+import { watchOpeners } from './openers'
 import type { DemoPick } from '../shared/picks'
 
 type Post = <K extends keyof FromFrame>(type: K, data: FromFrame[K]) => void
@@ -71,6 +78,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	let shift = false
 	// A press the shell asked for (`open`) is the page's, not a pick.
 	let passthrough = false
+	watchOpeners(post, () => picking && !passthrough)
 
 	// ---- Hover: the element under the pointer, and with Alt the distances in px ------------------
 	let lastHover = ''
@@ -210,6 +218,9 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		document.body.style.cursor = on ? 'crosshair' : ''
 	}
 
+	// A person's press in the page while no tool picks: the shell closes its list or box, as a click outside them does.
+	window.addEventListener('pointerdown', (e) => !picking && e.isTrusted && post('down', {}), true)
+
 	// Leaving the frame (for the shell's toolbar, a pin, the comment box) leaves no hover behind.
 	document.documentElement.addEventListener('mouseleave', () => picking && setHover(null))
 	window.addEventListener('blur', () => {
@@ -227,42 +238,90 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	window.addEventListener('keyup', onKeys, true)
 
 	// ---- Tracking: the rects of what the shell draws on, kept fresh ------------------------------
+	// Finding an element again reads its words and walks the component tree, so it is done when the page changed, not
+	// on every scroll: until then each id keeps the element it found. Once the page changed, an element still drawn
+	// that still agrees with its pin is kept, and an id with none looks again. Changed words count (Vue sets a text
+	// node's data), so a pin lost when its button said "Following" comes back at "Follow". `seen`: the middle of each
+	// id's element where it was last drawn, which a look-alike must be near (dom.ts findOn).
 	let tracked: ToFrame['track'] = { map: {}, refs: {}, near: {} }
 	let lastTrack = ''
+	let found = new Map<string, Element | null>()
+	const seen = new Map<string, { x: number; y: number }>()
+	let stale = true
 	const labels = new WeakMap<Element, string>()
+	function elementOf(id: string): Element | null {
+		if (found.has(id)) {
+			const el = found.get(id)!
+			if (!stale && (!el || drawn(el))) return el
+			if (el && drawn(el) && stillIts(id, el)) return el
+		}
+		const s = tracked.seek?.[id]
+		const el = elOf(tracked.refs[id]) ?? findOn(tracked.map[id], s, seen.get(id) ?? s?.at)
+		const at = drawn(el) ? el : null
+		found.set(id, at)
+		return at
+	}
+	// The element is what a fresh look would take: the id's ref while it lives; else the selector's first choice when
+	// there is one (dom.ts firstChoice); else a look-alike findOn takes, the nearest to where it was last seen: itself.
+	function stillIts(id: string, el: Element): boolean {
+		const r = elOf(tracked.refs[id])
+		if (r) return r === el
+		const s = tracked.seek?.[id]
+		const near = seen.get(id) ?? s?.at
+		const first = firstChoice(tracked.map[id], s, near)
+		if (first) return first === el
+		return !!s?.tag && isLookAlike(el, tracked.map[id], s, near)
+	}
+	// A selector's element for a jump or a scroll: where tracking has it now when it tracks the same pin, else found
+	// near where tracking last saw it, else near where it was saved (`at`, which a scroll since has moved).
+	function liveOf(sel: string, s: Seek | undefined): Element | null {
+		const key = JSON.stringify(s)
+		const ids = Object.keys(tracked.map).filter((id) => tracked.map[id] === sel && JSON.stringify(tracked.seek?.[id]) === key)
+		for (const id of ids) {
+			const el = elementOf(id)
+			if (el) return el
+		}
+		const id = ids.find((k) => seen.has(k))
+		return findOn(sel, s, id ? seen.get(id) : s?.at)
+	}
 	function measure() {
 		const map: Record<string, Rect | null> = {}
 		const named: Record<string, string> = {}
 		const near: Record<string, Rect> = {}
-		for (const [id, sel] of Object.entries(tracked.map)) {
-			const found = elOf(tracked.refs[id]) ?? resolve(sel)
-			const el = drawn(found) ? found : null
+		const behind: string[] = []
+		const modal = topModal()
+		for (const id of found.keys()) if (!(id in tracked.map)) found.delete(id)
+		for (const id of seen.keys()) if (!(id in tracked.map)) seen.delete(id)
+		for (const id of Object.keys(tracked.map)) {
+			const el = elementOf(id)
 			map[id] = el ? toRect(el.getBoundingClientRect()) : null
+			const r = map[id]
+			if (r) seen.set(id, { x: r.x + r.w / 2, y: r.y + r.h / 2 })
+			const stand = el ? null : standIn(tracked.near[id] ?? [])
 			if (el) {
 				let l = labels.get(el)
 				if (l === undefined) labels.set(el, (l = tagOf(el)))
 				named[id] = l
-			} else {
-				const stand = standIn(tracked.near[id] ?? [])
-				if (stand) near[id] = stand
-			}
+			} else if (stand) near[id] = toRect(stand.getBoundingClientRect())
+			const on = el ?? stand
+			if (modal && on && isBehind(on, modal)) behind.push(id)
 		}
-		const key = JSON.stringify([map, near])
+		stale = false
+		const key = JSON.stringify([map, near, behind])
 		if (key !== lastTrack) {
 			lastTrack = key
-			post('track', { map, labels: named, near })
+			post('track', { map, labels: named, near, behind })
 		}
 		if (picking && hoverEl) postHover()
 	}
-	// The first stand-in on the page takes the place: itself, or its nearest ancestor drawn when it is hidden (a closed
-	// section's body). Never more than half the page (the app's root, a whole column).
-	function standIn(sels: string[]): Rect | null {
-		for (const sel of sels) {
-			let el = resolve(sel)
-			while (el && !drawn(el) && el.parentElement !== document.body) el = el.parentElement
-			if (!drawn(el)) continue
+	// The first control on the way to the element that is on the page and still that control takes its place (an open
+	// step's control is drawn too: the way's deepest one drawn is the one to press next). Never more than half the page.
+	function standIn(steps: RevealStep[]): Element | null {
+		for (const step of steps) {
+			const el = resolve(step.sel)
+			if (!drawn(el) || !isOpener(el, step)) continue
 			const r = el.getBoundingClientRect()
-			return r.width * r.height > (innerWidth * innerHeight) / 2 ? null : toRect(r)
+			return r.width * r.height > (innerWidth * innerHeight) / 2 ? null : el
 		}
 		return null
 	}
@@ -279,12 +338,14 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 	window.addEventListener('resize', schedule)
 	let wait = 0
 	new MutationObserver((list) => {
-		if (list.every((m) => isOurs(m.target)) || wait) return
+		if (list.every((m) => isOurs(m.target))) return
+		stale = true
+		if (wait) return
 		wait = window.setTimeout(() => {
 			wait = 0
 			schedule()
 		}, 120)
-	}).observe(document.body, { childList: true, subtree: true })
+	}).observe(document.body, { childList: true, subtree: true, characterData: true })
 
 	return {
 		tool(d: ToFrame['tool']) {
@@ -309,19 +370,20 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 		track(d: ToFrame['track']) {
 			tracked = d
 			lastTrack = ''
+			stale = true
 			measure()
 		},
 		resolve(d: ToFrame['resolve']) {
 			const map: Record<string, Rect | null> = {}
 			for (const sel of d.selectors) {
-				const el = resolve(sel)
+				const el = liveOf(sel, d.seek?.[sel])
 				map[sel] = drawn(el) ? toRect(el.getBoundingClientRect()) : null
 			}
 			post('rects', { req: d.req, map })
 		},
 		open(d: ToFrame['open']) {
 			const el = resolve(d.sel)
-			if (!drawn(el) || !isOpener(el, d.kind) || isOpen(el, d.kind)) return
+			if (!drawn(el) || !isOpener(el, d) || isOpen(el, d.kind)) return
 			passthrough = true
 			try {
 				press(el)
@@ -331,7 +393,7 @@ export function startPicking(post: Post, picksNow: () => DemoPick[]) {
 			schedule()
 		},
 		scrollTo(d: ToFrame['scrollTo']) {
-			resolve(d.selector)?.scrollIntoView({ block: 'center', behavior: d.smooth ? 'smooth' : 'auto' })
+			liveOf(d.selector, d.seek)?.scrollIntoView({ block: 'center', behavior: d.smooth ? 'smooth' : 'auto' })
 		},
 		routed: schedule,
 	}

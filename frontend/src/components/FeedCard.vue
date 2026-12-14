@@ -114,7 +114,7 @@ const menuOptions = computed(() => [
   <article class="min-w-0">
     <PrototypePreview :href="prototype.viewer_path" :thumbnail="prototype.thumbnail" />
 
-    <div class="mt-3 flex h-7 items-center gap-2">
+    <div class="mt-2 flex h-7 items-center gap-2">
       <!--
         A real `<a>`, not a click handler: it is the one door a touch user, a
         middle click and "open in new tab" all find. The Viewer is rendered by

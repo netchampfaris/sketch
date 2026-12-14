@@ -106,7 +106,8 @@ website_route_rules = [
 # the resolver skips the map while the path is "index" (spec 3).
 home_page = "sketch"
 
-# The Viewer serves /u/<username>/<slug>, and the card image serves
+# The Viewer serves /u/<username>/<slug>, /u/<username> redirects to that
+# person's public prototypes on the feed (sketch/profile_link.py), and the card image serves
 # /t/<username>/<slug>/<theme>.png. Custom renderers run first inside
 # PathResolver.resolve(), ahead of every built-in page type.
 #
@@ -117,6 +118,7 @@ home_page = "sketch"
 page_renderer = [
 	"sketch.runtime_assets.SketchRuntimeRenderer",
 	"sketch.viewer.SketchViewerRenderer",
+	"sketch.profile_link.ProfileLinkRenderer",
 	"sketch.thumbnail.SketchThumbnailRenderer",
 	"sketch.mcp.http.McpPageRenderer",
 ]

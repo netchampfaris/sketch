@@ -118,7 +118,7 @@ const showImage = computed(() => !!src.value && !failed.value)
       class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center"
     >
       <span aria-hidden="true" class="lucide-image size-6 text-ink-gray-4" />
-      <p class="text-xs text-ink-gray-5">The next check draws this</p>
+      <p class="text-xs text-ink-gray-5">No preview yet</p>
     </div>
 
     <!-- The shield is the card's big click target. `href` is the page the

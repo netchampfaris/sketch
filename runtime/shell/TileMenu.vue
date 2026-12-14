@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The live tile's ⋯ menu, drawn by the shell. The frame's ⋯ (runtime/variants/Tile.vue) only says where it is (`tile:menu`); the menu opens there with the items and copy the tile had:
-// Make default and Keep only this for the owner, Open page for everyone, States on a set's option, Delete variant on a
-// teammate's option for the owner and on an editor's own. A state tile of a component only opens its page.
+// Make default and Keep only this for the owner, Open page for everyone, States on a set's option, Delete variant on
+// any option of a set with another for the owner and on an editor's own (deleting.ts). Keep only this and Delete
+// variant ask first (ConfirmVariantDialog.vue). A state tile of a component only opens its page.
 //
 // The frame may post `tile:menu` whenever it likes, so the menu could open under a pointer that was aiming at the page.
 // An item acts only on a press that began on it, at least 300 ms after the menu opened (FrameAnchor.vue), so a press
@@ -11,7 +12,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { Dropdown, toast } from 'frappe-ui'
 import type { Rect } from '../shared/protocol'
-import { canDelete, deleteFailure, deleteVariant, isOwner, keepFailure, keepOnly, makeDefault, makeFailure } from './actions'
+import { isOwner, makeDefault, makeFailure } from './actions'
+import { askDelete, askKeep, mayDelete, mayKeep } from './deleting'
 import { onFrame, onGone, post } from './frame'
 import { canvas, type ShellTile } from './canvas'
 import { menuBind } from '../shared/menus'
@@ -84,12 +86,8 @@ const items = computed(() => {
 			: []),
 		{ label: 'Open page', icon: 'lucide-arrow-up-right', onClick: guarded('Open page', () => post('tile:open', { tileId: t.id })) },
 		...(kind === 'set' && option ? [{ label: 'States', icon: 'lucide-layers', onClick: guarded('States', () => post('tile:states', { tileId: t.id })) }] : []),
-		...(set && owner && t.setCount > 1
-			? [{ label: 'Keep only this', icon: 'lucide-check', onClick: guarded('Keep only this', () => act(() => keepOnly({ name: t.setName, file: t.setFile }, option, t.id), keepFailure)) }]
-			: []),
-		...(canDelete(option, t.author)
-			? [{ label: 'Delete variant', icon: 'lucide-trash-2', onClick: guarded('Delete variant', () => act(() => deleteVariant(option, t.id), deleteFailure)) }]
-			: []),
+		...(mayKeep(t) ? [{ label: 'Keep only this', icon: 'lucide-check', onClick: guarded('Keep only this', () => askKeep(t.id)) }] : []),
+		...(mayDelete(t) ? [{ label: 'Delete variant', icon: 'lucide-trash-2', onClick: guarded('Delete variant', () => askDelete(t.id)) }] : []),
 	]
 })
 </script>

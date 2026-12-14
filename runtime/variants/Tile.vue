@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// One tile: the drawing in a box, a caption under it. The drawing is a snapshot (static DOM, only while near
-// the view), a gray box while undrawn, an error box, or a live render. Sizes that stay on screen at any zoom
-// use `--ls`, so zooming only scales the layout.
+// One tile: the drawing in a box, a caption under it. The drawing is a snapshot (static DOM, only while near the view),
+// a gray box while undrawn, an error box, a note that its set needs its page, or a live render. Sizes that stay on
+// screen at any zoom use `--ls`, so zooming only scales the layout.
 import { computed, nextTick, ref, watch } from 'vue'
 import { useIntersectionObserver } from '@vueuse/core'
 import { Avatar, Badge, Button } from 'frappe-ui'
@@ -27,18 +27,27 @@ const props = defineProps<{
 // `resize`: the live tile's set changed size (something expanded, a state switched), so the grid can follow it.
 const emit = defineEmits<{
   activate: [e: MouseEvent | KeyboardEvent]
+  'open-page': []
   near: [near: boolean]
   resize: [size: { w: number; h: number; card?: string } | null]
 }>()
 
 
 // The labels are as wide as the tile on screen, but never under 160px: a long name on a narrow tile runs on into the gap
-// rather than clip to a few letters.
-const LABEL_WIDTH = 'max(calc(100% / var(--ls)), 160px)'
+// rather than clip to a few letters. In a tree, zoomed far out, they stop 40px into the gap, short of the next tile's name.
+const LABEL_WIDTH = computed(() =>
+  props.tile.tree ? 'max(calc(100% / var(--ls)), min(160px, calc((100% + 40px) / var(--ls))))' : 'max(calc(100% / var(--ls)), 160px)',
+)
+// How far a name truncates before a badge gives way: about four letters and the ellipsis.
+const NAME_FLOOR = '3.5em'
 // The tile's width as the labels see it, and the live tile's ⋯ at its right edge. The name stops short of the ⋯ (never under
 // 80px), so only a name that is long runs on past the card.
 const edge = computed(() => `calc(${props.tile.w}px / var(--ls))`)
-const nameRoom = computed(() => (props.live ? `calc(max(${edge.value}, 160px) - max(${edge.value} - 28px, 80px))` : '0px'))
+// A tree's labels can be narrower than 160px, so there the room is taken from the row's own width.
+const nameRoom = computed(() => {
+  if (!props.live) return '0px'
+  return props.tile.tree ? `max(0px, calc(100% - max(${edge.value} - 28px, 80px)))` : `calc(max(${edge.value}, 160px) - max(${edge.value} - 28px, 80px))`
+})
 
 const box = ref<HTMLElement | null>(null)
 const snapEl = ref<HTMLElement | null>(null)
@@ -75,7 +84,7 @@ function onAnchor(box: Crop | null) {
 const rect = computed(() => {
   if (!isSet.value) return { x: 0, y: 0, w: props.win.w, h: props.win.h }
   if (props.live && liveBox.value) return liveBox.value
-  const own = props.snap && !props.snap.error ? props.snap.sets.find((s) => s.key === props.tile.setKey) : null
+  const own = props.snap && !props.snap.error ? props.snap.sets.find((s) => s.id === props.tile.setRef) : null
   return own ?? props.tile.meta ?? { x: 0, y: 0, w: props.tile.w - margin.value * 2, h: props.tile.h - margin.value * 2 }
 })
 // The live tile's ⋯: its menu (Make default, Open page, Keep only this, Delete variant) is the Viewer shell's
@@ -109,7 +118,7 @@ const shift = computed(() => ({ transform: `translate(${-rect.value.x}px, ${-rec
 // The snapshot sits where it was drawn, whatever the live set does meanwhile.
 const snapShift = computed(() => {
   if (!isSet.value || !props.snap || props.snap.error) return shift.value
-  const own = props.snap.sets.find((s) => s.key === props.tile.setKey) ?? props.tile.meta
+  const own = props.snap.sets.find((s) => s.id === props.tile.setRef) ?? props.tile.meta
   return own ? { transform: `translate(${-own.x}px, ${-own.y}px)` } : shift.value
 })
 
@@ -132,9 +141,14 @@ watch(
     >
       <div data-tile-row="1" data-ui class="relative flex h-6 min-w-0 items-center gap-1.5 text-ink-gray-5" :style="{ paddingRight: nameRoom }">
         <span v-if="tile.n" class="shrink-0 tabular-nums text-ink-gray-4">{{ tile.n }}</span>
-        <span class="truncate" :title="tile.caption">{{ tile.caption }}</span>
-        <Badge v-if="tile.isDefault" class="shrink-0" label="Default" theme="gray" variant="subtle" size="sm" />
-        <Badge v-if="tile.author && tile.option && isNew(tile.option)" class="shrink-0" label="New" theme="blue" variant="subtle" size="sm" />
+        <!-- The name wins over the badges: it truncates, but only down to about four letters. A badge with no room left
+             wraps onto a second line that is cut off, so it is hidden: New first, then Default. The tile's own
+             aria-label still says Default. -->
+        <span class="flex h-6 min-w-0 flex-1 flex-wrap content-start items-center gap-x-1.5 overflow-hidden">
+          <span data-tile-name class="h-6 truncate leading-6" :style="{ flex: `1 1 ${NAME_FLOOR}`, maxWidth: 'max-content' }" :title="tile.caption">{{ tile.caption }}</span>
+          <Badge v-if="tile.isDefault" class="shrink-0" label="Default" theme="gray" variant="subtle" size="sm" />
+          <Badge v-if="tile.author && tile.option && isNew(tile.option)" class="shrink-0" label="New" theme="blue" variant="subtle" size="sm" />
+        </span>
         <Button
           v-if="live"
           class="absolute top-1/2 shrink-0"
@@ -168,7 +182,7 @@ watch(
       data-tile
       role="button"
       tabindex="0"
-      :aria-label="`${tile.pageTitle} · ${tile.opt ?? tile.caption}${tile.isDefault ? ' (default)' : ''}, ${bridge.tool === 'comment' ? 'add a comment' : bridge.tool === 'note' ? 'add a note' : 'open live'}`"
+      :aria-label="`${tile.pageTitle} · ${tile.opt ?? tile.caption}${tile.isDefault ? ' (default)' : ''}${tile.parentLabel ? `, branch of ${tile.parentLabel}` : ''}, ${bridge.tool === 'comment' ? 'add a comment' : bridge.tool === 'note' ? 'add a note' : 'open live'}`"
       :data-tile-card="bare ? '' : undefined"
       class="group relative h-full w-full"
       :class="[bridge.tool ? 'cursor-crosshair' : 'cursor-pointer', bare ? '' : 'overflow-hidden rounded-4 bg-surface-base']"
@@ -194,7 +208,7 @@ watch(
              very same drawing: rebuilt, it would replay its opening animations. Opacity, as the lift's shown parts override
              visibility. -->
         <div
-          v-if="snap && !snap.error && near"
+          v-if="snap && !snap.error && !snap.needsPage && near"
           class="absolute left-0 top-0 size-0"
           :style="{ ...snapShift, opacity: live && sandbox && painted ? 0 : undefined }"
         >
@@ -214,11 +228,20 @@ watch(
           class="absolute left-0 top-0 size-0 cursor-auto"
           :style="{ ...shift, opacity: painted ? undefined : 0, pointerEvents: painted ? undefined : 'none' }"
         >
-          <Frame mode="live" :app="app" :path="tile.path" :w="win.w" :h="win.h" :sandbox="sandbox" :target-set="tile.setKey" :grow="!!tile.setOption" @anchor="onAnchor" @painted="painted = true" />
+          <Frame mode="live" :app="app" :path="tile.path" :w="win.w" :h="win.h" :sandbox="sandbox" :target-ref="tile.setRef" :grow="!!tile.setOption" @anchor="onAnchor" @painted="painted = true" />
         </div>
       </div>
       <template v-if="!(live && sandbox)">
         <div v-if="!snap" class="absolute inset-0 bg-surface-gray-2" />
+        <div v-else-if="snap.needsPage" class="absolute inset-0 flex items-center justify-center bg-surface-gray-1">
+          <div
+            class="flex flex-col items-center gap-2 px-2 text-center"
+            :style="{ width: 'calc(100% * var(--z))', transform: 'scale(var(--inv))' }"
+          >
+            <span class="text-sm text-ink-gray-6">This switcher needs its page to show</span>
+            <Button v-if="snap.needsPage.known" size="sm" label="Open page" @click.stop="emit('open-page')" />
+          </div>
+        </div>
         <div v-else-if="snap.error" class="absolute inset-0 flex items-center justify-center bg-surface-gray-2">
           <div
             class="flex flex-col items-center gap-1 px-2 text-center"

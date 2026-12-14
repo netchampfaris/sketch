@@ -15,6 +15,8 @@ export type Extra = {
   component: string
   // An adopted variant the owner made the default of its set.
   lead: boolean
+  // The option this one is a take on (`<variant from="compact">`), or ''.
+  from: string
   // Evaluates the module (once) and returns the Vue component. Throws when the file's own code fails.
   load: () => unknown
 }
@@ -45,9 +47,15 @@ export function registerSeen(data: Seen | null | undefined) {
 // moves it: exactly one option carries `isDefault`. That is an adopted variant that leads the set, else the slot the
 // tag's `default` prop names, else the owner's first slot. What no version holds yet goes last; ties keep the owner's
 // slots in source order, then the variants by file name (so adopting one, which moves its file, never reorders them).
-export function mergeOptions(slotOptions: Opt[], set: { name: string; wrapper: boolean; file: string; default?: string }): Opt[] {
+// Each option carries the option it is a take on: a variant's own `from`, else the tag's `branches` entry for it.
+export function mergeOptions(slotOptions: Opt[], set: { name: string; wrapper: boolean; file: string; default?: string; branches?: string }): Opt[] {
   const mine = extras.filter((e) => (set.wrapper ? e.component === set.file : !e.component && slugOf(e.set) === slugOf(set.name)))
-  const as = (e: Extra): Opt => ({ value: e.value, label: e.label, author: e.author })
+  const links = parseBranches(set.branches)
+  const link = (o: Opt, own?: string) => {
+    const from = own || links.get(o.value)
+    return from ? { ...o, from } : o
+  }
+  const as = (e: Extra): Opt => link({ value: e.value, label: e.label, author: e.author }, e.from)
   const lead = mine.find((e) => e.lead)?.value
   const named = slotOptions.some((o) => o.value === set.default) ? set.default : slotOptions[0]?.value
   const pick = lead ?? named
@@ -56,10 +64,23 @@ export function mergeOptions(slotOptions: Opt[], set: { name: string; wrapper: b
   const stem = (e: Extra) => e.value.slice(e.value.lastIndexOf('/') + 1)
   const theirs = [...mine].sort((a, b) => (stem(a) < stem(b) ? -1 : stem(a) > stem(b) ? 1 : 0)).map(as)
   const when = (o: Opt) => (theirs.includes(o) ? s?.extras?.[o.value] : (own as Record<string, number | undefined>)[o.value]) ?? Infinity
-  return [...slotOptions, ...theirs]
+  return [...slotOptions.map((o) => link(o)), ...theirs]
     .map((o, i) => ({ o: o.value === pick ? { ...o, isDefault: true } : o, i, t: when(o) }))
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((x) => x.o)
+}
+
+// `branches="with-avatars: compact, one-line: compact"` as child -> parent. An entry without both sides is left out, and
+// the first entry for a child wins.
+export function parseBranches(text = '') {
+  const out = new Map<string, string>()
+  for (const part of text.split(',')) {
+    const at = part.indexOf(':')
+    const child = part.slice(0, at).trim()
+    const parent = part.slice(at + 1).trim()
+    if (at > 0 && child && parent && !out.has(child)) out.set(child, parent)
+  }
+  return out
 }
 
 export const extraOf = (value: string) => extras.find((e) => e.value === value)

@@ -217,7 +217,7 @@ const menuOptions = computed(() => [
       Two rows under the preview: `h-7`, the height of a `sm` Button (`Button.vue:209`),
       then `h-5` for the line of text. Neither changes height when its contents change.
     -->
-    <div class="mt-3 flex h-7 items-center gap-2">
+    <div class="mt-2 flex h-7 items-center gap-2">
       <!--
         A real `<a>`, not a click handler: it is the one door into the
         prototype that a touch user, a middle click and "open in new tab"

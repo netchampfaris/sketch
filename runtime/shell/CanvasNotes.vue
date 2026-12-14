@@ -9,7 +9,8 @@ import { tileExists, tileLabel } from '../shared/tiles'
 import { pageNameOf } from './host'
 import { noteNumber, notes, type Note } from './annotate'
 
-defineProps<{ selected?: string }>()
+// The canvas panel shows its own hide button by the tabs; the phone's list has only this one.
+withDefaults(defineProps<{ selected?: string; hideButton?: boolean }>(), { hideButton: true })
 const emit = defineEmits<{ choose: [note: Note, el: HTMLElement]; hide: [] }>()
 
 const query = ref('')
@@ -49,7 +50,7 @@ const titleOf = (n: Note, g: { key: string }) => (n.tile ? tileLabel(n.tile, g.k
 					<Button v-if="query" class="-mr-[5px]" variant="ghost" size="xs" icon="lucide-x" aria-label="Clear search" @click="query = ''" />
 				</template>
 			</TextInput>
-			<Tooltip text="Hide panel">
+			<Tooltip v-if="hideButton" text="Hide panel">
 				<Button variant="ghost" icon="lucide-panel-right" aria-label="Hide panel" @click="emit('hide')" />
 			</Tooltip>
 		</div>

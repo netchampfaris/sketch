@@ -1,36 +1,82 @@
 <script setup lang="ts">
 // Numbered markers on the page, drawn by the shell over the frame from the rects it reports. Each
 // follows its element: the frame re-measures it on every scroll, resize, route change and (throttled) DOM change.
-// A pin whose element has gone (its popover, section or tab closed) sits faded on the nearest thing still on the page
-// (frame.ts nearOf), and follows that; with nothing near, it hides. Sent notes turn gray.
-import { computed, onBeforeUnmount } from 'vue'
+// A pin whose element has gone (its popover, section, tab or dialog closed) waits on the deepest control on the way
+// to it that is still on the page (frame.ts nearOf), and follows that: alone, as its own faded pin; with others behind
+// the same control, as one violet "N notes" marker, which opens the way so each pin lands on its own element. A pin
+// with no way to its element is gone: no pin, and the notes list says so. While a dialog is open, a pin or marker
+// whose element sits behind it waits, hidden, until it closes. Sent notes turn gray.
+import { computed, onBeforeUnmount, reactive } from 'vue'
+import { useWindowSize } from '@vueuse/core'
 import { notes, type Note } from './annotate'
-import { nearOf, pinAt, rects, track, type Target } from './frame'
+import { behind, nearRects, rects, targetOf, track, type Target } from './frame'
 import { clearHover, pinHover } from './pinHover'
 
 const props = defineProps<{ route: string; selected?: string; refs: Map<string, string[]> }>()
-// `found`: the pin is on its own element, so the box opens there; else the toolbar finds the element first.
-const emit = defineEmits<{ open: [note: Note, x: number, y: number, found: boolean] }>()
+// `found`: the pin is on its own element, so the box opens there; else the toolbar finds the element first. `way`: a
+// marker of several notes was clicked; the toolbar opens the way to them (the first one's).
+const emit = defineEmits<{ open: [note: Note, x: number, y: number, found: boolean]; way: [note: Note] }>()
 
 // Notes on canvas tiles have their pins on the canvas.
 const visible = computed(() => notes.value.filter((n) => n.route === props.route && !n.tile))
 const idOf = (n: Note) => `note:${n.id}`
-onBeforeUnmount(track(() => Object.fromEntries(visible.value.map((n): [string, Target] => [idOf(n), { sel: n.selector, ref: props.refs.get(n.id)?.[0], near: nearOf(n) }]))))
+onBeforeUnmount(track(() => Object.fromEntries(visible.value.map((n): [string, Target] => [idOf(n), targetOf(n, props.refs.get(n.id)?.[0])]))))
 onBeforeUnmount(clearHover)
 
 // Numbered by position among this page's notes, never stored: deleting one renumbers the rest.
 const numberOf = (n: Note) => visible.value.findIndex((x) => x.id === n.id) + 1
 type Pos = { x: number; y: number; found: boolean }
-// A pin appears once the frame has answered for it, so it pops in instead of flashing at 0,0.
-const pos = computed(() => {
-	const out: Record<string, Pos> = {}
+type Pile = { x: number; y: number; bottom: number; notes: Note[] }
+// A pin appears once the frame has answered for it, so it pops in instead of flashing at 0,0. Notes waiting on the same
+// control (the frame reports the same box for it) share one marker on its top-right corner, as a badge, so the
+// control's own label stays readable: a lone pin points at the corner, a pile's pill overlaps only the corner.
+const { width: vw } = useWindowSize()
+const EDGE = 4
+const placed = computed(() => {
+	const pos: Record<string, Pos> = {}
+	const piles = new Map<string, Pile>()
 	for (const n of visible.value) {
-		const p = pinAt(idOf(n), n.offset)
-		if (p) out[n.id] = p
+		if (behind.has(idOf(n))) continue
+		const r = rects[idOf(n)]
+		if (r) {
+			pos[n.id] = { x: r.x + n.offset.x * r.w, y: r.y + n.offset.y * r.h, found: true }
+			continue
+		}
+		const s = nearRects[idOf(n)]
+		if (!s) continue
+		const key = `${s.x},${s.y},${s.w},${s.h}`
+		const pile = piles.get(key) ?? { x: s.x + s.w, y: s.y, bottom: s.y + s.h, notes: [] }
+		piles.set(key, pile)
+		pile.notes.push(n)
 	}
-	return out
+	for (const p of piles.values())
+		if (p.notes.length === 1)
+			// Kept inside the window's right edge; up and down it follows the control as the page scrolls.
+			pos[p.notes[0].id] = { x: Math.min(p.x, vw.value - 12 - EDGE), y: p.y, found: false }
+	return { pos, piles: [...piles.values()].filter((p) => p.notes.length > 1) }
 })
+const pos = computed(() => placed.value.pos)
 const shown = computed(() => visible.value.filter((n) => pos.value[n.id]))
+// A pill's box: its bottom-left 8px inside the control's corner. Where that would run off the right of the window, it
+// moves left to stay on screen, over the control's label: then it overlaps the control's top edge only by a sliver of
+// its padding (its bottom edge when there is no room above), so it never hides the label.
+const OVERLAP = 8
+const EDGE_OVERLAP = 3
+const PILL_H = 24
+const widths = reactive<Record<string, number>>({})
+const pileKey = (p: Pile) => `pile:${p.notes[0].id}`
+const measure = (key: string) => (el: unknown) => {
+	const w = el instanceof HTMLElement ? el.offsetWidth : 0
+	if (w && widths[key] !== w) widths[key] = w
+}
+const pillStyle = (p: Pile) => {
+	const w = widths[pileKey(p)] ?? 80
+	const left = p.x - OVERLAP
+	const room = vw.value - w - EDGE
+	if (left <= room) return { left: `${left}px`, top: `${p.y + OVERLAP}px` }
+	const bottom = p.y + EDGE_OVERLAP >= PILL_H + EDGE ? p.y + EDGE_OVERLAP : p.bottom - EDGE_OVERLAP + PILL_H
+	return { left: `${Math.max(EDGE, room)}px`, top: `${bottom}px` }
+}
 
 function enter(n: Note) {
 	// A dragged-box note redraws its box instead of outlining the container.
@@ -69,6 +115,23 @@ function click(n: Note, e: MouseEvent) {
 				aria-hidden="true"
 			/>
 			<span class="relative">{{ numberOf(n) }}</span>
+		</button>
+		<!-- Several notes behind one closed control: one marker, its count in words, the same violet as their pins, gray
+		     once every one of them is sent. -->
+		<button
+			v-for="p in placed.piles"
+			:key="pileKey(p)"
+			:ref="measure(pileKey(p))"
+			data-annotate-pin
+			data-annotate-pile
+			type="button"
+			:class="p.notes.every((n) => n.sent) ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+			class="pointer-events-auto fixed z-[2147482995] flex h-6 -translate-y-full items-center whitespace-nowrap rounded-full px-2 text-xs font-semibold tabular-nums text-white shadow ring-2 ring-[color:var(--surface-base)] transition-transform duration-150 ease-out origin-bottom-left hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100"
+			:style="pillStyle(p)"
+			@mousedown.prevent
+			@click.stop="emit('way', p.notes[0])"
+		>
+			{{ p.notes.length }} notes
 		</button>
 	</TransitionGroup>
 </template>

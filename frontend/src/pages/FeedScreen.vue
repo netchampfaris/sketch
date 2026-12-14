@@ -12,8 +12,13 @@
  *
  * The one thing a Guest cannot see is what Sketch is, so a small hero stays above
  * the grid, only while there is no session: what it is, the one way in, and
- * what is new. Past ten public prototypes a search and an owner picker sit
- * above the grid, and the two filters combine.
+ * what is new. A signed-in reader gets a search and an owner picker above the
+ * grid, and the two filters combine.
+ *
+ * The picked owner is in the address, `?owner=<username>`, so a link keeps it:
+ * /u/<username>/ redirects here with it (`sketch/profile_link.py`). A Guest who
+ * arrives that way gets the picker too, so the pick can be cleared. An owner
+ * with nothing public is ignored and the page shows everyone.
  *
  * The cards come from `sketch.api.public_prototypes` in batches of 24
  * (`feed.ts`). The next batch loads on its own as the reader nears the end of
@@ -22,11 +27,12 @@
  * Prototype, not over the cards already loaded.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Avatar, Button, Combobox, TextInput } from 'frappe-ui'
 import FeedCard from '../components/FeedCard.vue'
 import FeedCardSkeleton from '../components/FeedCardSkeleton.vue'
-import { openWhatsNew } from '../whatsnew'
-import { continueWithProvider, sessionSettled, signedIn } from '../store'
+import FeedHero from '../components/FeedHero.vue'
+import { sessionSettled, signedIn } from '../store'
 import {
   feedFailed,
   feedFilters,
@@ -47,16 +53,13 @@ import {
   retryMore,
 } from '../feed'
 
-// Served by Frappe, not bundled: the same path the top bar's mark uses.
-const logo = '/assets/sketch/images/sketch-logo.svg'
-
 const items = computed(() => feedItems.value)
 
 /**
- * True until the first batch lands, and for a signed-in reader until the owner
- * picker's list does too, so the toolbar and the grid arrive together.
+ * True until the first batch lands, and until the owner picker's list does too when this reader gets one, so the
+ * toolbar and the grid arrive together.
  */
-const firstLoad = computed(() => !feedSettled.value || (signedIn.value && !feedOwnersSettled.value))
+const firstLoad = computed(() => !feedSettled.value || (wantsOwners.value && !feedOwnersSettled.value))
 
 /**
  * The front-door block, and when it is drawn.
@@ -67,26 +70,72 @@ const firstLoad = computed(() => !feedSettled.value || (signedIn.value && !feedO
  */
 const showIntro = computed(() => sessionSettled.value && !signedIn.value)
 
-/**
- * The toolbar shows to a signed-in reader whenever there is anything public; a signed-out visitor gets the hero and
- * the grid only. "Anything public" is the owner list, not the cards on screen, so a search that matches nothing keeps
- * its own search box.
- */
+const route = useRoute()
+const router = useRouter()
 const query = ref('')
-const owner = ref<string | null>(null)
-//
-// A first load that failed keeps the toolbar too: nobody knows yet whether anything is public, and the search is a way
-// to try again. So does a people list that failed, with the picker disabled. `holdToolbar` keeps it through a retry,
-// which clears the failure before its answer is in.
+
+/** The owner the address names, as a username, before anyone has checked they have something public. */
+const addressOwner = computed(() => (typeof route.query.owner === 'string' ? route.query.owner : ''))
+
+/**
+ * The people list is read for a signed-in reader, who gets the picker, and for anyone whose address names an owner:
+ * it is what says whether that owner has anything public.
+ */
+const wantsOwners = computed(() => signedIn.value || Boolean(addressOwner.value))
+
+/** The owner the address names, when they have anything public. Anyone else in `?owner=` is ignored. */
+const picked = computed(() =>
+  addressOwner.value ? (feedOwners.value.find((one) => one.username === addressOwner.value) ?? null) : null,
+)
+
+const owner = computed(() => picked.value?.username ?? null)
+
+/** The address is the pick: picking replaces `?owner=`, and clearing drops it. Other parameters stay. */
+function setOwner(username: string | null): void {
+  const { owner: _drop, ...rest } = route.query
+  router.replace({ query: username ? { ...rest, owner: username } : rest })
+}
+
+const cameWithOwner = ref(false)
+watch(picked, (one) => {
+  if (one) cameWithOwner.value = true
+}, { immediate: true })
+
+/**
+ * The toolbar shows to a signed-in reader whenever there is anything public, and to a Guest who came with an owner
+ * in the address. That Guest keeps it after clearing the pick, so it does not vanish under the pointer. Any other
+ * signed-out visitor gets the hero and the grid only. "Anything public" is the owner list, not the cards on screen,
+ * so a search that matches nothing keeps its own search box.
+ *
+ * A first load that failed keeps the toolbar too: nobody knows yet whether anything is public, and the search is a way
+ * to try again. So does a people list that failed, with the picker disabled. `holdToolbar` keeps it through a retry,
+ * which clears the failure before its answer is in.
+ */
 const holdToolbar = ref(false)
 const showFilters = computed(
   () =>
-    signedIn.value &&
+    (signedIn.value || cameWithOwner.value) &&
     (feedOwners.value.length > 0 || feedOwnersFailed.value || feedLoadFailed.value || holdToolbar.value),
 )
 
+const pickedCount = computed(() => {
+  const count = picked.value?.count ?? 0
+  return `${count} public ${count === 1 ? 'prototype' : 'prototypes'}`
+})
+
+/**
+ * "Everyone" is a real option, picked while nobody is. The button shows a pick's `label`, so this one's label is
+ * "Created by" and the list draws its `listLabel`; the Combobox's one `placeholder` is left to the search box. The
+ * search matches `label`. The value cannot be a username, which is `[a-z0-9-]`.
+ */
+const ANYONE = '__anyone__'
+const pickerValue = computed<string>({
+  get: () => owner.value ?? ANYONE,
+  set: (value) => setOwner(value === ANYONE ? null : value),
+})
+
 const ownerOptions = computed(() => [
-  { type: 'custom' as const, key: 'anyone', label: 'Anyone', onClick: () => (owner.value = null) },
+  { label: 'Created by', listLabel: 'Everyone', value: ANYONE },
   ...feedOwners.value.map((one) => ({
     label: one.full_name,
     value: one.username,
@@ -109,22 +158,26 @@ const nothingMatches = computed(() => {
 
 function clearFilters(): void {
   query.value = ''
-  owner.value = null
+  setOwner(null)
 }
 
 /**
  * Typing waits for a pause before it asks the server; picking an owner asks at once. Either starts again from the
- * first batch. A Guest has no toolbar, so their filters are always empty.
+ * first batch. A Guest has no toolbar, so their search is always empty.
  */
 const TYPING_MS = 300
 let typing: number | undefined
 
 function applyFilters(): void {
   window.clearTimeout(typing)
-  const wanted = { search: showFilters.value ? query.value.trim() : '', owner: showFilters.value ? owner.value : null }
+  const wanted = wantedFilters()
   const shown = feedFilters.value
   if (wanted.search === shown.search && wanted.owner === shown.owner && feedSettled.value) return
   restartFeed(wanted).then(fillViewport)
+}
+
+function wantedFilters(): { search: string; owner: string | null } {
+  return { search: showFilters.value ? query.value.trim() : '', owner: owner.value }
 }
 
 watch(query, () => {
@@ -200,10 +253,16 @@ async function tryFirstAgain(): Promise<void> {
   await fillViewport()
 }
 
-onMounted(() => {
+onMounted(async () => {
   if (sentinel.value) observe(sentinel.value)
-  // Back on the screen with the filters it left empty: what was loaded stays, as it did with the single listing.
-  if (!feedSettled.value || filtered.value) restartFeed({ search: '', owner: null }).then(fillViewport)
+  // The people list runs beside the first batch, except when the address names an owner: that batch is filtered by
+  // them, so it waits to learn whether they have anything public.
+  const people = wantsOwners.value ? loadFeedOwners() : undefined
+  if (addressOwner.value) await people
+  // Back on the screen with the filters the address names: what was loaded stays when it answers the same ones.
+  const wanted = wantedFilters()
+  if (!feedSettled.value || wanted.search !== feedFilters.value.search || wanted.owner !== feedFilters.value.owner)
+    restartFeed(wanted).then(fillViewport)
   else fillViewport()
 })
 
@@ -212,14 +271,10 @@ onUnmounted(() => {
   window.clearTimeout(typing)
 })
 
-// The picker's list is only drawn for a signed-in reader, and the session can answer after the screen mounts.
-watch(
-  signedIn,
-  (yes) => {
-    if (yes) loadFeedOwners()
-  },
-  { immediate: true },
-)
+// The session can answer after the screen mounts, and a reader who turns out to be signed in gets the picker's list.
+watch(signedIn, (yes) => {
+  if (yes && !feedOwnersSettled.value) loadFeedOwners()
+})
 </script>
 
 <template>
@@ -229,39 +284,14 @@ watch(
     starts at the same `pt-6` the gallery body uses and the top bar's rule is
     the only line above it.
 
-    The Guest hero. Centred, short, and over the grid, so the prototypes stay
-    the point of the page: at 1440x900 the first row starts in the top half.
-
-    "Continue with GitHub" is the only way in, so it covers sign-up too and no
-    helper line follows it. It goes straight to the provider when the site has
-    one (`continueWithProvider`). "See what's new" opens the What's new modal,
-    which a Guest may open by hand and never sees on its own. On a phone the two buttons stack, full width, in the same
-    order.
+    The Guest hero (`FeedHero.vue`), over the grid, so the prototypes stay the
+    point of the page: at 1440x900 the first row starts in the top half.
   -->
-  <section v-if="showIntro" class="px-3 py-12 text-center sm:px-5 sm:py-16">
-    <img alt="" aria-hidden="true" class="mx-auto mb-4 size-10 dark:invert" :src="logo" />
-    <h1 class="text-2xl-semibold text-ink-gray-8">Design with your agent</h1>
-    <p class="mx-auto mt-2 max-w-[560px] text-p-base text-ink-gray-6">
-      Sketch renders frappe-ui prototypes that your own agent writes over MCP.
-    </p>
-    <div class="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-      <Button theme="gray" variant="solid" @click="continueWithProvider">
-        <template #prefix>
-          <svg aria-hidden="true" class="size-4" fill="currentColor" viewBox="0 0 16 16">
-            <path
-              d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
-            />
-          </svg>
-        </template>
-        Continue with GitHub
-      </Button>
-      <Button label="See what's new" theme="gray" variant="outline" @click="openWhatsNew" />
-    </div>
-  </section>
+  <FeedHero v-if="showIntro" />
 
   <div class="px-3 pb-10 sm:px-5" :class="showIntro ? '' : 'pt-6'">
     <!--
-      The toolbar, signed in and whenever anything is public, on the left: a search by title,
+      The toolbar, signed in (or arrived with an owner picked) and whenever anything is public, on the left: a search by title,
       then an owner picker (avatar, name, and how many they have public), both 28px. On a phone each takes its own line.
     -->
     <div v-if="showFilters" class="mb-4 flex flex-col gap-2 sm:flex-row">
@@ -269,20 +299,42 @@ watch(
         <template #prefix><span class="lucide-search size-4 text-ink-gray-5" aria-hidden="true" /></template>
       </TextInput>
       <Combobox
-        v-model="owner"
+        v-model="pickerValue"
         :disabled="feedOwnersFailed"
         class="w-full sm:w-52"
+        :class="owner ? '' : '!text-ink-gray-4'"
         :options="ownerOptions"
-        placeholder="Anyone"
+        placeholder="Search people"
         trigger="button"
       >
+        <!-- While nobody is picked the button reads "Created by" in the muted grey of a prompt (`:class` above). -->
         <template #item-prefix="{ item }">
           <Avatar v-if="item.username" :image="item.image" :label="item.label" size="sm" />
+        </template>
+        <!-- The list grows to its longest name, so a long one is cut here or the list runs off a phone. -->
+        <!--
+          "Everyone" has no avatar, and its words start where the avatars do. frappe-ui still draws its prefix box,
+          empty, and the row's 8px gap after it, so `-ml-2` takes that gap back. Only the list draws this slot; the
+          button shows its pick's label on its own.
+        -->
+        <template #item-label="{ item }">
+          <span class="block max-w-60 truncate leading-tighter" :class="item.username ? '' : '-ml-2'" :title="item.listLabel ?? item.label">
+            {{ item.listLabel ?? item.label }}
+          </span>
         </template>
         <template #item-suffix="{ item }">
           <span v-if="item.count" class="text-xs tabular-nums text-ink-gray-5">{{ item.count }}</span>
         </template>
       </Combobox>
+    </div>
+
+    <!-- Whose prototypes these are, and how many they have public, while an owner is picked. -->
+    <div v-if="picked && !firstLoad" class="mb-4 flex min-w-0 items-center gap-3">
+      <Avatar :image="picked.user_image" :label="picked.full_name" size="2xl" />
+      <div class="min-w-0">
+        <h2 class="truncate text-lg-semibold text-ink-gray-8">{{ picked.full_name }}</h2>
+        <p class="mt-0.5 text-p-sm text-ink-gray-5">{{ pickedCount }}</p>
+      </div>
     </div>
 
     <!-- The first batch's placeholders. FeedCardSkeleton matches FeedCard.vue row for row. -->

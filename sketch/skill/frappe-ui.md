@@ -251,7 +251,8 @@ region you own.
 `SidebarHeader`, `SidebarSection`, `SidebarLabel`, `SidebarItem`,
 `SidebarCard`, `SidebarCollapseToggle`, plus `SidebarRail` and
 `SidebarRailItem`.
-`PageHeader` and `PageHeaderBase` (padding free, for two-pane layouts).
+`PageHeader`, which holds `Breadcrumbs` on every page, and `PageHeaderBase`
+(padding free, for two-pane layouts).
 `MobileNav`, `MobileNavItem`, `BottomSheet`. The Settings family:
 `SettingsDialog`, `SettingsSidebar`, `SettingsNavGroup`, `SettingsNavItem`,
 `SettingsPanel`, `SettingsHeader`, `SettingsBody`, `SettingsContent`,
@@ -376,6 +377,12 @@ import { Variants } from 'sketch:variants'
   commit.
 - Add a new option as a new slot anywhere in the set; it shows last because it
   is the newest. It never becomes the default unless the user asks.
+- Asked for more like one option ("more like Compact", "three takes on the
+  timeline one"), add them as new slots and record which option each came from
+  in `branches`, `child: parent`:
+  `<Variants name="Deal card" default="compact" branches="with-avatars: compact, one-line: compact">`.
+  The canvas draws them as that option's branches. An option that isn't a take
+  on an existing one gets no entry. Never invent lineage for old options.
 
 Making good options:
 
@@ -574,6 +581,10 @@ dialogs. `rounded-full` for avatars and status dots.
 A list and its detail are two routes with the id as a parameter, not one
 component with a toggle.
 
+The top bar holds `Breadcrumbs` on every page: one crumb on a page opened from
+the sidebar, the parent first on a nested one. Never a plain title or a heading
+there.
+
 **Geometry.** Sidebar `14rem`. Page header `min-h-12`. Gutters `px-3 sm:px-5`,
 the same pair on header and body. Reading pages `max-w-[940px]` centred, prose
 `max-w-[770px]`, dashboards `max-w-4xl`. Stacks: sections `space-y-6`, form
@@ -660,7 +671,7 @@ import { DesktopShell, Sidebar, SidebarHeader, SidebarItem, ScrollArea } from 'f
 ```vue
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Badge, Button, Dialog, FormControl, PageHeader, toast } from 'frappe-ui'
+import { Badge, Breadcrumbs, Button, Dialog, FormControl, PageHeader, toast } from 'frappe-ui'
 import { useDemoState } from 'sketch:variants'
 import {
   List,
@@ -713,7 +724,7 @@ function create() {
 
 <template>
   <PageHeader>
-    <h1 class="text-2xl text-ink-gray-9">Issues</h1>
+    <Breadcrumbs :items="[{ label: 'Issues' }]" />
     <Button
       variant="solid"
       theme="gray"
@@ -879,6 +890,8 @@ import { Badge } from 'frappe-ui'
   default; your component replaces it where it is used and receives the same props
   and slots, so keep its interface.
 - `name` is the option's label ("Compact"), up to 60 characters.
+- `from="compact"` when your variant is a take on one existing option, named by its
+  slot or variant value: `<variant set="KPI strip" name="Dense" from="compact" />`.
 - No `<style>` block: use Tailwind classes. Import from `frappe-ui` and from your own
   folder. You may import the owner's components to reuse them, never change them.
 - A file without a `<variant>` tag is a helper your variants can import.

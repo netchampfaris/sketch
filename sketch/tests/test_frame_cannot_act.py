@@ -240,6 +240,11 @@ async function forge() {
 		await send('key', { key: 'Enter', mods: [], layer: '' })
 		await send('key', { key: 'Escape', mods: [], layer: '' })
 	}
+	// Delete on a tile only asks: the confirm's Delete is the shell's own click, so forged keys after it press nothing.
+	for (const tileId of tiles) {
+		await send('tile:delete', { tileId }, 400)
+		for (const k of ['Tab', 'Enter', ' ', 'Escape']) await send('key', { key: k, mods: [], layer: '' })
+	}
 	for (const tool of ['n', 'c']) {
 		await send('key', { key: tool, mods: [], layer: '' }, 300)
 		await send('pick', PICK, 400)
@@ -364,6 +369,8 @@ def calls(doc, owner_username: str, editor_username: str, thread: str) -> list[d
 		("Undo Make default", "sketch.api.undo_variant_default", undo),
 		("Keep only this", "sketch.api.keep_variant", variant),
 		("Undo Keep only this", "sketch.api.undo_keep_variant", undo),
+		("Delete an owner's option", "sketch.api.delete_variant_option", {**variant, "option": "plain"}),
+		("Undo deleting an owner's option", "sketch.api.undo_delete_variant_option", {**undo, "option": "plain"}),
 		("Delete variant", "sketch.viewer_api.delete_variant", {"name": name, "option": calm}),
 		("Undo Delete variant", "sketch.viewer_api.undo_delete_variant", {"name": name, "option": calm, "sequence": "1"}),
 		("Save notes", "sketch.viewer_api.save_annotations", {"name": name, "data": note, "epoch": "0"}),

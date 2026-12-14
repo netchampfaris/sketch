@@ -10,8 +10,9 @@ all of them here, all of them recorded as a version so they can be undone:
 
 - **Make default** (the owner). Sketch moves the file into the owner's own tree,
   `src/variants/adopted/`, and writes the author into `src/variants/adopted.json`. The
-  option is then the owner's to edit and keeps "Made by <author>". Nothing in the owner's
-  page source is rewritten: the registry says which option leads, and the Runtime reads it.
+  option is then the owner's to edit and keeps "Made by <author>". The registry says which
+  option leads, and the Runtime reads it. Only a branch link that names the variant
+  changes in the owner's source, to its new value (`sketch.variant_branches`).
 - **Delete** (the owner, any variant; an editor, their own).
 - **Undo** of either.
 
@@ -26,7 +27,7 @@ import re
 
 import frappe
 
-from sketch import prototype_files, sharing, versions
+from sketch import prototype_files, sharing, variant_branches, versions
 
 OPTION = re.compile(r"(?:@[a-z0-9-]+|adopted)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 
@@ -199,8 +200,7 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 
 	The caller commits. Everything it changes is noted for that version.
 	"""
-	stem = found["path"].rsplit("/", 1)[1][: -len(".vue")]
-	destination = _free_path(doc.name, f"{sharing.ADOPTED_DIR}{stem}.vue")
+	destination = _destination(doc.name, found)
 	clear_defaults(doc.name, host_file, set_name)
 	registry = read_registry(doc.name)
 	registry[destination] = {"author": found["author"], "default": True, "at": str(frappe.utils.now_datetime())}
@@ -212,6 +212,12 @@ def move_in(doc, host_file: str, set_name: str, found: dict) -> str:
 	versions.note(doc.name, found["path"], versions.DELETED)
 	versions.note(doc.name, sharing.ADOPTED_FILE, versions.MODIFIED)
 	return destination
+
+
+def _destination(name: str, found: dict) -> str:
+	"""Where an adoptable variant's file moves to in the owner's tree."""
+	stem = found["path"].rsplit("/", 1)[1][: -len(".vue")]
+	return _free_path(name, f"{sharing.ADOPTED_DIR}{stem}.vue")
 
 
 IMPORT = re.compile(r"""(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}(?:/[^"']*)?)\2""")
@@ -252,8 +258,11 @@ def replacement(doc, host_file: str, set_name: str, option: str) -> dict:
 def adopt(doc, host_file: str, set_name: str, option: str) -> dict:
 	"""Make an editor's variant the default of its set, as the owner's own file."""
 	found = adoptable(doc, host_file, set_name, option)
-	versions.commit_before(doc, "Changes before the default was changed", [found["path"]])
+	# Its value changes with its folder: every branch link naming it follows, in the same version.
+	links = variant_branches.when_renamed(doc.name, option, option_of(_destination(doc.name, found)), found["meta"])
+	versions.commit_before(doc, "Changes before the default was changed", [found["path"], *links])
 	destination = move_in(doc, host_file, set_name, found)
+	variant_branches.write(doc.name, links)
 	label = found["meta"]["name"]
 	version = commit_default(doc, label, set_name)
 	return {
@@ -351,13 +360,16 @@ def delete(doc, username: str, is_owner: bool, option: str) -> dict:
 	except frappe.ValidationError:
 		frappe.throw(frappe._("That variant is already gone."), frappe.ValidationError)
 
-	# A broken tag still deletes; it just has no label.
+	# A broken tag still deletes; it just has no label, and no set for its branches to stay in.
 	meta = meta_at(doc.name, path) or {}
 	label = label_at(doc.name, path)
-	versions.commit_before(doc, "Changes before a variant was deleted", [path], by)
+	# Its branches move up a level, wherever their link is written: the owner's tag or another variant's `from`.
+	links = variant_branches.when_gone(doc.name, option, meta) if meta else {}
+	versions.commit_before(doc, "Changes before a variant was deleted", [path, *links], by)
 
 	prototype_files.delete_file(doc.name, path)
 	versions.note(doc.name, path, versions.DELETED, by)
+	variant_branches.write(doc.name, links, by)
 	registry = read_registry(doc.name)
 	if path in registry:
 		registry.pop(path)

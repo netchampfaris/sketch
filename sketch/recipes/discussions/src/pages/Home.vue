@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Dropdown, PageHeader, PageHeaderTitle } from 'frappe-ui'
+import { Breadcrumbs, Button, Dropdown, PageHeader } from 'frappe-ui'
 import DiscussionList from '../components/DiscussionList.vue'
 import { discussions, spaceActions } from '../data'
 </script>
@@ -7,8 +7,8 @@ import { discussions, spaceActions } from '../data'
 <template>
   <!-- Declared by the page. It teleports into the shell's pinned header target. -->
   <PageHeader>
-    <div class="flex items-center gap-1">
-      <PageHeaderTitle>Home</PageHeaderTitle>
+    <div class="flex min-w-0 items-center gap-1">
+      <Breadcrumbs :items="[{ label: 'Home' }]" />
       <Dropdown :options="spaceActions">
         <Button variant="ghost" icon="lucide-ellipsis" label="Feed actions" />
       </Dropdown>

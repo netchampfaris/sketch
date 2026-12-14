@@ -2,17 +2,24 @@
  * The reads every screen shares.
  *
  * Writes are not here. A card owns its own rename, delete and public toggle,
- * so one card's spinner never disables the others.
+ * so one card's spinner never disables the others. `removeFromShared` is the
+ * exception: SharedCard starts it, and PrototypesScreen's list and tab counts
+ * read the set it hides, so neither of them can own it.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { call, toast, useCall } from 'frappe-ui'
 import type {
   AgentToken,
   Prototype,
-  Recipe,
   SharedPrototype,
   SketchSession,
 } from './types'
+
+/**
+ * How long a toast with Undo stays up. Longer than frappe-ui's 4 seconds: the person reads what happened, looks for the
+ * change, then reaches for Undo.
+ */
+export const UNDO_TOAST_MS = 8000
 
 /** A whitelisted method in `sketch/api.py`. */
 export function method(name: string): string {
@@ -51,6 +58,68 @@ export const conversationPrototypes = useCall<SharedPrototype[]>({
 })
 
 /**
+ * Shared cards this person just removed, by prototype id, so the card and the tab counts drop at once instead of
+ * after the server's answer. The server keeps the removal (`sketch/shared_list.py`). A name stays here until a read of
+ * both lists no longer has it, so a failed or late read never flashes the card back; once it has left, a card that
+ * something new brings back later shows again.
+ */
+export const removingShared = ref(new Set<string>())
+
+function listedAsShared(name: string): boolean {
+  return [...(sharedPrototypes.data ?? []), ...(conversationPrototypes.data ?? [])].some((row) => row.name === name)
+}
+
+// `data` only changes on a read that succeeded, so this never forgets a name on a failed one.
+watch([() => sharedPrototypes.data, () => conversationPrototypes.data], () => {
+  for (const name of removingShared.value) if (!listedAsShared(name)) removingShared.value.delete(name)
+})
+
+function reloadShared(): Promise<unknown> {
+  return Promise.all([sharedPrototypes.reload(), conversationPrototypes.reload()])
+}
+
+/**
+ * "Remove from Shared": hide this card from the person's All and Shared lists, with Undo on the toast. Access, comments
+ * and the owner are untouched.
+ */
+export function removeFromShared(name: string): void {
+  removingShared.value.add(name)
+  const removed = sendRemoval(name)
+  const toastId = toast.success('Removed from Shared', {
+    duration: UNDO_TOAST_MS,
+    action: { label: 'Undo', onClick: () => undoRemoval(name, removed) },
+  })
+  // A failed removal takes its success toast, and the Undo on it, away.
+  void removed.then((ok) => ok || toast.dismiss(toastId))
+}
+
+/** True once the server kept the removal. On failure the card comes back. */
+async function sendRemoval(name: string): Promise<boolean> {
+  try {
+    await call('sketch.api.remove_from_shared', { name })
+  } catch (error) {
+    removingShared.value.delete(name)
+    toast.error(errorText(error))
+    return false
+  }
+  void reloadShared()
+  return true
+}
+
+async function undoRemoval(name: string, removed: Promise<boolean>): Promise<void> {
+  // Restoring before the removal lands would let the removal win.
+  if (!(await removed)) return
+  try {
+    await call('sketch.api.restore_to_shared', { name })
+  } catch (error) {
+    toast.error(`Couldn't undo. ${errorText(error)}`)
+    return
+  }
+  await reloadShared()
+  removingShared.value.delete(name)
+}
+
+/**
  * True once the boot session read has answered, either way.
  *
  * `App.vue` sets it. The top bar reads it to know whether `signedIn` is an
@@ -68,12 +137,6 @@ export const sessionSettled = ref(false)
  */
 export const signedIn = computed(() => Boolean(session.data?.user))
 
-export const recipes = useCall<Recipe[]>({
-  url: method('list_recipes'),
-  immediate: false,
-  initialData: [],
-})
-
 // POST, and `useCall` defaults to GET. The server is POST only: a GET needs no
 // CSRF token, so any same-origin document could read this user's permanent MCP
 // token with the session cookie (`sketch/api.py` `get_agent_token`).
@@ -88,7 +151,7 @@ export const agentToken = useCall<AgentToken>({
 })
 
 /**
- * The cookie that carries the path a visitor asked for, across /login.
+ * The cookie that carries the path a visitor asked for, across sign-in.
  *
  * The same name and the same rules as `AFTER_LOGIN_COOKIE` in
  * `sketch/www/sketch.py`. The server writes it for a Guest it bounces, this
@@ -121,14 +184,27 @@ export function isSafePath(path: string): boolean {
   )
 }
 
+/**
+ * Write a cookie the server reads too, for the whole site. SameSite=Lax lets it ride the top-level GET back from the
+ * provider, and `secure` follows the page's scheme, the same rules as `_set_cookie` in `sketch/www/sketch.py`.
+ */
+function writeCookie(name: string, value: string, maxAge: number): void {
+  const secure = window.location.protocol === 'https:' ? '; secure' : ''
+  document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax${secure}`
+}
+
+/** A cookie's raw value, still encoded, or undefined when the browser has none by that name. */
+function readCookie(name: string): string | undefined {
+  const prefix = `${name}=`
+  const entry = document.cookie.split('; ').find((one) => one.startsWith(prefix))
+  return entry?.slice(prefix.length)
+}
+
 /** Remember where to come back to after login. Stores nothing unsafe. */
 export function rememberAfterLogin(path: string): void {
   if (!isSafePath(path)) return
 
-  const secure = window.location.protocol === 'https:' ? '; secure' : ''
-  document.cookie =
-    `${AFTER_LOGIN_COOKIE}=${encodeURIComponent(path)}` +
-    `; path=/; max-age=${AFTER_LOGIN_MAX_AGE}; samesite=lax${secure}`
+  writeCookie(AFTER_LOGIN_COOKIE, encodeURIComponent(path), AFTER_LOGIN_MAX_AGE)
 }
 
 /**
@@ -139,14 +215,13 @@ export function rememberAfterLogin(path: string): void {
  * second visit.
  */
 export function takeAfterLogin(): string {
-  const prefix = `${AFTER_LOGIN_COOKIE}=`
-  const entry = document.cookie.split('; ').find((one) => one.startsWith(prefix))
+  const raw = readCookie(AFTER_LOGIN_COOKIE)
   document.cookie = `${AFTER_LOGIN_COOKIE}=; path=/; max-age=0`
-  if (!entry) return ''
+  if (raw === undefined) return ''
 
   let path = ''
   try {
-    path = decodeURIComponent(entry.slice(prefix.length))
+    path = decodeURIComponent(raw)
   } catch {
     // A half-written or hand-edited cookie is not a path.
     return ''
@@ -183,21 +258,22 @@ export function watchSession(): void {
 /** What to say when a call fails: "You're signed out." once the session is gone, else the server's message without its exception name. */
 export function errorText(error: unknown): string {
   if (signedOut.value) return SIGNED_OUT
+  // `call()` puts the URL and exception class in `.message`; the server's own words are in `.messages`.
+  const messages = (error as { messages?: unknown })?.messages
+  if (Array.isArray(messages) && typeof messages[0] === 'string' && messages[0]) return messages[0]
   return ((error as Error)?.message ?? '').replace(/^\w*(Error|Exception):\s*/, '') || 'Something went wrong. Try again.'
 }
 
-/** Send a signed-out visitor to the login page and back again. */
-export function goToLogin(): void {
-  rememberAfterLogin(window.location.pathname + window.location.search)
-  window.location.href = '/login'
-}
+/**
+ * Set when the browser leaves for the provider. A second sign-in inside the window goes to /login instead, so a
+ * provider that sends the visitor back still signed out cannot loop: GitHub approves an app it knows without a click.
+ * The same name and window as `SIGN_IN_TRIED_COOKIE` in `sketch/www/sketch.py`, which clears it once signed in.
+ */
+const SIGN_IN_TRIED_COOKIE = 'sketch_sign_in_tried'
+const SIGN_IN_TRIED_MAX_AGE = 60
 
 /**
- * "Continue with GitHub" on the feed: the provider's own page when the site has exactly one, else /login.
- *
- * Both remember the path first, so the visitor comes back to where they were (`goToLogin`). The server hands out the
- * provider's address, because it carries a single-use state token (`sketch.api.sign_in_url`). A failed read is not an
- * error to show: /login is the same way in, one page longer.
+ * The server hands out the provider's address, because it carries a single-use state token (`sketch.api.sign_in_url`).
  */
 const signInUrl = useCall<string | null>({
   url: method('sign_in_url'),
@@ -205,20 +281,50 @@ const signInUrl = useCall<string | null>({
   immediate: false,
 })
 
-export async function continueWithProvider(): Promise<void> {
+/**
+ * Sign a visitor in and bring them back to where they were: every Sign in button, the feed's "Continue with GitHub",
+ * and a private page opened signed out.
+ *
+ * The provider's own page when the site has exactly one, else /login, which lists what there is. A failed read is not
+ * an error to show: /login is the same way in, one page longer.
+ */
+export async function goToLogin(): Promise<void> {
   rememberAfterLogin(window.location.pathname + window.location.search)
-  const url = await signInUrl.reload()
-  window.location.href = !signInUrl.error && typeof url === 'string' && url ? url : '/login'
+  window.location.href = await signInLocation()
 }
 
 /**
- * End the session, then send the browser to the login page.
+ * The answer a sign-in still waiting on the server will get. A second click shares it: `signInUrl` aborts the request
+ * already in flight when it runs again, so the first click would come back empty and go to /login while the second
+ * went to the provider.
+ */
+let pendingSignIn: Promise<string> | null = null
+
+function signInLocation(): Promise<string> {
+  pendingSignIn ??= findSignInLocation().finally(() => {
+    pendingSignIn = null
+  })
+  return pendingSignIn
+}
+
+async function findSignInLocation(): Promise<string> {
+  if (readCookie(SIGN_IN_TRIED_COOKIE) !== undefined) return '/login'
+
+  const url = await signInUrl.reload()
+  if (signInUrl.error || typeof url !== 'string' || !url) return '/login'
+
+  writeCookie(SIGN_IN_TRIED_COOKIE, '1', SIGN_IN_TRIED_MAX_AGE)
+  return url
+}
+
+/**
+ * End the session, then send the browser to the public feed, which carries the way back in.
  *
  * `logout` is POST only, so `call` is the right door: it posts, and it adds
  * the CSRF token that `sketch/www/sketch.py` puts on `window`. The path comes
  * from the session, never from a literal here.
  *
- * A silent failure would leave the user signed in on a login page, so the
+ * A silent failure would leave the user signed in on the public feed, so the
  * browser only moves after the server answers. On an error the user stays put
  * and reads a toast.
  */
@@ -232,7 +338,7 @@ export async function logout(): Promise<void> {
       return
     }
   }
-  window.location.href = '/login'
+  window.location.href = '/feed'
 }
 
 /**

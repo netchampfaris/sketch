@@ -11,7 +11,8 @@ put that URL in the OAuth state (`frappe/utils/oauth.py`), and
 `redirect_post_login` preferred it over `frappe.utils.get_url()`. The visitor
 landed on a name no browser can reach.
 
-So Sketch sends no `redirect-to` at all. The login URL is bare, and the wanted
+So Sketch sends no `redirect-to` at all. A Guest goes straight to the
+provider when the site has exactly one, else to a bare /login, and the wanted
 path rides in the `sketch_after_login` cookie, which only Sketch reads:
 `sketch/www/sketch.py` writes it, `frontend/src/App.vue` reads it once at boot.
 
@@ -20,6 +21,7 @@ these cases are the server side.
 """
 
 from types import SimpleNamespace
+from unittest import mock
 
 import frappe
 from frappe.auth import CookieManager
@@ -39,7 +41,9 @@ UNSAFE_PATHS = (
 )
 
 
-class TestAfterLoginCookie(IntegrationTestCase):
+class BounceCase(IntegrationTestCase):
+	"""A request-less run of the guard, with a cookie manager to read back."""
+
 	def setUp(self):
 		# `frappe.local.cookie_manager` belongs to a live request
 		# (`frappe/auth.py`), and a test has no bound request. Lend one, and
@@ -60,22 +64,39 @@ class TestAfterLoginCookie(IntegrationTestCase):
 
 	# ------------------------------------------------------------- probes
 
-	def bounce(self, full_path: str) -> str:
+	def bounce(
+		self,
+		full_path: str,
+		provider_url: str | None = None,
+		cookies: dict | None = None,
+		side_effect: Exception | None = None,
+	) -> str:
 		"""Run the guard for one request path. Returns the redirect target.
 
-		`_redirect_to_login` always raises, the way a `get_context` leaves a
+		`provider_url` stands in for `sketch.api.sign_in_url`: None is a site
+		with no single provider, which is where these cases start.
+		`side_effect`, when given, is raised by `sign_in_url` instead.
+
+		`_redirect_to_sign_in` always raises, the way a `get_context` leaves a
 		page. Core reads `flags.redirect_location` in its exception handler.
 		"""
 		frappe.local.flags.redirect_location = None
-		with self.assertRaises(frappe.Redirect):
-			sketch_page._redirect_to_login(SimpleNamespace(full_path=full_path))
+		request = SimpleNamespace(full_path=full_path, cookies=cookies or {})
+		with (
+			mock.patch("sketch.api.sign_in_url", return_value=provider_url, side_effect=side_effect),
+			self.assertRaises(frappe.Redirect) as raised,
+		):
+			sketch_page._redirect_to_sign_in(request)
 
+		self.assertEqual(raised.exception.http_status_code, 302)
 		return frappe.local.flags.redirect_location
 
 	def cookie(self):
 		"""The after-login cookie the guard wrote, or None."""
 		return self.cookies.cookies.get(sketch_page.AFTER_LOGIN_COOKIE)
 
+
+class TestAfterLoginCookie(BounceCase):
 	# --------------------------------------------------------- the target
 
 	def test_the_login_url_is_bare(self):
@@ -147,7 +168,7 @@ class TestAfterLoginCookie(IntegrationTestCase):
 			self.assertTrue(sketch_page.is_safe_path(path), path)
 
 		# An empty path is refused too. It never reaches the cookie, because
-		# `_redirect_to_login` reads it as the site root first.
+		# `_redirect_to_sign_in` reads it as the site root first.
 		for path in (*UNSAFE_PATHS, ""):
 			self.assertFalse(sketch_page.is_safe_path(path), path)
 
@@ -157,3 +178,44 @@ class TestAfterLoginCookie(IntegrationTestCase):
 		del frappe.local.cookie_manager
 
 		self.assertEqual(self.bounce("/settings?"), "/login")
+
+
+class TestSignInBounce(BounceCase):
+	"""Where the bounce goes: the provider when it can, /login when it cannot, and never round and round."""
+
+	PROVIDER = "https://github.com/login/oauth/authorize?state=d2t"
+
+	def tried(self):
+		return self.cookies.cookies.get(sketch_page.SIGN_IN_TRIED_COOKIE)
+
+	def test_one_provider_skips_the_login_page(self):
+		self.assertEqual(self.bounce("/settings?", self.PROVIDER), self.PROVIDER)
+
+	def test_the_wanted_path_still_rides_in_the_cookie(self):
+		self.bounce("/settings?tab=agent", self.PROVIDER)
+
+		self.assertEqual(self.cookie()["value"], "/settings?tab=agent")
+
+	def test_a_trip_to_the_provider_is_marked(self):
+		"""Short-lived and readable by the SPA, which honours the same mark."""
+		self.bounce("/settings?", self.PROVIDER)
+
+		self.assertEqual(self.tried()["max_age"], sketch_page.SIGN_IN_TRIED_MAX_AGE)
+		self.assertFalse(self.tried()["httponly"])
+
+	def test_coming_back_still_signed_out_goes_to_login(self):
+		"""The loop guard. GitHub approves an app it knows without a click, so a
+		session cookie the browser refused would bounce between the two forever."""
+		cookies = {sketch_page.SIGN_IN_TRIED_COOKIE: "1"}
+
+		self.assertEqual(self.bounce("/settings?", self.PROVIDER, cookies), "/login")
+
+	def test_login_is_not_marked(self):
+		"""Only a trip to the provider counts. /login is the end of the line."""
+		self.bounce("/settings?", None)
+
+		self.assertIsNone(self.tried())
+
+	def test_a_failing_provider_falls_back_to_login(self):
+		self.assertEqual(self.bounce("/settings?", side_effect=RuntimeError("no rauth")), "/login")
+		self.assertIsNone(self.tried())
