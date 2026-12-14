@@ -68,7 +68,7 @@ const answer = await page.evaluate(() => {
   const run = (width, phone) =>
     layoutPick(
       { kind: 'set', page, key: 'k' },
-      { win: { w: 1440, h: 900 }, vp: { w: width, h: 900 }, phone, sizeOf: (id) => sizes[id.split('|').pop()] ?? null, statesOf: () => null },
+      { win: { w: 1440, h: 900 }, vp: { w: width, h: 900 }, phone, sizeOf: (id) => sizes[id.split('|').pop()] ?? null, statesOf: () => null, settledOf: () => undefined },
     )
   const box = (t) => ({ id: t.option, x: t.x, y: t.y, w: t.w, h: t.h, card: t.card ?? null })
   const wide = run(1440, false)
