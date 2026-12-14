@@ -164,10 +164,11 @@ function askToRegenerate(): void {
         </Button>
       </div>
       <!-- Wraps, never scrolls sideways. `break-words` keeps words whole and still breaks the token. The right padding
-           keeps the text clear of Show token. -->
+           keeps the text clear of Show token. A gray box, the same as the old Settings page; in dark the dialog itself
+           is `surface-gray-1`, so the box steps up to gray-2 to stay visible. -->
       <div v-if="promptOpen" id="settings-setup-prompt" class="relative mt-3">
         <pre
-          class="whitespace-pre-wrap break-words rounded-4 bg-surface-base p-3 pr-28 font-mono text-p-xs text-ink-gray-8"
+          class="whitespace-pre-wrap break-words rounded-4 bg-surface-gray-1 p-3 pr-28 font-mono text-p-xs text-ink-gray-8 dark:bg-surface-gray-2"
           >{{ shown }}</pre
         >
         <Button
