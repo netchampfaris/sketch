@@ -36,7 +36,7 @@ export const changes: Change[] = [
   {
     id: 'profile-photo',
     date: '2026-12-14',
-    kind: 'feature',
+    kind: 'improvement',
     title: 'Your photo and name',
     line: 'Upload a photo, remove it or change your name in Settings, which is now a window with a sidebar.',
     ...clip('profile', '420 / 440'),
@@ -133,7 +133,7 @@ export const changes: Change[] = [
   {
     id: 'delete-variant',
     date: '2026-12-07',
-    kind: 'feature',
+    kind: 'improvement',
     title: 'Delete one variant',
     line: 'Remove a single option from the canvas. Keep only this asks before it deletes the rest.',
     ...clip('delete-variant', '470 / 450'),

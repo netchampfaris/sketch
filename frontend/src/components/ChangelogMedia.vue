@@ -107,7 +107,7 @@ const more = computed(() => fixes.value.length - FIRST)
   </div>
 
   <div v-else-if="change.fixes" data-media class="rounded-[14px] bg-surface-gray-2 px-4 py-8 sm:px-14 sm:py-12">
-    <div class="mx-auto max-w-[26rem] rounded-6 bg-surface-base py-1 ring-1 ring-outline-gray-2">
+    <div class="mx-auto max-w-[26rem] rounded-6 bg-surface-base py-1 shadow-md">
       <List :columns="['auto', 'minmax(0,1fr)', 'auto']" divider="none" class="list-row-px-4 list-gap-3">
         <ListRows :items="rows" v-slot="{ item, value }">
           <ListRow :value="value" class="min-h-10 py-1.5">
