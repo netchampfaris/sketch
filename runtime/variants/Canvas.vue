@@ -21,7 +21,6 @@ import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pi
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Settled, Snap } from './snapshot'
-import { sameOwn, zoomOf } from './zoom'
 import { candidates, demoText, TRIES, type Demo, type Now } from './demo'
 import {
   belongsTo,
@@ -189,7 +188,7 @@ async function settleZoom() {
   // Only a page where nothing differs looks further; a set whose tiles already draw under another demo value has nothing
   // more to try.
   if (zoom !== 'same' || was?.demo) {
-    settled[k] = { ...was, zoom: zoom === 'same' ? null : zoom }
+    settled[k] = { ...was, zoom: typeof zoom === 'object' ? zoom : null }
     return true
   }
   if (set.drawn.at === '' && !set.hidden && !was) {
@@ -244,13 +243,10 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: 
     const b = await draw(demo, other)
     if (!live()) return stop()
     if (!a.paint || !b.paint || a.error || b.error) continue
-    if (sameOwn([a.paint, b.paint])) {
-      // Nothing differs between the two at all, or only what moves by itself (hosts.ts zoomOn).
-      if (!zoomOf([a.paint, b.paint], a.paint) || left < 1) continue
-      const zoom = await zoomOn(at ?? p.page.path, [first, other], [a, b], (_path, value) => draw(demo, value))
-      if (!live() || zoom === 'closed') return stop()
-      if (!zoom || zoom === 'same') continue
-    }
+    // They differ in their own box, or somewhere on the page once what moves by itself is left out (hosts.ts zoomOn).
+    const zoom = await zoomOn(at ?? p.page.path, [first, other], [a, b], (_path, value) => (left < 1 ? Promise.resolve(errorSnap('No renders left')) : draw(demo, value)))
+    if (!live() || zoom === 'closed') return stop()
+    if (!zoom || zoom === 'same') continue
     // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
     cache[id(first, demo)] = a
     cache[id(other, demo)] = b

@@ -133,19 +133,22 @@ export async function drawElsewhere(paths: string[], values: string[], draw: Dra
     }
     const zoom = await zoomOn(at, values, snaps, draw)
     if (zoom === 'closed') return zoom
-    if (zoom && zoom !== 'same') return { at, zoom, snaps }
+    if (typeof zoom === 'object' && zoom) return { at, zoom, snaps }
   }
   return null
 }
 
 // The part of page `at` a set's tiles show, from its options' drawings there (`snaps`, in `values` order): its first
-// option is drawn again, and what differs between the two moves by itself and never counts (zoom.ts zoomOf). 'same' when
-// nothing differs on the page, so another page may show more. Null when there is nothing to learn here: the options
-// differ in their own box, none drew, or the second drawing failed (it timed out, the page threw). 'closed' when the
-// canvas closed or moved on.
+// option is drawn again, and what differs between the two moves by itself and never counts (zoom.ts zoomOf). 'own' when
+// the options differ in their own box, so the tiles show it as it is. 'same' when nothing differs on the page, so another
+// page or demo value may show more. Null when there is nothing to learn here: none drew, or the second drawing failed
+// (it timed out, the page threw). 'closed' when the canvas closed or moved on.
 export async function zoomOn(at: string, values: string[], snaps: (Snap | undefined)[], draw: DrawOption) {
   const d = drawnOf(snaps)
-  if (!d || !sameOwn(d.paints)) return null
+  if (!d) return null
+  if (!sameOwn(d.paints)) return 'own' as const
+  // Nothing differs at all, even what moves by itself: no second drawing to pay for.
+  if (!zoomOf(d.paints, d.paints[0])) return 'same' as const
   const again = await draw(at, values[d.first])
   if (!again) return 'closed' as const
   if (!again.paint) return null
