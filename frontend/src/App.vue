@@ -28,7 +28,7 @@ const router = useRouter()
  * One session read at boot, and what a failed one means.
  *
  * `get_session` throws for a Guest, and on a public route that is the ordinary
- * answer, not an error: /feed and /about render with no session
+ * answer, not an error: /feed renders with no session
  * (`router.ts`, `meta.public`). Every other route needs one, so the browser
  * leaves to sign in (`goToLogin`) and comes back to the path it asked for.
  *

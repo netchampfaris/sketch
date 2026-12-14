@@ -1,7 +1,7 @@
 {#
   The shell for every Sketch page that is not the SPA. That is `/login`, and
-  only `/login`: `/feed` and `/about` are routes of the SPA now
-  (`frontend/src/router.ts`), served to a Guest as well.
+  only `/login`: `/feed` is a route of the SPA now
+  (`frontend/src/router.ts`), served to a Guest as well, and `/about` redirects to it.
 
   It extends `templates/base.html`, not `templates/web.html`. web.html wraps
   its content in the portal's breadcrumb bar, bootstrap container and sidebar
@@ -599,7 +599,6 @@
 		<div class="sk-wrap sk-foot-inner">
 			<p class="text-p-xs">A Frappe app. MIT licensed.</p>
 			<nav class="sk-foot-links">
-				<a class="sk-link text-p-xs" href="/about">About</a>
 				<a
 					class="sk-link text-p-xs"
 					href="https://github.com/netchampfaris/sketch"

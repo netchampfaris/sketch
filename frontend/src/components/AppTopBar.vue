@@ -35,7 +35,27 @@ import { vPointerFocus } from '../pointerFocus'
 import { openSettings } from '../settings'
 import { goToLogin, logout, session, sessionSettled, signedIn } from '../store'
 import { openWhatsNew } from '../whatsnew'
+import GithubMark from './GithubMark.vue'
 import SketchLogo from './SketchLogo.vue'
+
+const REPO_URL = 'https://github.com/netchampfaris/sketch'
+
+/** A new issue with the questions a maintainer needs already in the box. */
+const REPORT_URL =
+  REPO_URL +
+  '/issues/new?body=' +
+  encodeURIComponent(
+    [
+      '**Which agent?** (Claude Code, Codex, Cursor…)',
+      '**What happened?**',
+      '**What did it print?**',
+      "Please don't paste your Sketch token.",
+    ].join('\n\n'),
+  )
+
+/** External links open in a new tab, and take nothing of Sketch's with them. */
+const openExternal = (url: string) =>
+  window.open(url, '_blank', 'noopener,noreferrer')
 
 const { colorScheme, setColorScheme } = useColorScheme()
 const route = useRoute()
@@ -48,7 +68,7 @@ const username = computed(() => session.data?.username ?? '')
  *
  * The route is the guess, and on every route but the public ones it is a
  * certainty: `sketch/www/sketch.py` refuses a Guest the bundle there, so
- * anybody reading / or /settings is signed in. On /feed and /about a Guest is the
+ * anybody reading / or /settings is signed in. On /feed a Guest is the
  * common reader, so the bar opens signed out and swaps once if a session
  * lands. It never swaps twice, and it never changes height either way.
  */
@@ -82,8 +102,8 @@ const galleries: TabButton[] = [
  * The links do the navigating, so the setter has nothing to do: writing here
  * would move the pill before the route it points at had resolved. /settings
  * is the gallery under the Settings dialog, so it lights My prototypes. On
- * /about the value matches no option, and TabButtons then draws no pill,
- * which is the truth: it is not a gallery. It has to be a
+ * a route outside the two the value matches no option, and TabButtons then
+ * draws no pill, which is the truth. It has to be a
  * string and not `undefined`, or the component falls back to holding its own
  * selection and the pill stops following the route.
  */
@@ -116,19 +136,6 @@ const menu = computed<DropdownOptions>(() => [
     key: 'account',
     group: username.value ? '@' + username.value : ' ',
     options: [
-      // Settings left this menu and became a labelled button in the bar, so
-      // the route to the token is visible without opening anything. About
-      // stays here: it is read now and then, not returned to.
-      //
-      // The Public feed row left too. The bar's gallery switcher is that
-      // route now, and a second door to /feed inside a menu would have been
-      // the only nav row left in there.
-      //
-      // `route`, not `onClick`. About is a route of the SPA now
-      // (`frontend/src/router.ts`), so Menu.vue pushes it and it costs no
-      // page load. It used to be a server-rendered page, and this row used to
-      // set `window.location`.
-      { label: 'About', icon: 'lucide-info', route: '/about' },
       {
         label: 'Theme',
         icon: 'lucide-sun-moon',
@@ -139,9 +146,31 @@ const menu = computed<DropdownOptions>(() => [
           onClick: () => setColorScheme(scheme.value),
         })),
       },
-      { label: "What's new", icon: 'lucide-sparkles', onClick: openWhatsNew },
-      { label: 'Log out', icon: 'lucide-log-out', onClick: logout },
     ],
+  },
+  {
+    key: 'links',
+    group: '',
+    hideLabel: true,
+    options: [
+      { label: "What's new", icon: 'lucide-sparkles', onClick: openWhatsNew },
+      {
+        label: 'GitHub repository',
+        icon: GithubMark,
+        onClick: () => openExternal(REPO_URL),
+      },
+      {
+        label: 'Report a problem',
+        icon: 'lucide-bug',
+        onClick: () => openExternal(REPORT_URL),
+      },
+    ],
+  },
+  {
+    key: 'session',
+    group: '',
+    hideLabel: true,
+    options: [{ label: 'Log out', icon: 'lucide-log-out', onClick: logout }],
   },
 ])
 </script>
@@ -185,8 +214,8 @@ const menu = computed<DropdownOptions>(() => [
           <SketchLogo class="size-6 shrink-0" />
           <!--
             The wordmark hides under 640px, for a Guest too. It repeats a name
-            the tab title already gives, and it costs the width the About /
-            Sign in pair needs on a phone.
+            the tab title already gives, and it costs the width the What's new /
+            GitHub / Sign in row needs on a phone.
           -->
           <span class="hidden text-base-medium text-ink-gray-8 sm:inline"
             >Sketch</span
@@ -197,7 +226,7 @@ const menu = computed<DropdownOptions>(() => [
       <!--
         The gallery switcher, signed in only. A Guest has no gallery of their
         own, so there is nothing to switch between and the bar keeps the
-        About / Sign in pair instead.
+        What's new / GitHub / Sign in row instead.
 
         `ghost` paints no track. The pair reads as two labels on the bar, and
         only the open one carries a surface. `subtle` boxed them in a grey
@@ -216,18 +245,34 @@ const menu = computed<DropdownOptions>(() => [
 
       <div class="flex flex-1 basis-0 items-center justify-end gap-2">
         <!--
-          Signed out, on /feed or /about. Two controls, both labelled: the
-          page that explains Sketch, and the way in. Neither is solid, which
-          is the standing rule, and the row is the same 32px tall as the
-          signed-in one, so the bar does not move when the session lands.
+          Signed out, on /feed. What's new, the source, and the way in. None
+          is solid, which is the standing rule, and the row is the same 32px
+          tall as the signed-in one, so the bar does not move when the
+          session lands. Under 640px GitHub keeps its mark and drops its
+          word, so the row still fits a 390px line.
         -->
         <template v-if="!account">
           <Button
-            v-if="route.path !== '/about'"
-            label="About"
-            route="/about"
+            label="What's new"
             theme="gray"
             variant="ghost"
+            @click="openWhatsNew"
+          />
+          <Button
+            class="max-sm:hidden"
+            :icon-left="GithubMark"
+            label="GitHub"
+            theme="gray"
+            variant="ghost"
+            @click="openExternal(REPO_URL)"
+          />
+          <Button
+            class="sm:hidden"
+            :icon="GithubMark"
+            label="GitHub repository"
+            theme="gray"
+            variant="ghost"
+            @click="openExternal(REPO_URL)"
           />
           <Button
             icon-left="lucide-log-in"
