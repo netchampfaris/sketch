@@ -5,6 +5,7 @@ import { Dialog, FrappeUIProvider, useColorScheme } from 'frappe-ui'
 import AppSettings from './components/AppSettings.vue'
 import AppTopBar from './components/AppTopBar.vue'
 import WhatsNew from './components/WhatsNew.vue'
+import { showFlash } from './flash'
 import { toSpaPath } from './router'
 import {
   goToLogin,
@@ -40,6 +41,7 @@ const router = useRouter()
  * `public_prototypes` instead, in batches (`feed.ts`).
  */
 onMounted(async () => {
+  showFlash()
   await router.isReady()
   await session.reload()
   sessionSettled.value = true
