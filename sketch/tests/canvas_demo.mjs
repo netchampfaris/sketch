@@ -78,19 +78,23 @@ const answer = await page.evaluate(async () => {
     drawn: { at: '', key: 'guest-home', label: 'Guest home' },
     hidden: { tag, reached: true, unvisited: false, others: ['/b', '/c'] },
   })
-  const search = async (foundAt) => {
+  // `under`: the lens's own values for this search, when not the canvas's above.
+  const search = async (foundAt, under = now) => {
     const draws = []
     const render = async (path, how, demo) => {
-      draws.push({ path, around: !!how.around, demo: demo ? `${demo.label}=${demo.value}` : null })
-      const found = foundAt && foundAt.path === path && demo && `${demo.label}=${demo.value}` === foundAt.demo
+      const value = demo ? `${demo.label}=${demo.value}` : null
+      draws.push({ path, around: !!how.around, demo: value })
+      const found = foundAt && foundAt.path === path && value === foundAt.demo
       const sets = found ? [{ key: 'guest-home', label: 'Guest home', name: 'Guest home', file: tag.file, path: '/b', options: [] }] : []
       return { html: '', scrolls: [], sets: found ? [{ id: '/b::guest-home', x: 10, y: 20, w: 300, h: 200 }] : [], reg: { states, sets } }
     }
-    const out = await drawHidden('/', setOf(), render, now)
+    const out = await drawHidden('/', setOf(), render, under)
     return { draws, out }
   }
   const nowhere = await search(null)
-  const guest = await search({ path: '/b', demo: 'View as=Guest' })
+  const found = await search({ path: '/b', demo: 'View as=Swarali' })
+  // The lens now views as Swarali, the value it was found under above: it draws on '/b' as the canvas draws.
+  const asFound = await search({ path: '/b', demo: null }, (id, options) => ({ ...lens, '::view-as': 'Swarali' })[id] ?? options[0])
 
   // The tiles under the lens it was found in, and under another lens, where nothing is found yet.
   const page = { path: '/', slug: 'home', title: 'Home', states: [], sets: [setOf()] }
@@ -99,7 +103,7 @@ const answer = await page.evaluate(async () => {
       { kind: 'set', page, key: 'guest-home' },
       { win: { w: 1200, h: 800 }, vp: { w: 1440, h: 900 }, phone: false, sizeOf: () => null, statesOf: () => null, settledOf: () => found },
     ).tiles.map((t) => ({ setRef: t.setRef, at: t.at ?? null, cacheId: t.cacheId }))
-  return { order, texts, tries: TRIES, nowhere, guest, tiles: { found: tilesUnder(guest.out), other: tilesUnder(undefined) } }
+  return { order, texts, tries: TRIES, nowhere, found, asFound, tiles: { found: tilesUnder(found.out), other: tilesUnder(undefined) } }
 })
 answer.errors = errors
 console.log(JSON.stringify(answer))
