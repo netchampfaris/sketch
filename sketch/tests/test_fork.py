@@ -99,7 +99,7 @@ class TestFork(IntegrationTestCase):
 		self.assertEqual(row["viewer_path"], f"/u/d2tforkread/{row['slug']}")
 
 	def test_forking_twice_makes_two_prototypes(self):
-		"""`prototype._free_slug` adds the suffix. A second fork must not
+		"""`prototype.free_slug` adds the suffix. A second fork must not
 		collide with the first, or the unique index refuses it."""
 		first = self.fork()
 		second = self.fork()

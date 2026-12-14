@@ -1,6 +1,6 @@
 # Sketch: context
 
-Sketch is hosted at `sketch.netchamp.dev`. Anyone signs up. Their own agent connects over MCP and writes high-fidelity frappe-ui prototypes. Sketch has no agent panel of its own.
+Sketch is hosted at `sketch.frappe.io`. Anyone signs up. Their own agent connects over MCP and writes high-fidelity frappe-ui prototypes. Sketch has no agent panel of its own.
 
 The wayfinder map for the MVP spec lives in `.scratch/sketch-mvp/map.md`.
 
@@ -12,7 +12,7 @@ The wayfinder map for the MVP spec lives in `.scratch/sketch-mvp/map.md`.
 - **Runtime**: the shared browser bundle (Vue, vue-router, frappe-ui, Tailwind, SFC compiler, TS stripper) that renders a Prototype. One Runtime per supported frappe-ui version. Each version has its own pinned build inputs in `runtime/versions/<version>/`, so a new version never changes an old one. `yarn runtime:add [version]` adds a version. See `runtime/README.md`.
 - **Pin**: the frappe-ui version a Prototype targets. Chosen at creation: the newest built Runtime, in version order. The owner can switch it to another installed version. A Prototype renders with the Runtime that matches its Pin. Keep every version that a Prototype pins: its Runtime must build on a fresh server. A retired version's Prototypes are moved to the newest one by a patch, which records the old Pin in `moved_from_pin` so the owner is told once.
 - **Check**: optional hosted rendering verification when the agent cannot use the user’s browser. Returns compile errors, console errors, and optional screenshots. It does not capture Thumbnails or test interactions.
-- **Username**: the unique, user-chosen name that prefixes every Prototype URL. `sketch.netchamp.dev/u/<username>/<slug>`. 3-30 characters, `[a-z0-9-]`, starts with a letter, lowercase. Chosen at signup and never changed, because it is in every public link.
+- **Username**: the unique, user-chosen name that prefixes every Prototype URL. `sketch.frappe.io/u/<username>/<slug>`. 3-30 characters, `[a-z0-9-]`, starts with a letter, lowercase. Chosen at signup and never changed, because it is in every public link.
 - **Slug**: the URL segment for one Prototype, derived from its name at creation and never changed. Unique per Username.
 - **Public**: an owner-set toggle. When on, anyone with the URL can view the Prototype read-only, without Sketch chrome.
 - **Comment**: words from a person on a Public Prototype, pinned to an element of the live page. Anyone signed in can start a thread, reply, edit and delete their own, and resolve their own threads; the owner can resolve or delete any, and can copy one into their notes ("Add to notes"). Comments are stored apart from notes and tweaks (`Sketch Comment`), so `get_annotations` never returns one and `clear_annotations` never removes one. A private Prototype hides them from everyone but the owner; they return if it is made public again.
@@ -23,9 +23,9 @@ The wayfinder map for the MVP spec lives in `.scratch/sketch-mvp/map.md`.
 
 ## Production
 
-`https://sketch.netchamp.dev` runs on Frappe Cloud v2: site
-`sketch.mumbai.frappe.cloud`, a pilot bench on its own VM.
-`sketch.netchamp.dev` is a pilot custom domain: a DNS-only CNAME to
+`https://sketch.frappe.io` is production; `sketch.netchamp.dev` redirects there.
+It runs on Frappe Cloud v2: site `sketch.mumbai.frappe.cloud`, a pilot bench on
+its own VM. The custom domain is DNS-only, a CNAME to
 `proxy.mumbai.frappe.cloud`, with a Let's Encrypt certificate on the VM. Forge
 is not in the path. `sketch-checkd` runs on that VM as
 a `systemctl --user` unit, outside pilot. Pilot installs the app from `main`
@@ -57,3 +57,10 @@ The tests read the port from the site config, so they never call port 8007.
 Without a server on 8017 the web tests skip and give the reason. `sketch-checkd`
 on port 8010 is shared by both sites. It takes the target URL and the `Host`
 header from the test, so it needs no change.
+
+A plain run reports no failures and no errors: what a case needs and cannot
+find, it skips and names. The browser cases need playwright and its Chromium,
+from `npm ci` in `checkd` (or `SKETCH_PLAYWRIGHT_ROOT` pointing at another
+`node_modules` that holds them, then `npx playwright install chromium`). The
+capture cases need `sketch-checkd` on 8010, and every case needs a built
+Runtime (`runtime/build-all.sh`).

@@ -218,8 +218,9 @@ def guard_editor_write(doc, role: str, entries: list[dict]) -> str | None:
 	by = editor_of(role)
 	if by:
 		sharing.check_paths(by, [e.get("path") for e in entries])
-		sharing.check_sources(entries)
+		# The quota first: it bounds what the tag check reads.
 		sharing.check_quota(doc.name, by, entries)
+		sharing.check_sources(entries)
 
 	return by
 

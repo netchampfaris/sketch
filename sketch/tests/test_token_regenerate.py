@@ -4,8 +4,8 @@
 """A dead token must stop reporting a live agent.
 
 `regenerate` wrote the new secret and left `last_used` where it was. Settings
-reads that field and prints "Last agent request: 2 minutes ago"
-(`frontend/src/pages/SettingsScreen.vue`), so the one screen a user opens to
+reads that field and prints "Last used 2 minutes ago"
+(`frontend/src/components/SettingsAgents.vue`), so the one place a user opens to
 fix a broken connection told them the connection was fine. Every agent holding
 the old token gets a 401 from `sketch.auth` the moment the row is rewritten
 (review 2.3).

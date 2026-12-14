@@ -23,7 +23,8 @@ import re
 
 from sketch import editor_variants, prototype_files, sharing, variant_default, versions
 
-FROM_ATTR = re.compile(r"""(\s+)from\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+#: The lookbehind starts at the first space of a run only, so a long run is read once.
+FROM_ATTR = re.compile(r"""(?<!\s)(\s+)from\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
 # ---------------------------------------------- the tag's prop (read and written in variant_default)
@@ -60,7 +61,7 @@ def relink_tags(source: str, set_name: str, fix) -> str:
 
 def with_from(source: str, parent: str | None) -> str:
 	"""`source` with its `<variant>` tag's `from` naming `parent`, or with no `from` when `parent` is None."""
-	tag = sharing.VARIANT_TAG.search(source)
+	tag = sharing.variant_tag(source)
 	attr = FROM_ATTR.search(tag.group(1))
 	at = tag.start(1)
 	if attr:
