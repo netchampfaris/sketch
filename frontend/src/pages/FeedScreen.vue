@@ -20,26 +20,46 @@
  * arrives that way gets the picker too, so the pick can be cleared. An owner
  * with nothing public is ignored and the page shows everyone.
  *
- * The cards come from `sketch.api.public_prototypes` and are the whole set:
- * the server sorts on a stat walk over every public tree, so a page size would
- * save nothing and would hide rows the page no longer has a line to admit to.
+ * The cards come from `sketch.api.public_prototypes` in batches of 24
+ * (`feed.ts`). The next batch loads on its own as the reader nears the end of
+ * the grid: no button, no page numbers, and nothing at the end of the list.
+ * The search and the owner picker filter on the server, over every public
+ * Prototype, not over the cards already loaded.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Avatar, Button, Combobox, Skeleton, TextInput } from 'frappe-ui'
+import { Avatar, Button, Combobox, TextInput } from 'frappe-ui'
 import FeedCard from '../components/FeedCard.vue'
+import FeedCardSkeleton from '../components/FeedCardSkeleton.vue'
 import FeedHero from '../components/FeedHero.vue'
-import { publicPrototypes, sessionSettled, signedIn } from '../store'
+import { sessionSettled, signedIn } from '../store'
+import {
+  feedFailed,
+  feedFilters,
+  feedItems,
+  feedLoadFailed,
+  feedLoadingMore,
+  feedOwners,
+  feedOwnersFailed,
+  feedOwnersSettled,
+  feedRestarting,
+  feedSettled,
+  hasMore,
+  key,
+  loadFeedOwners,
+  loadMoreFeed,
+  restartFeed,
+  retryFirst,
+  retryMore,
+} from '../feed'
 
-const items = computed(() => publicPrototypes.data ?? [])
+const items = computed(() => feedItems.value)
 
 /**
- * True until the first listing lands. It latches, and it is not a computed
- * over `publicPrototypes.loading`: `reload()` sets that flag back to true on
- * every call, so a computed would swap the grid for skeletons on a re-read.
+ * True until the first batch lands, and until the owner picker's list does too when this reader gets one, so the
+ * toolbar and the grid arrive together.
  */
-const settled = ref(false)
-const firstLoad = computed(() => !settled.value)
+const firstLoad = computed(() => !feedSettled.value || (wantsOwners.value && !feedOwnersSettled.value))
 
 /**
  * The front-door block, and when it is drawn.
@@ -54,22 +74,19 @@ const route = useRoute()
 const router = useRouter()
 const query = ref('')
 
-/** Owners of what is public, most prototypes first, with how many each has. */
-const owners = computed(() => {
-  const byName = new Map<string, { username: string; full_name: string; user_image: string; count: number }>()
-  for (const item of items.value) {
-    const known = byName.get(item.username)
-    if (known) known.count += 1
-    else byName.set(item.username, { ...item, count: 1 })
-  }
-  return [...byName.values()].sort((a, b) => b.count - a.count || a.full_name.localeCompare(b.full_name))
-})
+/** The owner the address names, as a username, before anyone has checked they have something public. */
+const addressOwner = computed(() => (typeof route.query.owner === 'string' ? route.query.owner : ''))
+
+/**
+ * The people list is read for a signed-in reader, who gets the picker, and for anyone whose address names an owner:
+ * it is what says whether that owner has anything public.
+ */
+const wantsOwners = computed(() => signedIn.value || Boolean(addressOwner.value))
 
 /** The owner the address names, when they have anything public. Anyone else in `?owner=` is ignored. */
-const picked = computed(() => {
-  const username = route.query.owner
-  return typeof username === 'string' ? (owners.value.find((one) => one.username === username) ?? null) : null
-})
+const picked = computed(() =>
+  addressOwner.value ? (feedOwners.value.find((one) => one.username === addressOwner.value) ?? null) : null,
+)
 
 const owner = computed(() => picked.value?.username ?? null)
 
@@ -85,11 +102,21 @@ watch(picked, (one) => {
 }, { immediate: true })
 
 /**
- * The toolbar shows whenever there is anything public, to a signed-in reader, and to a Guest who came with an owner
+ * The toolbar shows to a signed-in reader whenever there is anything public, and to a Guest who came with an owner
  * in the address. That Guest keeps it after clearing the pick, so it does not vanish under the pointer. Any other
- * signed-out visitor gets the hero and the grid only.
+ * signed-out visitor gets the hero and the grid only. "Anything public" is the owner list, not the cards on screen,
+ * so a search that matches nothing keeps its own search box.
+ *
+ * A first load that failed keeps the toolbar too: nobody knows yet whether anything is public, and the search is a way
+ * to try again. So does a people list that failed, with the picker disabled. `holdToolbar` keeps it through a retry,
+ * which clears the failure before its answer is in.
  */
-const showFilters = computed(() => items.value.length > 0 && (signedIn.value || cameWithOwner.value))
+const holdToolbar = ref(false)
+const showFilters = computed(
+  () =>
+    (signedIn.value || cameWithOwner.value) &&
+    (feedOwners.value.length > 0 || feedOwnersFailed.value || feedLoadFailed.value || holdToolbar.value),
+)
 
 const pickedCount = computed(() => {
   const count = picked.value?.count ?? 0
@@ -109,7 +136,7 @@ const pickerValue = computed<string>({
 
 const ownerOptions = computed(() => [
   { label: 'Created by', listLabel: 'Everyone', value: ANYONE },
-  ...owners.value.map((one) => ({
+  ...feedOwners.value.map((one) => ({
     label: one.full_name,
     value: one.username,
     username: one.username,
@@ -118,18 +145,14 @@ const ownerOptions = computed(() => [
   })),
 ])
 
-const needle = computed(() => (showFilters.value ? query.value.trim().toLowerCase() : ''))
-const visible = computed(() =>
-  items.value.filter(
-    (item) =>
-      (!owner.value || item.username === owner.value) && (!needle.value || item.title.toLowerCase().includes(needle.value)),
-  ),
-)
+/** The filters the grid answers right now: what was last sent, not what is being typed. */
+const filtered = computed(() => Boolean(feedFilters.value.search || feedFilters.value.owner))
 
 const nothingMatches = computed(() => {
-  const name = picked.value?.full_name
-  if (needle.value && name) return `No prototypes by ${name} match "${query.value.trim()}"`
-  if (needle.value) return `No prototypes match "${query.value.trim()}"`
+  const { search, owner: who } = feedFilters.value
+  const name = feedOwners.value.find((one) => one.username === who)?.full_name ?? who
+  if (search && who) return `No prototypes by ${name} match "${search}"`
+  if (search) return `No prototypes match "${search}"`
   return `No prototypes by ${name}`
 })
 
@@ -138,16 +161,119 @@ function clearFilters(): void {
   setOwner(null)
 }
 
-watch(
-  () => publicPrototypes.isFinished,
-  (done) => {
-    if (done) settled.value = true
-  },
-  { immediate: true },
-)
+/**
+ * Typing waits for a pause before it asks the server; picking an owner asks at once. Either starts again from the
+ * first batch. A Guest has no toolbar, so their search is always empty.
+ */
+const TYPING_MS = 300
+let typing: number | undefined
 
-onMounted(() => {
-  if (!publicPrototypes.isFinished) publicPrototypes.reload()
+function applyFilters(): void {
+  window.clearTimeout(typing)
+  const wanted = wantedFilters()
+  const shown = feedFilters.value
+  if (wanted.search === shown.search && wanted.owner === shown.owner && feedSettled.value) return
+  restartFeed(wanted).then(fillViewport)
+}
+
+function wantedFilters(): { search: string; owner: string | null } {
+  return { search: showFilters.value ? query.value.trim() : '', owner: owner.value }
+}
+
+watch(query, () => {
+  window.clearTimeout(typing)
+  typing = window.setTimeout(applyFilters, TYPING_MS)
+})
+watch(owner, applyFilters)
+
+// ------------------------------------------------------ the next batch
+// A sentinel under the grid. It enters the observer's box 600px before it
+// reaches the screen, which is when the next batch is asked for. The observer
+// only reports a change, so after each batch lands the sentinel is measured
+// again: a tall screen whose first 24 cards do not reach the bottom keeps
+// loading until they do, and the 24th card of an exact batch asks for nothing.
+//
+// The shell scrolls inside its own column (`App.vue`), not the window, so that
+// column is the observer's root: a margin on the window would be clipped by it.
+const AHEAD_PX = 600
+const sentinel = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | undefined
+
+function scroller(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) return node
+  }
+  return null
+}
+
+function nearEnd(): boolean {
+  const element = sentinel.value
+  if (!element) return false
+  const bottom = scroller(element)?.getBoundingClientRect().bottom ?? window.innerHeight
+  return element.getBoundingClientRect().top < bottom + AHEAD_PX
+}
+
+function observe(element: HTMLElement): void {
+  observer?.disconnect()
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) fillViewport()
+    },
+    { root: scroller(element), rootMargin: `0px 0px ${AHEAD_PX}px 0px` },
+  )
+  observer.observe(element)
+}
+
+async function fillViewport(): Promise<void> {
+  await nextTick()
+  // One caller loads at a time; any other returns at once and leaves the loop to it.
+  while (hasMore() && !feedLoadingMore.value && !feedRestarting.value && nearEnd()) {
+    await loadMoreFeed()
+    await nextTick()
+  }
+}
+
+watch(sentinel, (element) => {
+  if (element) observe(element)
+  else observer?.disconnect()
+})
+
+async function tryAgain(): Promise<void> {
+  await retryMore()
+  await fillViewport()
+}
+
+async function tryFirstAgain(): Promise<void> {
+  holdToolbar.value = showFilters.value
+  try {
+    await retryFirst()
+  } finally {
+    holdToolbar.value = false
+  }
+  await fillViewport()
+}
+
+onMounted(async () => {
+  if (sentinel.value) observe(sentinel.value)
+  // The people list runs beside the first batch, except when the address names an owner: that batch is filtered by
+  // them, so it waits to learn whether they have anything public.
+  const people = wantsOwners.value ? loadFeedOwners() : undefined
+  if (addressOwner.value) await people
+  // Back on the screen with the filters the address names: what was loaded stays when it answers the same ones.
+  const wanted = wantedFilters()
+  if (!feedSettled.value || wanted.search !== feedFilters.value.search || wanted.owner !== feedFilters.value.owner)
+    restartFeed(wanted).then(fillViewport)
+  else fillViewport()
+})
+
+onUnmounted(() => {
+  observer?.disconnect()
+  window.clearTimeout(typing)
+})
+
+// The session can answer after the screen mounts, and a reader who turns out to be signed in gets the picker's list.
+watch(signedIn, (yes) => {
+  if (yes && !feedOwnersSettled.value) loadFeedOwners()
 })
 </script>
 
@@ -174,6 +300,7 @@ onMounted(() => {
       </TextInput>
       <Combobox
         v-model="pickerValue"
+        :disabled="feedOwnersFailed"
         class="w-full sm:w-52"
         :class="owner ? '' : '!text-ink-gray-4'"
         :options="ownerOptions"
@@ -210,22 +337,36 @@ onMounted(() => {
       </div>
     </div>
 
-    <!--
-      The placeholder repeats the loaded card's own height and margin classes
-      and replaces only the text, so the grid does not resize when the rows
-      arrive. The blocks match FeedCard.vue one for one: the picture, then the
-      `h-7` and `h-5` rows. Change a row here only with the matching row there.
-    -->
+    <!-- The first batch's placeholders. FeedCardSkeleton matches FeedCard.vue row for row. -->
     <div v-if="firstLoad" class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-      <div v-for="n in 4" :key="n">
-        <Skeleton class="aspect-[16/10] w-full rounded-6" />
-        <div class="mt-3 flex h-7 items-center"><Skeleton class="h-4 w-40" /></div>
-        <div class="flex h-5 items-center"><Skeleton class="h-3.5 w-56" /></div>
+      <FeedCardSkeleton v-for="n in 4" :key="n" />
+    </div>
+
+    <!--
+      The first batch failed, on arrival or for new filters. The empty state's own contents, in a dashed box where the
+      grid would start, so it sits under the toolbar instead of floating: the grid's edges, the thumbnail's radius, no
+      fill.
+    -->
+    <div
+      v-else-if="feedLoadFailed"
+      class="flex flex-col items-center justify-center gap-3 rounded-6 border border-dashed border-outline-gray-2 px-4 py-12 text-center sm:py-16"
+      role="alert"
+    >
+      <span
+        class="grid size-12 place-items-center rounded-full bg-surface-gray-2 text-ink-gray-5"
+      >
+        <span class="lucide-cloud-off size-6" aria-hidden="true" />
+      </span>
+      <!-- The title and its line read as one block: 4px apart. The button sits 16px under the line. -->
+      <div class="flex flex-col items-center gap-1">
+        <p class="text-base-medium text-ink-gray-8">Couldn't load public prototypes</p>
+        <p class="max-w-sm text-p-sm text-ink-gray-5">Check your connection and try again.</p>
       </div>
+      <Button class="mt-1" label="Try again" variant="subtle" @click="tryFirstAgain" />
     </div>
 
     <div
-      v-else-if="!items.length"
+      v-else-if="!items.length && !filtered"
       class="flex flex-col items-center justify-center gap-3 py-16 text-center"
     >
       <span
@@ -240,7 +381,7 @@ onMounted(() => {
     </div>
 
     <div
-      v-else-if="!visible.length"
+      v-else-if="!items.length"
       class="flex flex-col items-center justify-center gap-3 py-16 text-center"
     >
       <p class="text-base-medium text-ink-gray-8">{{ nothingMatches }}</p>
@@ -251,12 +392,29 @@ onMounted(() => {
       The same grid as the gallery: one column on a phone, two from md, three
       from lg, four from 2xl, in the shell's 1240px column.
     -->
-    <div v-else class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-      <FeedCard
-        v-for="item in visible"
-        :key="`${item.username}/${item.slug}`"
-        :prototype="item"
-      />
-    </div>
+    <template v-else>
+      <div v-if="items.length || feedLoadingMore" class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <FeedCard v-for="item in items" :key="key(item)" :prototype="item" />
+        <!--
+          The next batch on its way: the card's own shape, no spinner and no words. Twelve, because a batch of 24 ends
+          on a full row and twelve fills whole rows at one, two, three and four columns.
+        -->
+        <template v-if="feedLoadingMore">
+          <FeedCardSkeleton v-for="n in 12" :key="`more-${n}`" />
+        </template>
+      </div>
+
+      <!--
+        A later batch that failed keeps every card above it. One quiet row, at the
+        end of the list, where the next cards would have been.
+      -->
+      <div v-if="feedFailed" class="flex items-center justify-center gap-3 py-8" role="status">
+        <p class="text-p-sm text-ink-gray-5">Couldn't load more</p>
+        <Button label="Try again" theme="gray" variant="subtle" @click="tryAgain" />
+      </div>
+
+      <!-- What the observer watches. Nothing is drawn at the end of the list. -->
+      <div ref="sentinel" aria-hidden="true" />
+    </template>
   </div>
 </template>
