@@ -104,7 +104,7 @@ try {
 		await context.close()
 	}
 
-	// ---- Owns one, nothing shared: no tabs, and a stale ?tab=shared shows their own
+	// ---- Owns one, nothing shared: the tabs still show, and ?tab=shared opens Shared's empty state
 	{
 		const { context, page } = await open(ownOnlySid)
 		answer.ownOnlyStaleShared = await load(page, '?tab=shared')
