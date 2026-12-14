@@ -91,7 +91,8 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
       seen.add(row)
       continue
     }
-    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name))
+    // Listed once for every lens, so it is not looked for under other demo values (`now` null).
+    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name), null)
     if (found === 'closed') return out
     for (const s of found?.sets ?? []) listOn(page.sets, { ...drawnSet(s, found!.snap, scope), hidden: { ...hidden, how: found!.how } })
   }
@@ -146,7 +147,7 @@ async function ladder(
   hidden: NonNullable<PageSet['hidden']>,
   render: Render,
   match: (s: RegInfo['sets'][number]) => boolean,
-  now?: Now,
+  now: Now | null,
 ) {
   type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string; demo?: Demo }
   const draw = async (at: string, how: How, demo?: Demo): Promise<Found | 'closed' | Snap> => {
@@ -169,7 +170,7 @@ async function ladder(
   // most TRIES renders: a page drawn for a guest, or for a person with data, beats the tag drawn on its own.
   let left = TRIES
   search: for (const demo of now ? candidates(states, now) : []) {
-    for (const at of [path, ...(hidden.others ?? [])]) {
+    for (const at of [path, ...hidden.others]) {
       if (left-- <= 0) break search
       const r = await draw(at, {}, demo)
       if (done(r)) return r

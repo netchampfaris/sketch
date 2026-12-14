@@ -52,7 +52,7 @@ export type PageSet = {
   tag: string
   also: { path: string; slug: string }[]
   drawn: { at: string; key: string; label: string }
-  hidden?: { tag: Tag; reached: boolean; unvisited: boolean; how?: How; others?: string[] }
+  hidden?: { tag: Tag; reached: boolean; unvisited: boolean; how?: How; others: string[] }
 }
 // A set's id in its tiles' render (state.ts setId).
 export const refOf = (s: PageSet) => idOf(s.drawn.at, s.drawn.key)
