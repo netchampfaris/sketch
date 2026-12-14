@@ -20,10 +20,6 @@
 #}
 {% extends "sketch/templates/sketch_page.html" %}
 
-{% block bar_actions %}
-<a class="sk-btn sk-btn--ghost sk-btn--sm text-base" href="/about">About</a>
-{% endblock %}
-
 {% block sketch_content %}
 <section class="sk-narrow">
 	<h1 class="text-2xl-semibold">{{ (reason or "Sign in") | e }}</h1>
