@@ -3,7 +3,7 @@
  *
  * Two screens watch server state that only the agent changes: the gallery
  * waits for the first Prototype (`PrototypesScreen.vue`) and Settings waits
- * for the first /mcp request (`SettingsScreen.vue`). They had two different
+ * for the first /mcp request (`SettingsAgents.vue`). They had two different
  * loops with two different intervals, two backoff rules (one of them none)
  * and two visibility APIs. This is the one loop.
  *
