@@ -191,6 +191,18 @@ class TestAgentsObserve(IntegrationTestCase):
 		self.assertEqual(agents.rows(self.user, None), [])
 
 
+class TestAgentsOutliveNoUser(IntegrationTestCase):
+	def test_deleting_a_user_deletes_their_agents(self):
+		user = utils.make_user("agtd", "d2tagtd")
+		self.addCleanup(utils.drop_user, user)
+		agents.observe(user, initialize("claude-code"), CLAUDE_UA)
+
+		frappe.delete_doc("User", user, force=True, ignore_permissions=True)
+
+		self.assertEqual(frappe.db.count("Sketch Agent", {"user": user}), 0)
+		self.assertIsNone(frappe.cache.get_value(agents._last_key(user)))
+
+
 class TestAgentsLive(IntegrationTestCase):
 	"""The auth hook records a real token request, and Settings shows only your own rows."""
 

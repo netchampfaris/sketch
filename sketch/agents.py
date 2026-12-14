@@ -113,6 +113,11 @@ def clear(user: str) -> None:
 	frappe.cache.delete_keys(_hint_prefix(user))
 
 
+def on_user_trash(doc, method=None) -> None:
+	"""A deleted user's agents go with them, so an account made later on the same email starts empty."""
+	clear(doc.name)
+
+
 def _named_client(body) -> tuple[str | None, str | None]:
 	"""The client name and version this message states, or (None, None)."""
 	try:
