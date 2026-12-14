@@ -112,6 +112,7 @@ def _forget(root: str) -> None:
 	for name in variant_order.naming(root):
 		_keep(name)
 		variant_order.forget(name, [path for path in variant_order.first_held(name) if path.startswith(root)])
+	badges.forget_folder(root)
 
 
 def move_left_behind(name: str) -> list:

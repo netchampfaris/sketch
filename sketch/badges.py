@@ -10,7 +10,7 @@ mark on a thread.
 
 What a person has seen is kept on the server, per Prototype (`Sketch Seen`, written by
 `mark`; its "Removed" kind is written by `sketch.shared_list`; `moved` carries a variant's
-rows to its new path when its file moves):
+rows to its new path when its file moves, and `forget_folder` drops a departed person's):
 
 - **A variant** is seen once the person has opened its set, or its row in the Demo card.
   When it was made comes from `Sketch Variant Stamp`, written when an agent adds a file
@@ -100,6 +100,13 @@ def moved(name: str, old: str, new: str) -> None:
 	frappe.db.set_value(STAMP, {"prototype": name, "path": old}, "path", new, update_modified=False)
 	frappe.db.delete(SEEN, {"prototype": name, "kind": "Variant", "item": now})
 	frappe.db.set_value(SEEN, {"prototype": name, "kind": "Variant", "item": was}, "item", now, update_modified=False)
+
+
+def forget_folder(root: str) -> None:
+	"""A deleted or merged person's folder `root` is forgotten: no stamp or seen row of a file in it stays for the next holder."""
+	option = root[len("src/variants/") :]
+	frappe.db.delete(STAMP, {"path": ["like", f"{root}%"]})
+	frappe.db.delete(SEEN, {"kind": "Variant", "item": ["like", f"{option}%"]})
 
 
 # -------------------------------------------------------------------- reading

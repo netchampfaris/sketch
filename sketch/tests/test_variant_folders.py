@@ -417,6 +417,9 @@ class TestTheNextHolder(FolderCase):
 		self.assertIn("d2tvfgone", sharing.credited(self.doc.name, tree(self.doc), {})[0])
 		extras = variant_order.first_seen(self.doc.name)["extras"]
 		self.assertNotIn("@d2tvfgone/roomy", extras)
+		self.assertFalse(
+			frappe.get_all(badges.STAMP, filters={"path": ["like", "src/variants/@d2tvfgone/compact%"]})
+		)
 
 	def test_the_new_holders_own_file_of_the_same_name_is_theirs_on_undo_and_restore(self):
 		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
