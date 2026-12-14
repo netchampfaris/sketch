@@ -563,12 +563,15 @@ def _set_pending(name: str, changes: list[dict]) -> None:
 
 
 def _check_restored_tree(name: str, target: dict, current: dict, kept: int) -> None:
-	"""Refuse a restore whose tree breaks the tree quotas.
+	"""Refuse a restore whose tree breaks the tree quotas (`prototype_files.check_tree`).
 
 	The version passed them when it was written, but a restore also keeps the
 	editor files added since (`keep_newer_editor_files`), and that union was
 	never measured. `snapshots.apply` writes without a preflight, and a tree
 	over its quotas refuses every later write, an overwrite included.
+
+	A file is measured as the restore leaves it: the copy on disk when the
+	restore keeps it as it is, the version's bytes when it writes them.
 	"""
 	from sketch import prototype_files
 
@@ -577,22 +580,26 @@ def _check_restored_tree(name: str, target: dict, current: dict, kept: int) -> N
 			return os.path.getsize(prototype_files.safe_join(name, path))
 		return len(snapshots.read_blob(name, sha))
 
-	if len(target) > prototype_files.MAX_TREE_FILES:
-		frappe.throw(
-			frappe._(
+	def refusal(kind: str, count: int, cap: int) -> str:
+		if kind == "files":
+			message = frappe._(
 				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} files, more than {2}. Delete some files, then restore again."
-			).format(kept, len(target), prototype_files.MAX_TREE_FILES),
-			frappe.ValidationError,
-		)
-
-	total = sum(size(path, sha) for path, sha in target.items())
-	if total > prototype_files.MAX_TREE_BYTES:
-		frappe.throw(
-			frappe._(
+			)
+		elif kind == "bytes":
+			message = frappe._(
 				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} bytes, more than {2}. Delete some files, then restore again."
-			).format(kept, total, prototype_files.MAX_TREE_BYTES),
-			frappe.ValidationError,
-		)
+			)
+		else:
+			message = frappe._(
+				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} folders, more than {2}. Delete some files, then restore again."
+			)
+		return message.format(kept, count, cap)
+
+	prototype_files.check_tree(
+		{path: size(path, sha) for path, sha in target.items()},
+		prototype_files.folders_of(target),
+		refusal,
+	)
 
 
 def keep_newer_editor_files(current: dict, target: dict) -> dict:

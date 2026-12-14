@@ -354,23 +354,6 @@ def preflight(name: str, incoming: list[dict]) -> None:
 	for entry in incoming:
 		projected[entry["absolute"]] = entry["bytes"]
 
-	if len(projected) > MAX_TREE_FILES:
-		frappe.throw(
-			frappe._("This prototype holds at most {0} files. Delete one before you add another.").format(
-				MAX_TREE_FILES
-			),
-			frappe.ValidationError,
-		)
-
-	total = sum(projected.values())
-	if total > MAX_TREE_BYTES:
-		frappe.throw(
-			frappe._("This prototype holds at most {0} bytes. This write would make it {1}.").format(
-				MAX_TREE_BYTES, total
-			),
-			frappe.ValidationError,
-		)
-
 	base = os.path.realpath(prototype_dir(name))
 	directories = {os.path.realpath(absolute) for absolute in _walk_dirs(name)}
 	for entry in incoming:
@@ -380,13 +363,45 @@ def preflight(name: str, incoming: list[dict]) -> None:
 			directories.add(parent)
 			parent = os.path.dirname(parent)
 
-	if len(directories) > MAX_TREE_DIRS:
-		frappe.throw(
-			frappe._("This prototype holds at most {0} folders. This write would make it {1}.").format(
-				MAX_TREE_DIRS, len(directories)
-			),
-			frappe.ValidationError,
-		)
+	check_tree(projected, directories)
+
+
+def check_tree(files: dict, directories: set, refusal=None) -> None:
+	"""Refuse a tree past `MAX_TREE_FILES`, `MAX_TREE_BYTES` or `MAX_TREE_DIRS`.
+
+	`files` is {file: bytes} and `directories` every folder, the root not counted, both
+	as the tree would be once the step is done. A write projects them from the disk
+	(`preflight`), a restore from the version it puts back (`versions.restore`).
+	`refusal(kind, count, cap)` words the message, `kind` being "files", "bytes" or
+	"folders"; a write's own words by default.
+	"""
+	for kind, count, cap in (
+		("files", len(files), MAX_TREE_FILES),
+		("bytes", sum(files.values()), MAX_TREE_BYTES),
+		("folders", len(directories), MAX_TREE_DIRS),
+	):
+		if count > cap:
+			frappe.throw((refusal or _write_refusal)(kind, count, cap), frappe.ValidationError)
+
+
+def _write_refusal(kind: str, count: int, cap: int) -> str:
+	if kind == "files":
+		return frappe._("This prototype holds at most {0} files. Delete one before you add another.").format(cap)
+	if kind == "bytes":
+		return frappe._("This prototype holds at most {0} bytes. This write would make it {1}.").format(cap, count)
+	return frappe._("This prototype holds at most {0} folders. This write would make it {1}.").format(cap, count)
+
+
+def folders_of(paths) -> set[str]:
+	"""Every folder these tree paths sit in, the root not counted: what `os.makedirs` would make for them."""
+	found = set()
+	for path in paths:
+		parent = posixpath.dirname(path)
+		while parent and parent not in found:
+			found.add(parent)
+			parent = posixpath.dirname(parent)
+
+	return found
 
 
 def write_files(name: str, files: list[dict]) -> list[str]:

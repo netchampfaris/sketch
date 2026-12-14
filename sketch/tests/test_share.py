@@ -786,6 +786,22 @@ class TestRestore(ShareCase):
 			self.assertEqual(len(self.tree()), held, "nothing was written")
 			self.ok(self.agent(self.owner, "edit_file", path="src/App.vue", old_string="RouterView", new_string="RouterView "))
 
+	def test_a_restore_that_would_go_past_the_folder_cap_with_the_editors_files_is_refused(self):
+		self.ok(self.agent(self.owner, "write_files", files=[{"path": "src/extra/one.vue", "content": "<template>e</template>"}]))
+		self.ok(self.agent(self.owner, "commit", prompt="start"))
+		v1 = versions.history(self.doc.name)[0]["sequence"]
+		self.ok(self.agent(self.owner, "delete_file", path="src/extra/one.vue"))
+		self.ok(self.agent(self.owner, "commit", prompt="room for one folder"))
+		self.add_variant()
+		held = len(prototype_files.folders_of(self.tree()))
+		with patch.object(prototype_files, "MAX_TREE_DIRS", held):
+			with set_user(self.owner), self.assertRaisesRegex(
+				frappe.ValidationError, f"keeps the 1 files invited editors added since, so the prototype would hold {held + 1} folders"
+			):
+				api.restore_version(self.doc.slug, v1)
+
+		self.assertNotIn("src/extra/one.vue", self.tree(), "nothing was written")
+
 	def _first(self):
 		self.ok(self.agent(self.owner, "write_files", files=[{"path": "src/extra.vue", "content": "<template>e</template>"}]))
 		return self.ok(self.agent(self.owner, "commit", prompt="start"))
