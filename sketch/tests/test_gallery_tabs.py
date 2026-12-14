@@ -136,7 +136,9 @@ class TestGalleryTabs(IntegrationTestCase):
 	def test_with_nothing_shared_the_tabs_still_show_and_open_on_mine(self):
 		d = self.answer["ownOnlyDefault"]
 		self.assertEqual(d["tabs"], ["All 1", "Mine 1", "Shared 0"], self.say())
-		self.assertEqual((d["search"], d["selected"], d["cards"], d["empty"]), ("", "Mine", 1, ""), self.say())
+		self.assertEqual(
+			(d["search"], d["selected"], d["cards"], d["empty"]), ("", "Mine", 1, ""), self.say()
+		)
 
 	def test_tab_shared_with_nothing_shared_says_what_will_show_there(self):
 		d = self.answer["ownOnlyStaleShared"]

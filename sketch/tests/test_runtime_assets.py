@@ -147,7 +147,9 @@ class TestAssetPath(IntegrationTestCase):
 
 		self.assertIsNotNone(path)
 		# `asset_path` answers the resolved path, and the folder may be a link to a build elsewhere.
-		self.assertTrue(path.startswith(os.path.realpath(frappe.get_app_path("sketch", "public", "runtimes")) + os.sep))
+		self.assertTrue(
+			path.startswith(os.path.realpath(frappe.get_app_path("sketch", "public", "runtimes")) + os.sep)
+		)
 
 	def test_every_way_out_of_the_folder_is_none(self):
 		for pin, filename in (
