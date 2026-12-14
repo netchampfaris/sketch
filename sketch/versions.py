@@ -67,6 +67,43 @@ def lock(name: str) -> None:
 	frappe.db.get_value(PROTOTYPE, name, "name", for_update=True)
 
 
+def count_fresh(doctype: str, **filters) -> int:
+	"""How many rows match, counting every row committed before this read.
+
+	For a cap checked under a lock. A plain count reads the snapshot this
+	request took at its first read (MariaDB's repeatable read), so after waiting
+	on a lock it still misses the row the lock's holder just committed. A
+	locking read reads the newest rows.
+
+	Call it after inserting the new row, and refuse when the count is over the
+	cap. The locking read also locks the gap after the last match, up to the
+	next owner's (or Prototype's) first row. Counted before the insert, two
+	neighbours each held that gap and then each inserted into it, and MariaDB
+	killed one with a deadlock. Counted after, nobody inserts into a gap after
+	locking one.
+	"""
+	table = frappe.qb.DocType(doctype)
+	query = frappe.qb.from_(table).select(table.name).for_update()
+	for field, value in filters.items():
+		query = query.where(table[field] == value)
+
+	return len(query.run())
+
+
+def refuse_past(savepoint: str, cap: int, message: str, doctype: str, **filters) -> None:
+	"""The end of a cap: the caller took a lock, opened `savepoint` and inserted the new row.
+
+	Counts with `count_fresh`. Over `cap`, rolls back to `savepoint` and throws
+	`message` as a ValidationError, so the refused row is gone whoever catches
+	it. Otherwise releases the savepoint.
+	"""
+	if count_fresh(doctype, **filters) > cap:
+		frappe.db.rollback(save_point=savepoint)
+		frappe.throw(message, frappe.ValidationError)
+
+	frappe.db.release_savepoint(savepoint)
+
+
 def note(name: str, path: str, action: str, by: str | None = None) -> None:
 	"""Fold one change into the pending list of this Prototype.
 

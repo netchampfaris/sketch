@@ -11,7 +11,6 @@ import { call, toast, useCall } from 'frappe-ui'
 import type {
   AgentToken,
   Prototype,
-  PublicPrototype,
   SharedPrototype,
   SketchSession,
 } from './types'
@@ -119,18 +118,6 @@ async function undoRemoval(name: string, removed: Promise<boolean>): Promise<voi
   await reloadShared()
   removingShared.value.delete(name)
 }
-
-/**
- * The /feed listing: every public Prototype on the site, newest first.
- *
- * `allow_guest` on the server, so this is the one read here that answers with
- * no session. `initialData` keeps the grid a grid while it loads.
- */
-export const publicPrototypes = useCall<PublicPrototype[]>({
-  url: method('public_prototypes'),
-  immediate: false,
-  initialData: [],
-})
 
 /**
  * True once the boot session read has answered, either way.

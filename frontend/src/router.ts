@@ -35,13 +35,23 @@ if (spaPath !== path) {
 // server sends the Guest away before the bundle loads. `hooks.py`
 // `website_route_rules` has to name every route here, public or not, or a
 // direct load of it is a 404.
+const PrototypesScreen = () => import('./pages/PrototypesScreen.vue')
+
 export const router = createRouter({
   history: createWebHistory('/'),
   routes: [
     {
       path: '/',
       name: 'Prototypes',
-      component: () => import('./pages/PrototypesScreen.vue'),
+      component: PrototypesScreen,
+    },
+    // The gallery with the Settings dialog open over it (`AppSettings.vue`). The same component, so closing the dialog
+    // and going back to / keeps the screen instead of drawing it again. Not an `alias`: the router reads an alias and
+    // its path as one location, and refuses to move from /settings to / at all.
+    {
+      path: '/settings',
+      name: 'Settings',
+      component: PrototypesScreen,
     },
     {
       path: '/feed',
@@ -54,11 +64,6 @@ export const router = createRouter({
       name: 'About',
       component: () => import('./pages/AboutScreen.vue'),
       meta: { public: true },
-    },
-    {
-      path: '/settings',
-      name: 'Settings',
-      component: () => import('./pages/SettingsScreen.vue'),
     },
   ],
 })

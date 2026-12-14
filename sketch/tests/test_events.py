@@ -49,6 +49,8 @@ class TestEvents(IntegrationTestCase):
 		# A leftover buffer from another case would be flushed into this one.
 		events._buffer()[:] = []
 		setattr(frappe.local, events.BUFFER_FULL, False)
+		# So would a spent `auth_failed` allowance (`sketch.mcp.http.error_response`).
+		frappe.cache().delete_keys("sketch-throttle")
 
 	def drop_rows(self) -> None:
 		frappe.db.delete("Sketch Event", {"user": self.user})
@@ -180,6 +182,20 @@ class TestEvents(IntegrationTestCase):
 		)
 		self.assertEqual(response.status_code, 401, response.text[:400])
 		self.assertEqual(self.count("invalid_token"), before + 1)
+
+	def test_a_loop_of_refusals_writes_a_bounded_number_of_rows(self):
+		"""Every refused `/mcp` request wrote and committed a row: a loop wrote about 100 a second, kept 90 days."""
+		from sketch.mcp import http
+
+		frappe.local.request_ip = "203.0.113.9"
+		self.addCleanup(setattr, frappe.local, "request_ip", None)
+		for _ in range(http.AUTH_FAILED_ROWS_PER_CLIENT + 5):
+			self.assertEqual(http.error_response("no_credentials").status_code, 401)
+
+		self.assertEqual(
+			sum(1 for row in events._buffer() if row["event"] == events.AUTH_FAILED),
+			http.AUTH_FAILED_ROWS_PER_CLIENT,
+		)
 
 	def count(self, detail: str) -> int:
 		"""Rows for one auth failure, read past this connection's snapshot.
