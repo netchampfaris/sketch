@@ -343,7 +343,9 @@ export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
 
   let cols = 1
   if (!ctx.phone) {
-    if (isSet) cols = Math.max(1, Math.min(n, Math.round(ctx.vp.w / 400)))
+    // A set zoomed to part of its page (zoom.ts) can be as wide as the page: as many columns as fit at its own width, so
+    // its tiles stay readable rather than shrink to fit in a row.
+    if (isSet) cols = Math.max(1, Math.min(n, Math.round(ctx.vp.w / Math.max(400, descs[0].zoom?.w ?? 0))))
     else {
       // The column count that lets the whole grid fit at the largest zoom.
       let bestZ = -1
