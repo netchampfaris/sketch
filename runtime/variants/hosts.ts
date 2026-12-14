@@ -172,11 +172,18 @@ export async function searchDemos(at: string, first: string, other: string, stat
     const b = await draw(at, other, demo)
     if (!a || !b) return 'closed' as const
     if (!a.paint || !b.paint || a.error || b.error) continue
-    // Out of renders, the first drawn again paints nothing, and tells nothing.
-    const again = (path: string, value: string) => (budget.left-- > 0 ? draw(path, value, demo) : Promise.resolve(errorSnap('No renders left')))
+    // The first drawn again keeps one render back: under the value found, the canvas draws the first again once every
+    // option drew, to settle their crop (Canvas.vue settleZoom). Out of renders, it paints nothing, and tells nothing.
+    const again = (path: string, value: string) => {
+      if (budget.left < 2) return Promise.resolve(errorSnap('No renders left'))
+      budget.left--
+      return draw(path, value, demo)
+    }
     const zoom = await zoomOn(at, [first, other], [a, b], again)
     if (zoom === 'closed') return zoom
-    if (zoom && zoom !== 'same') return { demo, snaps: [a, b] }
+    if (!zoom || zoom === 'same') continue
+    if (zoom !== 'own') budget.left--
+    return { demo, snaps: [a, b] }
   }
   return null
 }
