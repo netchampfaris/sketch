@@ -268,7 +268,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 
 	def pruned_before_upgrade(self, sequence: int) -> None:
 		"""`sequence` and every version before it went in a prune from before first-seen kept times."""
-		variant_order.first_seen(self.doc.name)
+		variant_order.catch_up(self.doc.name)
 		self.forget_times()
 		frappe.db.delete(versions.VERSION, {"prototype": self.doc.name, "sequence": ["<=", sequence]})
 
@@ -339,7 +339,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 
 	def test_times_kept_before_they_were_recorded_are_filled_in_from_history(self):
 		sequence = self.commit_variant("d2tlcgone")
-		variant_order.first_seen(self.doc.name)
+		variant_order.catch_up(self.doc.name)
 		self.forget_times()
 
 		made = frappe.db.get_value(versions.VERSION, {"prototype": self.doc.name, "sequence": sequence}, "creation")

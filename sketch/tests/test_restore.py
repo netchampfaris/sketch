@@ -458,7 +458,7 @@ class TestRestore(IntegrationTestCase):
 		self.assertEqual(len(self.history()), 3)
 		self.assertGreater(dry["freed_bytes"], 0)
 		# A prune reads the versions it deletes into `first-seen.json` first; a Viewer load has done so already.
-		variant_order.first_seen(self.doc.name)
+		variant_order.catch_up(self.doc.name)
 		before = snapshots.usage(self.doc.name)
 		real = api.delete_versions(SLUG, second)
 		self.assertEqual(real, dry)

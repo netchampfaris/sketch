@@ -38,7 +38,7 @@ SHAPE = 1
 
 def first_seen(name: str) -> dict:
 	"""{"slots": {file: {set: {key: sequence}}}, "extras": {option: sequence}, "files": {file: sequence}}."""
-	state = _fold(name)
+	state = catch_up(name)
 	return {"slots": state["slots"], "extras": state["extras"], "files": state["files"]}
 
 
@@ -47,12 +47,15 @@ def first_held(name: str) -> dict:
 
 	None for a file whose first version was pruned before its time was kept.
 	"""
-	state = _fold(name)
+	state = catch_up(name)
 	return {path: state["files_at"].get(path) for path in state["files"]}
 
 
-def _fold(name: str) -> dict:
-	"""The kept state, with every version newer than the last one read folded in."""
+def catch_up(name: str) -> dict:
+	"""Fold every version newer than the last one read into `first-seen.json`, and write it. Returns the state.
+
+	A prune calls it before it deletes versions (`versions.prune`), so what they held is kept.
+	"""
 	state = _read(name)
 	rows = frappe.get_all(
 		versions.VERSION,

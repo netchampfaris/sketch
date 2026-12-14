@@ -511,7 +511,7 @@ def prune(doc, sequence: int, dry_run: bool = False) -> dict:
 	# each variant option, and says whose a teammate's folder is (`sharing.stale`).
 	from sketch import variant_order
 
-	variant_order.first_seen(doc.name)
+	variant_order.catch_up(doc.name)
 
 	# Rows go first and are committed, so a failure from here on leaves only
 	# orphan blobs, which the next prune clears. Never a row without its blobs.
