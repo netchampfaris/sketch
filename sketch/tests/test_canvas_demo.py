@@ -10,8 +10,8 @@ and `layout.ts`; no server is needed):
   time, its values in declared order, the one it has now skipped. A component state (`of`) is not tried.
 - The header names the value: "Viewed as Swarali", "Role: Guest".
 - A set no page drew is looked for on its page, then as it is on each other page that reaches its file (where a value
-  another lens found it under, now this lens's own, draws it), then under each value on those pages, at most six
-  renders. Found, the search returns all of it at once: the demo value, the page, and the set's id there.
+  another lens found it under, now this lens's own, draws it; a page the canvas already drew under this lens costs no
+  render), then under each value on its page and those pages, at most six renders. Found, the search returns all of it at once: the demo value, the page, and the set's id there.
 - Its tiles draw on that page under that value, and only under the lens it was found in: under another, they start over.
 
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
@@ -51,22 +51,17 @@ class TestCanvasDemo(IntegrationTestCase):
 		tried = [(d["demo"], d["path"]) for d in draws[1:]]
 		self.assertEqual(
 			tried,
-			[
-				(None, "/b"),
-				(None, "/c"),
-				*[("View as=Swarali", path) for path in ("/", "/b", "/c")],
-				("View as=Guest", "/"),
-			],
-			"the other pages that reach its file as they are, then each value on its page and those pages",
+			[(demo, path) for demo in ("View as=Swarali", "View as=Guest") for path in ("/", "/b", "/c")],
+			"each value on its page, then the other pages that reach its file; those pages as they are were drawn already",
 		)
 		self.assertEqual(self.answer["nowhere"]["out"], {"how": {"stuck": True}})
 
 	def test_found_under_a_demo_value_returns_all_of_it(self):
 		found = self.answer["found"]
-		self.assertEqual(found["draws"][-1], {"path": "/b", "around": False, "demo": "View as=Swarali"})
+		self.assertEqual(found["draws"][-1], {"path": "/b", "around": False, "demo": "View as=Guest"})
 		out = found["out"]
-		self.assertEqual(out["demo"], {"id": "::view-as", "label": "View as", "value": "Swarali"})
-		self.assertEqual(out["left"], 2, "what is left of six for the demo values tried on its options")
+		self.assertEqual(out["demo"], {"id": "::view-as", "label": "View as", "value": "Guest"})
+		self.assertEqual(out["left"], 1, "what is left of six for the demo values tried on its options")
 		self.assertEqual(out["at"], "/b")
 		self.assertEqual(out["drawn"], {"at": "/b", "key": "guest-home", "label": "Guest home"})
 		self.assertEqual(out["meta"]["id"], "/b::guest-home")
@@ -76,7 +71,7 @@ class TestCanvasDemo(IntegrationTestCase):
 		self.assertEqual({t["setRef"] for t in found}, {"/b::guest-home"})
 		self.assertEqual({t["at"] for t in found}, {"/b"})
 		self.assertTrue(
-			all(t["cacheId"].endswith("|::view-as=Swarali") for t in found),
+			all(t["cacheId"].endswith("|::view-as=Guest") for t in found),
 			"a drawing under the value is its own",
 		)
 		other = self.answer["tiles"]["other"]
@@ -91,3 +86,8 @@ class TestCanvasDemo(IntegrationTestCase):
 		)
 		self.assertEqual(as_found["out"]["at"], "/b")
 		self.assertNotIn("demo", as_found["out"])
+
+	def test_a_page_the_canvas_already_drew_under_this_lens_answers_without_a_render(self):
+		known = self.answer["known"]
+		self.assertEqual(known["draws"], [{"path": "/", "around": True, "demo": None}])
+		self.assertEqual(known["out"]["at"], "/b")
