@@ -10,8 +10,8 @@ export const CANT_UNDO = "This can't be undone."
 /** The sentences the dialog shows, in order. A sentence whose count is 0 is left out. */
 export function deleteAccountLines(preview: DeleteAccountPreview): string[] {
   const lines = [whatGoes(preview)]
-  if (preview.comments_elsewhere > 0 || preview.adopted_variants_elsewhere > 0) {
-    lines.push("Your comments and adopted variants on other people's prototypes stay, shown as Deleted user.")
+  if (preview.comments_elsewhere > 0 || preview.variants_elsewhere > 0) {
+    lines.push("Your comments and variants on other people's prototypes stay, shown as Deleted user.")
   }
   lines.push(CANT_UNDO)
   return lines

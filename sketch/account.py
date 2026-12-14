@@ -10,7 +10,8 @@ one an admin's delete runs (`sketch.user_hooks.on_trash` and `after_delete`):
 - their Prototypes go with everything in them, shared ones too;
 - their token, editor seats and read marks go;
 - their comments on other people's Prototypes stay, by "Deleted user";
-- a variant an owner adopted from them stays, by "Deleted user"; their others hide.
+- their variants on other people's Prototypes stay, by "Deleted user"
+  (`sketch.variant_folders.move_out`), adopted ones too.
 
 The User row goes, not a disabled copy: sign-in finds a person by email
 (`frappe.utils.oauth.get_user_record`), so only a deleted row lets the next GitHub
@@ -38,7 +39,7 @@ def preview(user: str) -> dict:
 	username = sharing.username_of(user)
 	owned = frappe.get_all(sharing.PROTOTYPE, filters={"owner": user}, pluck="name", limit_page_length=0)
 	guests = _guests(owned, user)
-	variants, adopted = _variants_elsewhere(user, username)
+	variants, adopted = _variants_elsewhere(user, username, owned)
 
 	return {
 		"username": username,
@@ -115,21 +116,23 @@ def _comments_elsewhere(username: str, owned: list[str]) -> int:
 	return frappe.db.count(comments.COMMENT, filters)
 
 
-def _variants_elsewhere(user: str, username: str) -> tuple[int, int]:
-	"""(every variant they added to a Prototype they are invited to, how many of those the owner adopted).
+def _variants_elsewhere(user: str, username: str, owned: list[str]) -> tuple[int, int]:
+	"""(their variants on other people's Prototypes, how many of those the owner adopted).
 
-	Read from the trees of the Prototypes they are invited to now. An owner who
-	removed them after adopting one keeps it, but it is not counted here: no index
-	says where a person's adopted variants are short of reading every tree.
+	Read from the trees that hold a folder of theirs (`variant_folders.holding`, a seat
+	or not) and the ones they are invited to now. A variant an owner adopted and then
+	took them off of, with no folder left, is not counted: no index says where it is
+	short of reading every registry.
 	"""
-	from sketch import editor_variants, prototype_files
+	from sketch import editor_variants, prototype_files, variant_folders
 
 	if not username:
 		return 0, 0
 
 	own_folder = sharing.folder(username)
+	places = (set(variant_folders.holding(username)) | set(sharing.shared_with(user))) - set(owned)
 	variants = adopted = 0
-	for name in sharing.shared_with(user):
+	for name in places:
 		paths = [row["path"] for row in prototype_files.list_files(name)]
 		variants += sum(1 for path in paths if path.startswith(own_folder) and path.endswith(".vue"))
 		# Only a registry that exists: reading a missing one leaves its error in the response's messages.

@@ -12,8 +12,10 @@ The rules this file holds:
   refused and deletes nothing.
 - Their Prototypes go, shared ones too, and no copy stays in Deleted Document.
   Their token, editor seats, uploaded photo and GitHub link go with the User row.
-- Their comments elsewhere stay, by "Deleted user" with a plain picture, and so does
-  a variant an owner adopted from them.
+- Their comments elsewhere stay, by "Deleted user" with a plain picture, and so do
+  their variants there: adopted ones, and ones still in their folder, which move to a
+  `-deleted-<n>` folder (`sketch.variant_folders.move_out`).
+- Their Sketch Agent rows go (`sketch.agents.on_user_trash`).
 - Every session of theirs is signed out, and /u/<username> is a 404.
 - Signing in with GitHub again makes a fresh, empty account.
 
@@ -29,7 +31,7 @@ import frappe
 from frappe.sessions import delete_session
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import account, api, comments, profile, prototype_files, sharing
+from sketch import account, agents, api, comments, profile, prototype_files, sharing
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
 from sketch.tests.test_profile import picture
@@ -144,6 +146,17 @@ class TestPreview(AccountCase):
 			},
 		)
 
+	def test_a_variant_left_in_a_prototype_they_were_taken_off_counts(self):
+		prototype_files.write_files(
+			self.host.name, [{"path": "src/variants/@d2tdamia/dense.vue", "content": VARIANT}]
+		)
+		frappe.db.delete(sharing.EDITOR, {"prototype": self.host.name, "user": self.mia})
+
+		with set_user(self.mia):
+			preview = api.delete_account_preview()
+
+		self.assertEqual((preview["variants_elsewhere"], preview["adopted_variants_elsewhere"]), (1, 0))
+
 
 class TestWhoMayDelete(AccountCase):
 	def test_a_guest_is_refused(self):
@@ -243,6 +256,16 @@ class TestWhatGoes(AccountCase):
 		self.assertFalse(os.path.exists(path))
 		self.assertFalse(frappe.db.exists("User Social Login", {"userid": GITHUB_ID}))
 
+	def test_their_agent_rows_go(self):
+		hello = {"jsonrpc": "2.0", "id": 0, "method": "initialize"}
+		hello["params"] = {"clientInfo": {"name": "claude-code", "version": "2.1.0"}}
+		agents.observe(self.mia, json.dumps(hello), "claude-cli/2.1.0")
+		self.assertEqual(frappe.db.count(agents.DOCTYPE, {"user": self.mia}), 1)
+
+		self.delete_mia()
+
+		self.assertEqual(frappe.db.count(agents.DOCTYPE, {"user": self.mia}), 0)
+
 	def upload_photo(self):
 		"""A photo uploaded the way Settings > Profile does it (`sketch.profile.upload_photo`)."""
 		profile.upload_photo(self.mia, picture("PNG"))
@@ -260,7 +283,7 @@ class TestWhatStays(AccountCase):
 
 		listed = next(t for t in comments.list_threads(self.host.name) if t["id"] == thread)
 		self.assertEqual(listed["text"], "Mia was here")
-		person = comments.people_in([listed])[comments.DELETED_AUTHOR]
+		person = comments.people_in([listed])[sharing.DELETED_AUTHOR]
 		self.assertEqual(
 			(listed["name"], person["name"], person["image"]), ("Deleted user", "Deleted user", "")
 		)
@@ -286,8 +309,21 @@ class TestWhatStays(AccountCase):
 		tree = prototype_files.read_tree(self.host.name)
 		self.assertIn("src/variants/adopted/compact.vue", tree)
 		authors, shown = sharing.credited(self.host.name, list(tree), registry)
-		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], comments.DELETED_AUTHOR)
-		self.assertEqual(authors[comments.DELETED_AUTHOR]["name"], "Deleted user")
+		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], sharing.DELETED_AUTHOR)
+		self.assertEqual(authors[sharing.DELETED_AUTHOR]["name"], "Deleted user")
+
+	def test_a_variant_still_in_their_folder_stays_as_a_suggestion(self):
+		prototype_files.write_files(
+			self.host.name, [{"path": "src/variants/@d2tdamia/dense.vue", "content": VARIANT}]
+		)
+
+		self.delete_mia()
+
+		tree = prototype_files.read_tree(self.host.name)
+		self.assertNotIn("src/variants/@d2tdamia/dense.vue", tree)
+		moved = [path for path in tree if path.endswith("/dense.vue")]
+		self.assertEqual(len(moved), 1)
+		self.assertTrue(sharing.is_deleted_folder(sharing.author_of_path(moved[0])), moved)
 
 
 class TestSigningInAgain(AccountCase):
@@ -319,7 +355,7 @@ class TestSigningInAgain(AccountCase):
 		self.assertEqual(frappe.db.count("Sketch Prototype", {"owner": self.mia}), 0)
 		self.assertFalse(frappe.db.exists("Sketch Token", {"user": self.mia}))
 		self.assertEqual(sharing.shared_with(self.mia), [])
-		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), comments.DELETED_AUTHOR)
+		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), sharing.DELETED_AUTHOR)
 		with set_user(self.mia):
 			self.assertEqual(api.delete_account_preview()["comments_elsewhere"], 0)
 

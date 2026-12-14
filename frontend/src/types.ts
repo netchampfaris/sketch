@@ -281,7 +281,7 @@ export interface DeleteAccountPreview {
   shared_people: number
   /** Their comments and replies on other people's prototypes. They stay, by "Deleted user". */
   comments_elsewhere: number
-  /** Their variants on prototypes they are invited to, and how many of those the owner adopted (those stay). */
+  /** Their variants on other people's prototypes, and how many of those the owner adopted. All of them stay. */
   variants_elsewhere: number
   adopted_variants_elsewhere: number
 }

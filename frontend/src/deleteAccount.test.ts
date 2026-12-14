@@ -24,7 +24,7 @@ test('every count fills its sentence', () => {
   const preview = { ...NOTHING, prototypes: 12, shared_prototypes: 3, shared_people: 5, comments_elsewhere: 4 }
   assert.deepEqual(deleteAccountLines(preview), [
     'This deletes your 12 prototypes, including 3 shared with 5 people, and your token.',
-    "Your comments and adopted variants on other people's prototypes stay, shown as Deleted user.",
+    "Your comments and variants on other people's prototypes stay, shown as Deleted user.",
     "This can't be undone.",
   ])
 })
@@ -38,9 +38,9 @@ test('nothing shared leaves the shared part out', () => {
   assert.equal(deleteAccountLines({ ...NOTHING, prototypes: 2 })[0], 'This deletes your 2 prototypes, and your token.')
 })
 
-test('an adopted variant alone keeps the stays sentence; a hidden one does not', () => {
+test('a variant alone keeps the stays sentence, adopted or not', () => {
+  assert.equal(deleteAccountLines({ ...NOTHING, variants_elsewhere: 2 }).length, 3)
   assert.equal(deleteAccountLines({ ...NOTHING, adopted_variants_elsewhere: 1, variants_elsewhere: 1 }).length, 3)
-  assert.equal(deleteAccountLines({ ...NOTHING, variants_elsewhere: 2 }).length, 2)
 })
 
 test('big counts read with a separator', () => {
