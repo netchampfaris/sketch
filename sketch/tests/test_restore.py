@@ -31,7 +31,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import api, prototype_files, snapshots, versions
+from sketch import api, prototype_files, snapshots, variant_order, versions
 from sketch.mcp import tools
 from sketch.tests import utils
 
@@ -109,9 +109,10 @@ class TestRestore(IntegrationTestCase):
 		return dict(snapshots._scan(self.doc.name))
 
 	def blobs(self) -> int:
+		"""The blobs in the store. It also keeps `first-seen.json` (sketch/variant_order.py), which is not one."""
 		count = 0
 		for _folder, _dirs, names in os.walk(snapshots.store_dir(self.doc.name)):
-			count += len(names)
+			count += sum(1 for name in names if snapshots._SHA.match(name))
 
 		return count
 
@@ -456,6 +457,8 @@ class TestRestore(IntegrationTestCase):
 		self.assertEqual(self.blobs(), blobs)
 		self.assertEqual(len(self.history()), 3)
 		self.assertGreater(dry["freed_bytes"], 0)
+		# A prune reads the versions it deletes into `first-seen.json` first; a Viewer load has done so already.
+		variant_order.first_seen(self.doc.name)
 		before = snapshots.usage(self.doc.name)
 		real = api.delete_versions(SLUG, second)
 		self.assertEqual(real, dry)

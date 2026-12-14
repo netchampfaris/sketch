@@ -15,7 +15,11 @@ It is all read from version history, so a Prototype made before this existed
 gets its places from the versions it already has. The result is kept in the
 snapshot store (`first-seen.json`), beside the blobs it was read from, and only
 versions newer than the last one read are read again. A place, once known, is
-never forgotten: a prune or a restore cannot move an option.
+never forgotten: a prune or a restore cannot move an option. A prune reads the
+versions it deletes first (`versions.prune`).
+
+Each file also keeps when its first version was made (`first_held`), which says
+whose a teammate's folder is (`sharing.stale`) after a prune has deleted that version.
 
 What no version holds yet (the agent wrote it and has not committed) has no
 place, and the Runtime puts it last.
@@ -34,25 +38,60 @@ SHAPE = 1
 
 def first_seen(name: str) -> dict:
 	"""{"slots": {file: {set: {key: sequence}}}, "extras": {option: sequence}, "files": {file: sequence}}."""
+	state = _fold(name)
+	return {"slots": state["slots"], "extras": state["extras"], "files": state["files"]}
+
+
+def first_held(name: str) -> dict:
+	"""{file: when the first version that held it was made}, for every file `first_seen` knows.
+
+	None for a file whose first version was pruned before its time was kept.
+	"""
+	state = _fold(name)
+	return {path: state["files_at"].get(path) for path in state["files"]}
+
+
+def _fold(name: str) -> dict:
+	"""The kept state, with every version newer than the last one read folded in."""
 	state = _read(name)
 	rows = frappe.get_all(
 		versions.VERSION,
 		filters={"prototype": name, "sequence": [">", state["upto"]]},
-		fields=["sequence", "manifest", "changes"],
+		fields=["sequence", "manifest", "changes", "creation"],
 		order_by="sequence asc",
 	)
-	if rows:
-		for row in rows:
-			filed = {
-				r.get("path") for r in versions._parse(row.changes) if r.get("action") != versions.DELETED
-			}
-			_read_version(name, state, row.sequence, versions._parse_manifest(row.manifest), filed)
+	for row in rows:
+		filed = {r.get("path") for r in versions._parse(row.changes) if r.get("action") != versions.DELETED}
+		_read_version(name, state, row.sequence, versions._parse_manifest(row.manifest), filed, row.creation)
+
+	timed = _time_files(name, state)
+	if rows or timed:
 		_write(name, state)
 
-	return {"slots": state["slots"], "extras": state["extras"], "files": state["files"]}
+	return state
 
 
-def _read_version(name: str, state: dict, sequence: int, manifest: dict, filed: set) -> None:
+def _time_files(name: str, state: dict) -> bool:
+	"""Give a time to each file read before times were kept, from its first version. Returns whether any changed."""
+	untimed = {path: sequence for path, sequence in state["files"].items() if path not in state["files_at"]}
+	if not untimed:
+		return False
+
+	made = dict(
+		frappe.get_all(
+			versions.VERSION,
+			filters={"prototype": name, "sequence": ["in", list(set(untimed.values()))]},
+			fields=["sequence", "creation"],
+			as_list=True,
+		)
+	)
+	for path, sequence in untimed.items():
+		state["files_at"][path] = str(made[sequence]) if sequence in made else None
+
+	return True
+
+
+def _read_version(name: str, state: dict, sequence: int, manifest: dict, filed: set, made=None) -> None:
 	"""Fold one version into `state`. A version stored before manifests existed only moves `upto`.
 
 	Only the files the version filed count: its manifest is the whole tree on disk, which holds what a
@@ -71,7 +110,10 @@ def _read_version(name: str, state: dict, sequence: int, manifest: dict, filed: 
 		if path not in filed:
 			continue
 
-		state["files"].setdefault(path, sequence)
+		if path not in state["files"]:
+			state["files"][path] = sequence
+			if made:
+				state.setdefault("files_at", {})[path] = str(made)
 		if editor_variants.is_variant_path(path):
 			moved = gone.get(sha)
 			origin = state["extras"].get(editor_variants.option_of(moved)) if moved else None
@@ -107,11 +149,13 @@ def _read(name: str) -> dict:
 		with open(_path(name), encoding="utf-8") as handle:
 			state = json.load(handle)
 		if isinstance(state, dict) and state.get("shape") == SHAPE:
+			# Kept from before times were: `_time_files` fills them in.
+			state.setdefault("files_at", {})
 			return state
 	except (OSError, ValueError):
 		pass
 
-	return {"shape": SHAPE, "upto": 0, "manifest": {}, "slots": {}, "extras": {}, "files": {}}
+	return {"shape": SHAPE, "upto": 0, "manifest": {}, "slots": {}, "extras": {}, "files": {}, "files_at": {}}
 
 
 def _write(name: str, state: dict) -> None:

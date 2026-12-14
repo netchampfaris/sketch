@@ -479,6 +479,12 @@ def prune(doc, sequence: int, dry_run: bool = False) -> dict:
 		freed = snapshots.collect(doc.name, _kept_blobs(doc.name, sequence), dry_run=True)
 		return {"deleted": deleted, "freed_bytes": freed}
 
+	# When each file first appeared is read from the versions that go, before they go: it places
+	# each variant option, and says whose a teammate's folder is (`sharing.stale`).
+	from sketch import variant_order
+
+	variant_order.first_seen(doc.name)
+
 	# Rows go first and are committed, so a failure from here on leaves only
 	# orphan blobs, which the next prune clears. Never a row without its blobs.
 	frappe.db.delete(VERSION, {"prototype": doc.name, "sequence": ["<=", sequence]})

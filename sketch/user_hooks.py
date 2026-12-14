@@ -170,7 +170,8 @@ def ensure_username(user: str) -> str:
 	is a 404. Core leaves a new System User blank when its first name is taken
 	(`User.validate_username`), and the Sketch rules above cover Sketch users only.
 	The username comes from the email's local part, fitted to the Sketch rules, with
-	-2, -3 and so on when it is taken. A username that is already set is never changed.
+	-2, -3 and so on when it is taken or Sketch's rows still name it (`is_named`). A
+	username that is already set is never changed.
 
 	The caller holds the User row (`sketch.prototype.hold_room`), so two creates by the
 	same person agree on one.
@@ -199,13 +200,47 @@ def username_from_email(email: str) -> str:
 
 
 def free_username(base: str) -> str:
-	"""`base`, or `base-2`, `base-3` … cut to fit 30 characters, whichever nobody holds."""
+	"""`base`, or `base-2`, `base-3` … cut to fit 30 characters, whichever nobody holds and Sketch never named."""
 	value, n = base, 1
-	while is_taken(value):
+	while is_taken(value) or is_named(value):
 		n += 1
 		suffix = f"-{n}"
 		value = base[: USERNAME_MAX_LENGTH - len(suffix)].rstrip("-") + suffix
 	return value
+
+
+def is_named(value: str) -> bool:
+	"""True when a Sketch row still names this username: a comment's author or mention, an editor's
+	version, or a file in an editor's folder that a version holds.
+
+	Such a name was a deleted person's (or one a Desk user changed away from). The name
+	`ensure_username` gives may go to an account made long before those rows, and a row
+	is the work of whoever holds its name when it is no older than their account
+	(`sharing.belongs`), so the account would be credited with them. A person who picks
+	a username at signup is never asked this: their account is newer than every such row.
+	Editor seats name a User, not a username, and an adopted variant's author is named
+	in a file, which history holds as the editor's folder it came from.
+	"""
+	from sketch import comments, versions
+
+	if frappe.db.exists(comments.COMMENT, {"author": value}):
+		return True
+
+	if frappe.db.exists(comments.COMMENT, {"mentions": ["like", f'%"{value}"%']}):
+		return True
+
+	if frappe.db.exists(versions.VERSION, {"author": value}):
+		return True
+
+	folder = f"%src/variants/@{value}/%"
+	return bool(
+		frappe.get_all(
+			versions.VERSION,
+			or_filters=[["changes", "like", folder], ["manifest", "like", folder]],
+			limit=1,
+			pluck="name",
+		)
+	)
 
 
 # ------------------------------------------------------------------ delete and rename

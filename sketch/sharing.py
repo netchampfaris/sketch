@@ -598,30 +598,48 @@ def parse_time(value):
 def stale(name: str, usernames) -> set:
 	"""The usernames whose folder in this Prototype is older than the account that holds the name now.
 
-	The folder's age is the first version that held a file in it
-	(`variant_order.first_seen`). One older than the account is a deleted person's.
+	The folder's age is when the first version that held a file in it was made
+	(`variant_order.first_held`). One older than the account is a deleted person's
+	(`belongs`). A folder no version holds yet is the holder's: their agent wrote it
+	and has not committed.
+
+	A folder whose first version was pruned before its time was kept has no age. It
+	is the holder's only when that is certain (`_surely_theirs`), and a deleted
+	person's otherwise, so their work is never credited to whoever took the name.
 	"""
-	from sketch import variant_order, versions
+	from sketch import variant_order
 
 	since = holders(usernames)
 	if not since:
 		return set()
 
 	first: dict = {}
-	for path, sequence in variant_order.first_seen(name)["files"].items():
+	unknown = set()
+	for path, at in variant_order.first_held(name).items():
 		who = author_of_path(path)
-		if who in since and (who not in first or sequence < first[who]):
-			first[who] = sequence
+		if who not in since:
+			continue
 
-	if not first:
-		return set()
+		at = parse_time(at)
+		if at is None:
+			# Pruned, so older than every time that is known.
+			unknown.add(who)
+		elif who not in first or at < first[who]:
+			first[who] = at
 
-	made = dict(
-		frappe.get_all(
-			versions.VERSION,
-			filters={"prototype": name, "sequence": ["in", list(set(first.values()))]},
-			fields=["sequence", "creation"],
-			as_list=True,
-		)
-	)
-	return {who for who, sequence in first.items() if made.get(sequence) and not belongs(who, made[sequence], since)}
+	gone = {who for who, at in first.items() if who not in unknown and not belongs(who, at, since)}
+	return gone | {who for who in unknown if not _surely_theirs(name, who, since[who])}
+
+
+def _surely_theirs(name: str, username: str, joined) -> bool:
+	"""Is every folder of `username` here the work of the account that holds it now, whatever its age?
+
+	It is when that account is older than the Prototype, which no folder in it can be,
+	or when that account holds a seat on it now: a deleted person's seat goes with them.
+	"""
+	made = frappe.db.get_value(PROTOTYPE, name, "creation")
+	if made and joined <= made:
+		return True
+
+	user = frappe.db.get_value("User", {"username": username}, "name")
+	return is_editor(name, user)

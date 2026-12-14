@@ -24,7 +24,18 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import api, badges, comments, prototype, prototype_files, sharing, snapshots, user_hooks, versions
+from sketch import (
+	api,
+	badges,
+	comments,
+	prototype,
+	prototype_files,
+	sharing,
+	snapshots,
+	user_hooks,
+	variant_order,
+	versions,
+)
 from sketch.mcp import tools
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
@@ -213,6 +224,73 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		authors, shown = sharing.credited(self.doc.name, [path], adopted)
 		self.assertIn("d2tlcgone", authors)
 		self.assertEqual(shown, adopted)
+
+	def commit_variant(self, username: str, prompt: str = "a variant") -> int:
+		"""A variant in `username`'s folder, committed. Returns the version's sequence."""
+		path = f"src/variants/@{username}/compact.vue"
+		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
+		versions.note(self.doc.name, path, versions.ADDED, username)
+		return versions.commit(self.doc, prompt, by=username).sequence
+
+	def prune_through(self, sequence: int) -> None:
+		"""The owner commits once more, then deletes `sequence` and every version before it."""
+		prototype_files.write_files(self.doc.name, [{"path": "src/later.txt", "content": "later\n"}])
+		versions.note(self.doc.name, "src/later.txt", versions.ADDED)
+		versions.commit(self.doc, "later")
+		versions.prune(self.doc, sequence)
+		self.assertFalse(frappe.db.exists(versions.VERSION, {"prototype": self.doc.name, "sequence": sequence}))
+
+	def forget_times(self) -> None:
+		"""The kept first-seen state as it was before it kept times."""
+		state = variant_order._read(self.doc.name)
+		state.pop("files_at")
+		variant_order._write(self.doc.name, state)
+
+	def test_their_folder_is_not_the_new_holders_after_its_first_version_is_pruned(self):
+		sequence = self.commit_variant("d2tlcgone")
+		self.take_the_name()
+		self.prune_through(sequence)
+
+		self.assertIn("d2tlcgone", sharing.stale(self.doc.name, {"d2tlcgone"}))
+		tree = prototype_files.read_tree(self.doc.name)
+		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, tree, {})[0])
+
+	def test_a_holders_own_folder_stays_theirs_after_its_first_version_is_pruned(self):
+		"""Someone who joined after the Prototype was made, so only the kept time can tell."""
+		mate = utils.make_user("lcmate", "d2tlcmate")
+		self.addCleanup(utils.drop_user, mate)
+		sequence = self.commit_variant("d2tlcmate")
+		self.prune_through(sequence)
+
+		self.assertNotIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}))
+		tree = prototype_files.read_tree(self.doc.name)
+		self.assertIn("d2tlcmate", sharing.credited(self.doc.name, tree, {})[0])
+
+	def test_a_folder_pruned_before_times_were_kept_is_the_holders_only_when_certain(self):
+		mate = utils.make_user("lcmate", "d2tlcmate")
+		self.addCleanup(utils.drop_user, mate)
+		sequence = self.commit_variant("d2tlcmate")
+		variant_order.first_seen(self.doc.name)
+		self.forget_times()
+		frappe.db.delete(versions.VERSION, {"prototype": self.doc.name, "sequence": ["<=", sequence]})
+
+		self.assertIsNone(variant_order.first_held(self.doc.name)["src/variants/@d2tlcmate/compact.vue"])
+		self.assertIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "no seat, newer than the Prototype")
+		frappe.get_doc({"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}).insert(
+			ignore_permissions=True
+		)
+		self.assertNotIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "a seat is theirs")
+		frappe.db.delete("Sketch Prototype Editor", {"user": mate})
+		self.assertNotIn("d2tlcgone", sharing.stale(self.doc.name, {"d2tlcgone"}), "older than the Prototype")
+
+	def test_times_kept_before_they_were_recorded_are_filled_in_from_history(self):
+		sequence = self.commit_variant("d2tlcgone")
+		variant_order.first_seen(self.doc.name)
+		self.forget_times()
+
+		made = frappe.db.get_value(versions.VERSION, {"prototype": self.doc.name, "sequence": sequence}, "creation")
+		held = variant_order.first_held(self.doc.name)
+		self.assertEqual(held["src/variants/@d2tlcgone/compact.vue"], str(made))
 
 	def adopt_from_gone(self) -> dict:
 		"""The owner adopted one of the person's variants: the file is the owner's, the registry names who made it."""
@@ -482,6 +560,35 @@ class TestUsernameOnCreate(IntegrationTestCase):
 		self.addCleanup(utils.drop_prototype, doc.name)
 
 		self.assertEqual(utils.username_of(self.user), "d2t-lcblank-2")
+
+	def test_a_name_a_deleted_editor_left_in_history_gets_a_number(self):
+		"""This account is older than the deleted editor's folder, so with their name it would be credited with it."""
+		host = utils.make_user("lchost", "d2tlchost")
+		self.addCleanup(utils.drop_user, host)
+		gone = utils.make_user("lcgone", "d2t-lcblank")
+		self.addCleanup(utils.drop_user, gone)
+		doc = utils.make_prototype(host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"})
+		path = "src/variants/@d2t-lcblank/compact.vue"
+		prototype_files.write_files(doc.name, [{"path": path, "content": VARIANT}])
+		versions.note(doc.name, path, versions.ADDED, "d2t-lcblank")
+		versions.commit(doc, "theirs", by="d2t-lcblank")
+		frappe.delete_doc("User", gone, ignore_permissions=True)
+
+		with set_user(self.user):
+			mine = prototype.create("d2t blank owner")
+		self.addCleanup(utils.drop_prototype, mine.name)
+
+		self.assertEqual(utils.username_of(self.user), "d2t-lcblank-2")
+
+	def test_names_sketch_still_holds_are_passed_over(self):
+		self.assertFalse(user_hooks.is_named("d2t-lcnobody"))
+		host = utils.make_user("lchost", "d2tlchost")
+		self.addCleanup(utils.drop_user, host)
+		doc = utils.make_prototype(host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True)
+		say(doc.name, "d2tlchost", host, "@[d2tlchost] note to self")
+		self.assertTrue(user_hooks.is_named("d2tlchost"), "a comment's author")
+		frappe.db.set_value("Sketch Comment", {"prototype": doc.name}, {"author": "x", "mentions": '["d2t-lcmentioned"]'})
+		self.assertTrue(user_hooks.is_named("d2t-lcmentioned"), "a mention")
 
 	def test_a_set_username_is_never_changed(self):
 		frappe.db.set_value("User", self.user, "username", "d2tlcblank")
