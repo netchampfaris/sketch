@@ -19,16 +19,11 @@ import { changes, KINDS, type ChangeKind } from '../changelog'
 
 const filter = ref<'all' | ChangeKind>('all')
 
-const counts = computed(() => {
-  const by = { all: changes.length, feature: 0, improvement: 0, fix: 0 }
-  for (const change of changes) by[change.kind]++
-  return by
-})
+const counts = { all: changes.length, feature: 0, improvement: 0, fix: 0 }
+for (const change of changes) counts[change.kind]++
 const options = KINDS.map((kind) => ({ label: kind.label, value: kind.value }))
 const shown = computed(() => (filter.value === 'all' ? changes : changes.filter((change) => change.kind === filter.value)))
 const none = computed(() => KINDS.find((kind) => kind.value === filter.value)?.none ?? '')
-
-const rows = computed(() => shown.value.map((change) => ({ change })))
 
 const list = ref<HTMLElement | null>(null)
 const focusId = ref('')
@@ -39,6 +34,7 @@ const lit = ref(0)
 
 let scroller: HTMLElement | null = null
 let frame = 0
+let resizeObserver: ResizeObserver | null = null
 
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let node = el?.parentElement; node; node = node.parentElement) {
@@ -89,12 +85,16 @@ onMounted(() => {
   scroller = scrollParent(list.value)
   ;(scroller ?? window).addEventListener('scroll', schedule, { passive: true })
   window.addEventListener('resize', schedule)
+  // A card that grows (the Fixes toggle) moves everything under it without a scroll or a resize.
+  if (list.value) resizeObserver = new ResizeObserver(schedule)
+  if (list.value) resizeObserver?.observe(list.value)
   measure()
 })
 
 onBeforeUnmount(() => {
   ;(scroller ?? window).removeEventListener('scroll', schedule)
   window.removeEventListener('resize', schedule)
+  resizeObserver?.disconnect()
   cancelAnimationFrame(frame)
 })
 
@@ -113,7 +113,7 @@ watch(filter, () => nextTick(measure))
       </template>
     </TabButtons>
 
-    <p v-if="!rows.length" class="py-16 text-p-base text-ink-gray-5">{{ none }}</p>
+    <p v-if="!shown.length" class="py-16 text-p-base text-ink-gray-5">{{ none }}</p>
 
     <!--
       The timeline: one line down the list, light for the part still to come and dark down to the middle of the screen.
@@ -127,15 +127,15 @@ watch(filter, () => nextTick(measure))
         :style="{ height: `${lit}px` }"
       />
       <ChangelogEntry
-        v-for="row in rows"
-        :key="row.change.id"
-        :change="row.change"
-        :focused="focusId === row.change.id"
-        :playing="activeId === row.change.id"
-        :near="near.has(row.change.id)"
+        v-for="change in shown"
+        :key="change.id"
+        :change="change"
+        :focused="focusId === change.id"
+        :playing="activeId === change.id"
+        :near="near.has(change.id)"
       />
     </div>
     <!-- Room to scroll the last entry up to the middle of the screen, at any screen height. -->
-    <div v-if="rows.length" aria-hidden="true" class="h-[50vh]" />
+    <div v-if="shown.length" aria-hidden="true" class="h-[50vh]" />
   </div>
 </template>

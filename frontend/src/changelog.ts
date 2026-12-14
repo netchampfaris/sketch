@@ -2,8 +2,8 @@
  * What changed in Sketch, newest first: the data behind /changelog.
  *
  * One entry is one thing a person can now do. Small fixes of one release share one "Fixes and polish" entry, which draws
- * a checklist where the others draw a clip. `video` and `poster` are files in `sketch/public/whatsnew/`, named by the
- * entry's id: a silent clip of the one part of the screen that changed, on a gray stage. An entry with no `video` shows
+ * a checklist where the others draw a clip. `video` and `poster` are files in `sketch/public/changelog/`: a silent clip
+ * of the one part of the screen that changed, on a gray stage (see `clip`). An entry with no `video` shows
  * text only, because a sentence says it as well as a clip would.
  */
 
@@ -24,8 +24,13 @@ export interface Change {
   fixes?: { text: string; area: string }[]
 }
 
-const asset = (file: string) => `/assets/sketch/whatsnew/${file}`
-const clip = (id: string) => ({ video: asset(`${id}.mp4`), poster: asset(`${id}.jpg`) })
+const asset = (file: string) => `/assets/sketch/changelog/${file}`
+/** A clip is `<name>.mp4` with a poster `<name>.jpg`; a phone cut is `<name>-phone.*`, drawn in the ratio given. */
+const clip = (name: string, phoneRatio?: string): Pick<Change, 'video' | 'poster' | 'phone'> => ({
+  video: asset(`${name}.mp4`),
+  poster: asset(`${name}.jpg`),
+  ...(phoneRatio && { phone: { video: asset(`${name}-phone.mp4`), poster: asset(`${name}-phone.jpg`), ratio: phoneRatio } }),
+})
 
 export const changes: Change[] = [
   {
@@ -34,8 +39,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Your photo and name',
     line: 'Upload a photo, remove it or change your name in Settings, which is now a window with a sidebar.',
-    ...clip('profile'),
-    phone: { video: asset('profile-phone.mp4'), poster: asset('profile-phone.jpg'), ratio: '420 / 440' },
+    ...clip('profile', '420 / 440'),
   },
   {
     id: 'delete-account',
@@ -43,8 +47,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Delete your account',
     line: 'Settings > Profile can delete your account. You type your username first, so it never happens by accident.',
-    ...clip('delete-account'),
-    phone: { video: asset('delete-account-phone.mp4'), poster: asset('delete-account-phone.jpg'), ratio: '420 / 440' },
+    ...clip('delete-account', '420 / 440'),
   },
   {
     id: 'agents-named',
@@ -75,8 +78,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'New prototype writes the brief for you',
     line: 'Answer a few questions and copy a ready prompt for your agent. Nothing is created until your agent builds it.',
-    ...clip('new-prototype'),
-    phone: { video: asset('new-prototype-phone.mp4'), poster: asset('new-prototype-phone.jpg'), ratio: '420 / 440' },
+    ...clip('new-prototype', '420 / 440'),
   },
   {
     id: 'status-screens',
@@ -84,8 +86,7 @@ export const changes: Change[] = [
     kind: 'improvement',
     title: 'Status screens',
     line: 'A prototype that is empty, still being built or broken now says so, instead of showing a blank page.',
-    ...clip('status-screens'),
-    phone: { video: asset('status-screens-phone.mp4'), poster: asset('status-screens-phone.jpg'), ratio: '420 / 440' },
+    ...clip('status-screens', '420 / 440'),
   },
   {
     id: 'profile-pages',
@@ -127,8 +128,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Variant branches',
     line: 'A variant that grew out of another is drawn as a tree on the canvas, so you can see where each idea came from.',
-    ...clip('variant-branches'),
-    phone: { video: asset('variant-branches-phone.mp4'), poster: asset('variant-branches-phone.jpg'), ratio: '470 / 450' },
+    ...clip('variant-branches', '470 / 450'),
   },
   {
     id: 'delete-variant',
@@ -136,8 +136,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Delete one variant',
     line: 'Remove a single option from the canvas. Keep only this asks before it deletes the rest.',
-    ...clip('delete-variant'),
-    phone: { video: asset('delete-variant-phone.mp4'), poster: asset('delete-variant-phone.jpg'), ratio: '470 / 450' },
+    ...clip('delete-variant', '470 / 450'),
   },
   {
     id: 'tiles-fit',
@@ -152,8 +151,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Canvas',
     line: 'See every option of a component side by side, and comment on any of them.',
-    ...clip('canvas'),
-    phone: { video: asset('canvas-phone.mp4'), poster: asset('canvas-phone.jpg'), ratio: '470 / 285' },
+    ...clip('canvas', '470 / 285'),
   },
   {
     id: 'states',
@@ -169,8 +167,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Invite your team',
     line: 'Invite by GitHub username, see whose option is whose, and make the best one the default.',
-    ...clip('team'),
-    phone: { video: asset('team-phone.mp4'), poster: asset('team-phone.jpg'), ratio: '420 / 440' },
+    ...clip('team', '420 / 440'),
   },
   {
     id: 'comments',
@@ -186,8 +183,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Annotations',
     line: 'Pin a note, tweak how it looks right on the page, then hand both to your agent in one prompt.',
-    ...clip('annotations'),
-    phone: { video: asset('annotations-phone.mp4'), poster: asset('annotations-phone.jpg'), ratio: '420 / 440' },
+    ...clip('annotations', '420 / 440'),
   },
 ]
 

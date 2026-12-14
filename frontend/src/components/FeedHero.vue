@@ -10,14 +10,11 @@
  * marks, not links: the prompt works in every one of them.
  */
 import { Button } from 'frappe-ui'
-import { useRouter } from 'vue-router'
 import AgentLogo from './AgentLogo.vue'
 import GithubMark from './GithubMark.vue'
 import SketchLogo from './SketchLogo.vue'
 import { agentApps, agents } from '../agents'
 import { goToLogin } from '../store'
-
-const router = useRouter()
 
 // The title font, loaded once from Google Fonts. Only the 500 weight is asked for. Georgia stands in until it lands,
 // and for good if it never does.
@@ -71,7 +68,7 @@ const floating = [
         <template #prefix><GithubMark class="size-4" /></template>
         Continue with GitHub
       </Button>
-      <Button label="See what's new" theme="gray" variant="outline" @click="router.push('/changelog')" />
+      <Button label="See what's new" theme="gray" variant="outline" route="/changelog" />
     </div>
 
     <div class="mt-6 flex justify-center gap-4 md:hidden">
