@@ -42,9 +42,10 @@ from sketch.auth import BEARER_PREFIX, TOKEN_AUTH_FLAG
 #: so `/MCP` reaches the endpoint instead of the website 404 (trap E8).
 MCP_PATH = "/mcp"
 
-#: Where every error body sends the user. The public base is read at request
-#: time, so the beta site and the test site each name themselves.
-SETTINGS_PATH = "/settings"
+#: Where every error body sends the user: the Agents tab, which holds the token
+#: and the setup prompt. The public base is read at request time, so the beta
+#: site and the test site each name themselves.
+SETTINGS_PATH = "/settings?tab=agents"
 
 #: The `/mcp` error contract: (status, message, `WWW-Authenticate` value).
 #: An agent reads JSON, so every failure names the mistake and the fix in the
@@ -256,6 +257,15 @@ def stop(response: Response) -> None:
 	raise HTTPException(response=response)
 
 
+#: How many `auth_failed` rows one client, and the whole site, may write per
+#: 10-minute window. A real client fails a few times while its person fixes the token; a
+#: loop past these still gets its 401 and writes no row, so the table and the
+#: breakdown it feeds stay bounded.
+AUTH_FAILED_ROWS_PER_CLIENT = 20
+AUTH_FAILED_ROWS_PER_SITE = 100
+AUTH_FAILED_WINDOW = 600
+
+
 def error_response(error: str) -> Response:
 	"""The contract body for one `ERRORS` key.
 
@@ -270,14 +280,18 @@ def error_response(error: str) -> Response:
 	whole point: `invalid_token` is a stale paste, `wrong_auth_scheme` is a
 	misconfigured client, `no_credentials` is a client sending no header at all.
 	"""
-	from sketch import api, events
+	from sketch import api, events, throttle
 
 	status, message, challenge = ERRORS[error]
-	# `user` is left to default. It resolves to the session user, which is
-	# Guest and therefore stored empty for the three token failures, and the
-	# real account for `no_access`: that one is a good token on an account that
-	# is missing the role.
-	events.record(events.AUTH_FAILED, ok=False, detail=error)
+	client = f"mcp-auth-failed|{getattr(frappe.local, 'request_ip', None)}"
+	if throttle.allow(client, AUTH_FAILED_ROWS_PER_CLIENT, AUTH_FAILED_WINDOW) and throttle.allow(
+		"mcp-auth-failed", AUTH_FAILED_ROWS_PER_SITE, AUTH_FAILED_WINDOW
+	):
+		# `user` is left to default. It resolves to the session user, which is
+		# Guest and therefore stored empty for the three token failures, and the
+		# real account for `no_access`: that one is a good token on an account
+		# that is missing the role.
+		events.record(events.AUTH_FAILED, ok=False, detail=error)
 	payload = {
 		"error": error,
 		"message": message,

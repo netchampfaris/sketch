@@ -143,7 +143,7 @@ class TestMcpErrorContract(IntegrationTestCase):
 				self.assertEqual(sorted(payload), ["error", "message", "settings_url"])
 				self.assertEqual(payload["error"], case)
 				self.assertTrue(payload["message"])
-				self.assertTrue(payload["settings_url"].endswith("/settings"))
+				self.assertTrue(payload["settings_url"].endswith("/settings?tab=agents"))
 				self.assertTrue(payload["settings_url"].startswith("http"))
 
 	def test_the_no_access_body_names_the_role(self):

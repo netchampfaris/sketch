@@ -36,6 +36,7 @@ export default defineConfig({
         'frappe-ui-editor': path.resolve(here, 'runtime-entry/frappe-ui-editor.js'),
         'frappe-ui-charts': path.resolve(here, 'runtime-entry/frappe-ui-charts.js'),
         'frappe-ui-icons': path.resolve(here, 'runtime-entry/frappe-ui-icons.js'),
+        'frappe-ui-experimental': path.resolve(here, 'runtime-entry/frappe-ui-experimental.js'),
         dayjs: path.resolve(here, 'runtime-entry/dayjs.js'),
       },
       formats: ['es'],

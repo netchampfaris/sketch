@@ -27,6 +27,7 @@ writeFileSync(
         'frappe-ui/editor': 'frappe-ui-editor.js',
         'frappe-ui/charts': 'frappe-ui-charts.js',
         'frappe-ui/icons': 'frappe-ui-icons.js',
+        'frappe-ui/experimental': 'frappe-ui-experimental.js',
         dayjs: 'dayjs.js',
         '@vueuse/core': 'vueuse.js',
         'sketch:compiler': 'compiler.js',

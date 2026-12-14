@@ -19,11 +19,14 @@ from sketch.tests import utils
 
 
 class TestCheckOptions(IntegrationTestCase):
+	"""Starts its own checkd from the checkout, so it needs checkd's packages installed."""
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
 		utils.require_runtime()
 		utils.require_webserver()
+		utils.require_checkd_install()
 		cls.owner = utils.make_user("capture", "d2tcapture")
 		cls.addClassCleanup(utils.drop_user, cls.owner)
 		with socket.socket() as sock:

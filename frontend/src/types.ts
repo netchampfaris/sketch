@@ -5,6 +5,8 @@ export interface SketchSession {
   username: string
   full_name: string
   user_image: string
+  /** `Upload` while an uploaded photo is the Avatar. `GitHub` before that, and after Remove (`sketch/profile.py`). */
+  photo_source: 'GitHub' | 'Upload'
   has_token: boolean
   /**
    * When the agent last called /mcp with a good token. Null until it does.
@@ -137,6 +139,20 @@ export interface PublicPrototype {
   viewer_path: string
   public_url: string
   thumbnail: PrototypeThumbnail | null
+}
+
+/** One batch of the feed. `next` is the cursor for the batch after it, or null at the end of the list. */
+export interface PublicFeedPage {
+  items: PublicPrototype[]
+  next: string | null
+}
+
+/** Somebody with public Prototypes, for the feed's owner picker. `count` is their true total on the server. */
+export interface PublicOwner {
+  username: string
+  full_name: string
+  user_image: string
+  count: number
 }
 
 /** See `Prototype.thumbnail`. Written by `sketch/thumbnails.py`. */

@@ -22,6 +22,34 @@ ICON_LINK = f'<link rel="icon" type="image/svg+xml" href="{FAVICON}" />'
 def after_install() -> None:
 	setup_site_settings()
 	setup_github_login()
+	setup_profile_fields()
+
+
+def setup_profile_fields() -> None:
+	"""Add `User.sketch_photo_source`: which photo a person shows (`sketch.profile`).
+
+	Empty reads as GitHub, so every existing user keeps the picture they have.
+	Safe to run again: `create_custom_fields` updates the field in place.
+	"""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	from sketch import profile
+
+	create_custom_fields(
+		{
+			"User": [
+				{
+					"fieldname": profile.PHOTO_SOURCE_FIELD,
+					"label": "Sketch Photo Source",
+					"fieldtype": "Select",
+					"options": f"{profile.GITHUB}\n{profile.UPLOAD}",
+					"default": profile.GITHUB,
+					"insert_after": "user_image",
+					"read_only": 1,
+				}
+			]
+		}
+	)
 
 
 def setup_site_settings() -> None:

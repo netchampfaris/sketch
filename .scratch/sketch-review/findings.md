@@ -1,6 +1,6 @@
 # Sketch review findings, 2026-08-29
 
-Two agents reviewed the live site `sketch.netchamp.dev` with a fresh account
+Two agents reviewed the live site `sketch.frappe.io` with a fresh account
 (`sketchtester`). One walked the onboarding funnel. One did a senior-designer
 UI pass against the `frappe-ui` skill.
 

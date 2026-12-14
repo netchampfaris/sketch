@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Dialog, FrappeUIProvider, useColorScheme } from 'frappe-ui'
+import AppSettings from './components/AppSettings.vue'
 import AppTopBar from './components/AppTopBar.vue'
 import WhatsNew from './components/WhatsNew.vue'
 import { toSpaPath } from './router'
@@ -10,6 +11,7 @@ import {
   prototypes,
   session,
   sessionSettled,
+  signedIn,
   signedOut,
   SIGNED_OUT,
   takeAfterLogin,
@@ -35,7 +37,7 @@ const router = useRouter()
  * empty. Reading it there sent a Guest on /feed to /login about half the time.
  *
  * The gallery is only loaded for a signed-in user. A Guest on /feed reads
- * `public_prototypes` instead, which the feed screen owns.
+ * `public_prototypes` instead, in batches (`feed.ts`).
  */
 onMounted(async () => {
   await router.isReady()
@@ -115,6 +117,8 @@ function goBackToWhereTheyWere(): void {
     </div>
     <!-- Mounted once, so any screen can open it (`openWhatsNew`). -->
     <WhatsNew />
+    <!-- Settings, signed in only: the gear and a /settings link open it (`settings.ts`). -->
+    <AppSettings v-if="signedIn" />
     <!-- The session ended while the gallery was open: one place says so, over whatever dialog is up. Mounted only then,
          so it teleports after any open dialog and stacks above it (every frappe-ui Dialog is z-50). -->
     <Dialog

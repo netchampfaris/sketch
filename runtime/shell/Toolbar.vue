@@ -774,7 +774,8 @@ watch(mode, (_m, was) => {
 	close(was)
 })
 // The panel's tab and the tool follow each other. Comment mode is the Comments tab, Note mode the Notes tab, and
-// anything else the Variants tab; picking a tab picks the tool, and Escape or the Variants tab puts the tool down.
+// anything else the Variants tab; picking a tab picks the tool, and Escape or the Variants tab puts the tool down (a
+// last Escape then closes the toolbar).
 watch(
 	[canvasOpen, enabled, active, mode],
 	() => {
@@ -882,7 +883,7 @@ function pick(m: Mode) {
 	if (active.value && mode.value === m) active.value = false
 	else use(m)
 }
-// The tabs only ever switch on: the current tab stays lit, and Escape or close is the way off.
+// The tabs only ever switch on: the current tab stays lit, and Escape or close is the way off (Escape, then the toolbar).
 function use(m: Mode) {
 	mode.value = m
 	active.value = true
@@ -894,9 +895,9 @@ function use(m: Mode) {
 type Key = { key: string; meta: boolean; ctrl: boolean; alt: boolean; repeat: boolean; layer: boolean; fromFrame: boolean }
 function onKey(k: Key, prevent: () => void) {
 	if (k.key === 'Escape') {
-		// One of our dialogs or menus takes its own Escape first. Then our box closes, then the tool goes off; only with
-		// no tool on, or the toolbar closed, does the page's open layer get it (with the focus here the page never heard
-		// it, so it is sent on).
+		// One of our dialogs or menus takes its own Escape first. Then our box closes, then the tool goes off, then the
+		// toolbar closes, one layer for each Escape; only with no tool on, or the toolbar closed, does the page's open
+		// layer get it (with the focus here the page never heard it, so it is sent on).
 		if (document.querySelector('[role="dialog"][data-state="open"]') || ownMenuOpen()) return
 		if (k.layer && (!enabled.value || !toolOn.value)) {
 			if (!k.fromFrame) post('escape', {})
@@ -905,11 +906,15 @@ function onKey(k: Key, prevent: () => void) {
 		if (!enabled.value) return
 		if (dragRect.value) dragRect.value = null
 		else if (draft.value) close()
-		// The last Escape leaves the tool altogether: the tool goes off and its panel closes with it.
+		// Then the tool goes off and its panel closes with it.
 		else if (active.value || listOpen.value) {
 			active.value = false
 			listOpen.value = false
-		} else return
+		}
+		// The last Escape closes the toolbar, as its close button does. That button is only there on the page for a
+		// signed-in person: a Guest's bar and the canvas's toolbar have no closed state, so Escape leaves them be.
+		else if (!guest && !canvasOpen.value) setEnabled(false)
+		else return
 		prevent()
 		return
 	}

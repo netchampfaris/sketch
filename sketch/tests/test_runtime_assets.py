@@ -21,6 +21,8 @@ is the end-to-end proof, because `check` reads the Viewer as a signed Guest and
 so runs sandboxed.
 """
 
+import os
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
@@ -144,7 +146,10 @@ class TestAssetPath(IntegrationTestCase):
 		path = runtime_assets.asset_path(self.pin, "boot.js")
 
 		self.assertIsNotNone(path)
-		self.assertTrue(path.startswith(frappe.get_app_path("sketch", "public", "runtimes")))
+		# `asset_path` answers the resolved path, and the folder may be a link to a build elsewhere.
+		self.assertTrue(
+			path.startswith(os.path.realpath(frappe.get_app_path("sketch", "public", "runtimes")) + os.sep)
+		)
 
 	def test_every_way_out_of_the_folder_is_none(self):
 		for pin, filename in (
