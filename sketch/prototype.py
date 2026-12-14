@@ -225,7 +225,7 @@ def resolve_agent(ref: str):
 
 
 def site_url() -> str:
-	"""The absolute https://sketch.netchamp.dev origin a shared link starts with."""
+	"""The absolute https://sketch.frappe.io origin a shared link starts with."""
 	# get_url() appends webserver_port in developer mode, which a shared link
 	# must never carry. site_config host_name is the public host.
 	base = (frappe.local.conf.host_name or frappe.local.conf.hostname or get_url()).rstrip("/")
@@ -236,6 +236,6 @@ def site_url() -> str:
 
 
 def public_url(doc) -> str:
-	"""The absolute https://sketch.netchamp.dev/u/<username>/<slug> URL."""
+	"""The absolute https://sketch.frappe.io/u/<username>/<slug> URL."""
 	username = frappe.db.get_value("User", doc.owner, "username")
 	return f"{site_url()}/u/{username}/{doc.slug}"
