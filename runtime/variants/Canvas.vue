@@ -175,9 +175,10 @@ async function settleZoom() {
     live() ? runJob(path, makeSandbox(tileOf(value)), refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
   const again = await draw(p.page.path, values[d.first])
   if (!again) return true
-  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
+  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop, and no sign that nothing differs
+  // on this page, so no reason to look on the others.
   const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
-  if (zoom || set.drawn.at !== '' || set.hidden) {
+  if (zoom || !again.paint || set.drawn.at !== '' || set.hidden) {
     settled[k] = { zoom }
     return true
   }
