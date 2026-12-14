@@ -627,6 +627,9 @@ def _author(username: str | None) -> dict | None:
 	if not username:
 		return None
 
+	if username == comments.DELETED_AUTHOR:
+		return {"username": "", "full_name": frappe._("Deleted user")}
+
 	who = sharing.people({username}).get(username)
 	return {"username": username, "full_name": who["name"] if who else username}
 

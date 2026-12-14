@@ -235,14 +235,21 @@ def after_delete(doc, method=None) -> None:
 
 	A Prototype goes with everything it holds (`SketchPrototype.on_trash`): versions,
 	editors, comments, read marks, files and snapshots. Their comments on other people's
-	Prototypes stay, shown as "Deleted user" (`sketch.comments.forget_author`).
+	Prototypes stay, shown as "Deleted user" (`sketch.comments.forget_author`), and so
+	do the mentions of them (`forget_mentions`) and the versions they made as an editor
+	(`sketch.versions.forget_author`). Nothing keeps their username after this, so a
+	later account that takes it starts with none of their words, history or badges.
+	Their variants in other people's Prototypes stay where they are and stay hidden;
+	a later holder of the username is never shown as their author (`sharing.stale`).
 	"""
-	from sketch import comments
+	from sketch import comments, versions
 
 	for name in frappe.get_all("Sketch Prototype", filters={"owner": doc.name}, pluck="name"):
 		frappe.delete_doc("Sketch Prototype", name, force=True, ignore_permissions=True)
 
 	comments.forget_author(doc.username)
+	comments.forget_mentions(doc.username)
+	versions.forget_author(doc.username)
 
 
 def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = False) -> None:

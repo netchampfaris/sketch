@@ -446,6 +446,7 @@ def restore(name: str, actor: Actor, comment: str) -> str:
 		_check_thread_room(name, first["author"], actor)
 
 	frappe.cache.delete_value(key)
+	_forget_the_gone(rows)
 	fields = list(first.keys())
 	frappe.db.bulk_insert(COMMENT, fields, [tuple(r[f] for f in fields) for r in rows])
 	return first.get("thread") or first["name"]
@@ -554,6 +555,68 @@ def forget_author(username: str) -> int:
 		frappe.db.set_value(COMMENT, {"author": username}, "author", DELETED_AUTHOR, update_modified=False)
 
 	return count
+
+
+def forget_mentions(username: str) -> int:
+	"""Turn every mention of a deleted person into the plain words "@Deleted user". Returns how many comments changed.
+
+	A mention is found by username (`conversations`, `badges`), so a later account that
+	takes the same username would otherwise be shown in the old words, see the
+	Prototypes as theirs to talk in and get the mention badges.
+	"""
+	if not username:
+		return 0
+
+	rows = frappe.get_all(
+		COMMENT,
+		or_filters=[["mentions", "like", f'%"{username}"%'], ["text", "like", f"%@[{username}]%"]],
+		fields=["name", "text", "mentions"],
+		limit_page_length=0,
+	)
+	for row in rows:
+		frappe.db.set_value(
+			COMMENT,
+			row.name,
+			{
+				"text": unmention(row.text, {username}),
+				"mentions": json.dumps([u for u in badges.mentions(row) if u != username]),
+			},
+			update_modified=False,
+		)
+
+	return len(rows)
+
+
+def unmention(text: str, gone) -> str:
+	"""Each `@[username]` of `gone` as the plain words "@Deleted user", which name nobody."""
+	said = "@" + frappe._("Deleted user")
+	return MENTION.sub(lambda m: said if m.group(1) in gone else m.group(0), text or "")
+
+
+def _forget_the_gone(rows: list[dict]) -> None:
+	"""Undo puts back rows as they were, so a person deleted since, or a username taken since, is forgotten here too.
+
+	A username belongs to the row's author or the mentioned person only when the account
+	that holds it now is older than the row.
+	"""
+	named = {r.get("author") for r in rows}
+	for r in rows:
+		named.update(badges.mentions(frappe._dict(r)))
+
+	since = sharing.holders(named - {DELETED_AUTHOR})
+
+	def gone(username, row) -> bool:
+		return username not in since or since[username] > frappe.utils.get_datetime(row["creation"])
+
+	for r in rows:
+		if r.get("author") != DELETED_AUTHOR and gone(r.get("author"), r):
+			r["author"] = DELETED_AUTHOR
+
+		said = badges.mentions(frappe._dict(r))
+		lost = {u for u in said if gone(u, r)} | {u for u in MENTION.findall(r.get("text") or "") if gone(u, r)}
+		if lost:
+			r["text"] = unmention(r.get("text"), lost)
+			r["mentions"] = json.dumps([u for u in said if u not in lost])
 
 
 # ------------------------------------------------------------------ validation

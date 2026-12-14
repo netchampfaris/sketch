@@ -189,7 +189,7 @@ def adoptable(doc, host_file: str, set_name: str, option: str) -> dict:
 
 	_check_target(doc.name, meta, host_file, set_name)
 	author = sharing.author_of_path(source_path)
-	if author not in sharing.authors([source_path]):
+	if author not in sharing.authors([source_path]) or author in sharing.stale(doc.name, {author}):
 		frappe.throw(frappe._("The author of that variant is not a Sketch user."), frappe.ValidationError)
 
 	return {"path": source_path, "source": source, "meta": meta, "author": author}

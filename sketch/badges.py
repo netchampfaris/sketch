@@ -218,6 +218,8 @@ def new_variants(name: str, who: Standing, seen: dict, files: list | None = None
 
 	on_disk = {f["path"] for f in (files if files is not None else prototype_files.list_files(name))}
 	made_by = sharing.people({author for _row, author, _option in fresh})
+	for username in sharing.stale(name, made_by):
+		made_by.pop(username, None)
 	found = []
 	for row, author, option in fresh:
 		meta = editor_variants.meta_at(name, row.path) if row.path in on_disk and author in made_by else None

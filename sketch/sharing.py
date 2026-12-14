@@ -493,3 +493,75 @@ def people(usernames, disabled: bool = False) -> dict:
 
 def adopted_authors(registry: dict) -> dict:
 	return people({v.get("author") for v in registry.values() if isinstance(v, dict)})
+
+
+def credited(name: str, tree_paths, registry: dict) -> dict:
+	"""`authors` and `adopted_authors` together, less anyone whose work here is older than their account.
+
+	A username is free again once its person is deleted. A later account that takes it
+	is not the person whose folder and adopted variants are already here, so it is never
+	shown as their author: those variants stay hidden, as they were once the first
+	person was deleted (`stale`).
+	"""
+	found = {**authors(tree_paths), **adopted_authors(registry)}
+	for username in stale(name, found, registry):
+		found.pop(username, None)
+
+	return found
+
+
+def holders(usernames) -> dict:
+	"""{username: when that account was made} for every account that holds one of these names, enabled or not."""
+	usernames = {u for u in usernames if u}
+	if not usernames:
+		return {}
+
+	rows = frappe.get_all("User", filters={"username": ["in", list(usernames)]}, fields=["username", "creation"])
+	return {row.username: row.creation for row in rows}
+
+
+def stale(name: str, usernames, registry: dict | None = None) -> set:
+	"""The usernames whose work in this Prototype was made before the account that holds the name now.
+
+	The work is a file the version history first saw in their folder
+	(`variant_order.first_seen`), or a variant of theirs the owner adopted (its `at`).
+	Either one older than the account is a deleted person's.
+	"""
+	from sketch import variant_order, versions
+
+	since = holders(usernames)
+	if not since:
+		return set()
+
+	earliest: dict = {}
+
+	def saw(username, when):
+		if username in since and when and (username not in earliest or when < earliest[username]):
+			earliest[username] = when
+
+	for entry in (registry or {}).values():
+		if isinstance(entry, dict) and entry.get("at"):
+			try:
+				saw(entry.get("author"), frappe.utils.get_datetime(entry["at"]))
+			except Exception:
+				continue
+
+	first: dict = {}
+	for path, sequence in variant_order.first_seen(name)["files"].items():
+		who = author_of_path(path)
+		if who in since and (who not in first or sequence < first[who]):
+			first[who] = sequence
+
+	if first:
+		made = dict(
+			frappe.get_all(
+				versions.VERSION,
+				filters={"prototype": name, "sequence": ["in", list(set(first.values()))]},
+				fields=["sequence", "creation"],
+				as_list=True,
+			)
+		)
+		for who, sequence in first.items():
+			saw(who, made.get(sequence))
+
+	return {u for u, when in earliest.items() if when < since[u]}

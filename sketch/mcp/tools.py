@@ -584,6 +584,14 @@ def version_row(row: dict) -> dict:
 	}
 
 
+def version_by(author: str) -> str:
+	"""" (by @username)" for an editor's version, " (by Deleted user)" once they are gone, "" for the owner's."""
+	if not author:
+		return ""
+
+	return " (by Deleted user)" if author == comments.DELETED_AUTHOR else f" (by @{author})"
+
+
 def version_line(row: dict) -> str:
 	"""One line per version: the number, the kind, the prompt, the file counts."""
 	prompt = " ".join(row["prompt"].split())
@@ -598,7 +606,7 @@ def version_line(row: dict) -> str:
 		row["files_modified"],
 		row["files_deleted"],
 		row["created"],
-		f" (by @{row['author']})" if row.get("author") else "",
+		version_by(row.get("author")),
 	)
 	return line if row["restorable"] else line + " (cannot be restored)"
 

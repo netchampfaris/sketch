@@ -9,6 +9,9 @@ The rules this file holds:
   and their editor seats and read marks go.
 - Their comments on other people's Prototypes stay, shown as "Deleted user", and a later
   account with the same username cannot edit, resolve or delete them.
+- Nothing keeps a deleted person's username: mentions of them read "@Deleted user" and
+  their versions as an editor say "Deleted user". A later account that takes the
+  username gets none of their mentions, history or variants.
 - A renamed person keeps their token and read marks. The old email never opens the token again.
 - Whoever makes a Prototype without a username gets one from their email, so no link
   carries `None` or `//`. A username that is set is never changed.
@@ -20,7 +23,8 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import badges, comments, prototype, prototype_files, snapshots, user_hooks
+from sketch import badges, comments, prototype, prototype_files, sharing, snapshots, user_hooks, versions
+from sketch.mcp import tools
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
 
@@ -105,6 +109,122 @@ class TestDeleteUser(IntegrationTestCase):
 			comments.set_resolved(self.doc.name, actor, thread, True)
 			comments.delete(self.doc.name, actor, thread)
 		self.assertFalse(frappe.db.exists("Sketch Comment", thread))
+
+
+VARIANT = '<variant set="KPI strip" name="Compact" />\n<template><p>Compact</p></template>\n'
+
+
+class TestUsernameTakenAgain(IntegrationTestCase):
+	"""An admin deletes a person, and a later account signs up with the same username."""
+
+	def setUp(self):
+		super().setUp()
+		self.host = utils.make_user("lchost", "d2tlchost")
+		self.addCleanup(utils.drop_user, self.host)
+		self.gone = utils.make_user("lcgone", "d2tlcgone")
+		self.addCleanup(utils.drop_user, self.gone)
+		self.doc = utils.make_prototype(
+			self.host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True
+		)
+
+	def take_the_name(self) -> str:
+		frappe.delete_doc("User", self.gone, ignore_permissions=True)
+		heir = utils.make_user("lcheir", "d2tlcgone")
+		self.addCleanup(utils.drop_user, heir)
+		return heir
+
+	def mention_gone(self) -> str:
+		say(self.doc.name, "d2tlcgone", self.gone, "first")
+		return say(self.doc.name, "d2tlchost", self.host, "@[d2tlcgone] can you look?")
+
+	def test_mentions_of_them_read_deleted_user_and_name_nobody(self):
+		thread = self.mention_gone()
+		self.take_the_name()
+
+		row = frappe.db.get_value("Sketch Comment", thread, ["text", "mentions"], as_dict=True)
+		self.assertEqual(row.text, "@Deleted user can you look?")
+		self.assertEqual(badges.mentions(row), [])
+
+	def test_the_new_holder_gets_no_mention_badge_and_no_conversation(self):
+		self.mention_gone()
+		heir = self.take_the_name()
+
+		self.assertIsNone(badges.page(self.doc.name, heir))
+		self.assertNotIn(self.doc.name, comments.conversations("d2tlcgone", heir))
+
+	def test_their_editor_versions_say_deleted_user_and_the_new_holder_reads_none(self):
+		frappe.get_doc(
+			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": self.gone}
+		).insert(ignore_permissions=True)
+		path = "src/variants/@d2tlcgone/compact.vue"
+		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
+		versions.note(self.doc.name, path, versions.ADDED, "d2tlcgone")
+		version = versions.commit(self.doc, "my secret prompt", by="d2tlcgone")
+		heir = self.take_the_name()
+
+		self.assertEqual(
+			frappe.db.get_value(versions.VERSION, version.name, "author"), comments.DELETED_AUTHOR
+		)
+		row = next(r for r in versions.history(self.doc.name) if r.get("sequence") == version.sequence)
+		self.assertIn("(by Deleted user)", tools.version_line(tools.version_row(row)))
+		frappe.get_doc(
+			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": heir}
+		).insert(ignore_permissions=True)
+		theirs = [r for r in versions.history(self.doc.name) if r.get("author") == "d2tlcgone"]
+		self.assertEqual(theirs, [])
+
+	def test_their_variants_are_never_credited_to_the_new_holder(self):
+		path = "src/variants/@d2tlcgone/compact.vue"
+		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
+		versions.note(self.doc.name, path, versions.ADDED, "d2tlcgone")
+		versions.commit(self.doc, "theirs", by="d2tlcgone")
+		adopted = {
+			"src/variants/adopted/old.vue": {
+				"author": "d2tlcgone",
+				"default": False,
+				"at": frappe.utils.now(),
+			}
+		}
+		self.take_the_name()
+
+		tree = prototype_files.read_tree(self.doc.name)
+		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, tree, {}))
+		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, [], adopted))
+
+	def test_a_new_holders_own_variants_are_still_theirs(self):
+		"""Only work older than the account is held back: the heir's own folder, made after, is credited."""
+		self.take_the_name()
+		path = "src/variants/@d2tlcgone/fresh.vue"
+		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
+		versions.note(self.doc.name, path, versions.ADDED, "d2tlcgone")
+		versions.commit(self.doc, "mine", by="d2tlcgone")
+
+		self.assertIn("d2tlcgone", sharing.credited(self.doc.name, [path], {}))
+
+	def test_undo_of_an_old_delete_does_not_hand_their_rows_to_the_new_holder(self):
+		say(self.doc.name, "d2tlcgone", self.gone, "first")
+		thread = say(self.doc.name, "d2tlcgone", self.gone, "@[d2tlchost] mine")
+		with set_user(self.host):
+			actor = comments.commenter(self.doc.name, "d2tlchost", self.host)
+			comments.delete(self.doc.name, actor, thread)
+		self.take_the_name()
+
+		with set_user(self.host):
+			comments.restore(self.doc.name, actor, thread)
+		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), comments.DELETED_AUTHOR)
+
+	def test_undo_does_not_bring_back_a_mention_of_them(self):
+		thread = self.mention_gone()
+		with set_user(self.host):
+			actor = comments.commenter(self.doc.name, "d2tlchost", self.host)
+			comments.delete(self.doc.name, actor, thread)
+		heir = self.take_the_name()
+
+		with set_user(self.host):
+			comments.restore(self.doc.name, actor, thread)
+		row = frappe.db.get_value("Sketch Comment", thread, ["text", "mentions"], as_dict=True)
+		self.assertEqual((row.text, badges.mentions(row)), ("@Deleted user can you look?", []))
+		self.assertIsNone(badges.page(self.doc.name, heir))
 
 
 class TestRenameUser(IntegrationTestCase):

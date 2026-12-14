@@ -423,7 +423,7 @@ class SketchViewerRenderer(BaseRenderer):
 			"title": self.doc.title,
 			"slug": self.doc.slug,
 			"pin": self.doc.pin,
-			"authors": {**sharing.authors(tree), **sharing.adopted_authors(adopted)},
+			"authors": sharing.credited(self.doc.name, tree, adopted),
 			# When each variant option first appeared, so a set shows them oldest first (sketch/variant_order.py).
 			"variant_seen": variant_order.first_seen(self.doc.name),
 			"theme": url_theme(),
