@@ -211,10 +211,9 @@ def request_refresh(name: str) -> None:
 	"""Ask for a capture in the background, at most one per Prototype at a time.
 
 	Commits and runtime changes request a capture. Gallery polls also request
-	a capture for each stale card. The
-	`job_id` plus `deduplicate` is what keeps that from queueing a browser run
-	every few seconds: a second request while the first is queued or running is
-	dropped.
+	a capture for each stale card. The `is_job_enqueued` check on the `job_id`
+	is what keeps that from queueing a browser run every few seconds: a second
+	request while the first is queued or running is dropped.
 
 	Past `CAPTURES_PER_ACCOUNT` in a 10-minute window the request is dropped, and the
 	card stays as it is until a read in the next window asks again. A request
@@ -243,6 +242,8 @@ def request_refresh(name: str) -> None:
 			queue="long",
 			name=name,
 			job_id=job_id,
+			# Not for the check above: it deletes the finished or failed job under
+			# this id first, which RQ needs before it reuses the id.
 			deduplicate=True,
 			enqueue_after_commit=True,
 		)
