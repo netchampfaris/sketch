@@ -6,13 +6,14 @@ import type { Component } from 'vue'
 import type { Router } from 'vue-router'
 import type { PageModel, PageSet } from './layout'
 import type { RegInfo, Snap } from './snapshot'
+import { candidates, TRIES, type Demo } from './demo'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
 
-// What a tile's render takes beyond its page: every Dialog around the set open, or the tag drawn on its own. `stuck`:
-// nothing drew it, and its tiles say it needs its page.
-export type How = { around?: boolean; only?: Component; stuck?: boolean }
+// What a tile's render takes beyond its page: every Dialog around the set open, the tag drawn on its own, or one demo value
+// other than the one the canvas draws with (demo.ts). `stuck`: nothing drew it, and its tiles say it needs its page.
+export type How = { around?: boolean; only?: Component; demo?: Demo; stuck?: boolean }
 // A tag as the compiler read it. `name` is null when it is bound to something only a render knows.
 export type Tag = {
   file: string
@@ -74,7 +75,9 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
     if (!place) continue
     const { host, scope, reached } = place
     const page = host.page ?? (host.page = asPage(host, out))
-    const hidden = { tag, reached, unvisited: !!host.route }
+    // The other pages drawn that reach its file: under another demo value, it may draw on one of them and not on this one.
+    const others = hosts.filter((h) => h !== host && h.page && h.file && reach(h.file).has(tag.file)).map((h) => h.path)
+    const hidden = { tag, reached, unvisited: !!host.route, others }
     if (named) {
       const key = slugOf(tag.name!)
       const options = mergeOptions(
@@ -95,10 +98,12 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 }
 
 // Where a set no page drew shows, the first place that works: its page as it opens (a route with params, which nothing
-// drew yet), that page with every dialog around the set open, its tag on its own. Nothing works: its tiles say so.
-export async function drawHidden(path: string, set: PageSet, render: Render) {
+// drew yet), that page with every dialog around the set open, its tag on its own, then its page under another demo value
+// (a guest-only view, under Role: Guest), there or on another page that reaches its file. Nothing works: its tiles say so.
+// `now`: the value each demo state has as the canvas draws. Returns the page it draws on when that is another page.
+export async function drawHidden(path: string, set: PageSet, render: Render, now: (id: string, options: string[]) => string) {
   const hidden = set.hidden!
-  const found = await ladder(path, hidden, render, (s) => rowOf(s) === set.tag)
+  const found = await ladder(path, hidden, render, (s) => rowOf(s) === set.tag, now)
   // Closed mid-search: the next canvas searches again.
   if (found === 'closed') return
   if (!found) {
@@ -109,26 +114,51 @@ export async function drawHidden(path: string, set: PageSet, render: Render) {
   hidden.how = found.how
   set.drawn = { at: s.path, key: s.key, label: s.label }
   set.meta = found.snap.sets.find((m) => m.id === setId(s)) ?? null
+  if (found.at === path) return
+  // Its picks go under the page it draws on.
+  set.scope = s.path
+  return found.at
 }
 
-async function ladder(path: string, hidden: NonNullable<PageSet['hidden']>, render: Render, match: (s: RegInfo['sets'][number]) => boolean) {
-  const tries: (() => Promise<How | null>)[] = [
-    async () => (hidden.unvisited ? {} : null),
-    async () => ({ around: true }),
-    async () => {
-      const only = await catalog.isolate(hidden.tag).catch(() => undefined)
-      return only ? { only: only as Component } : null
-    },
-  ]
-  for (const next of tries) {
-    const how = await next()
-    if (!how) continue
-    const snap = await render(path, how)
-    if (!snap) return 'closed' as const
+async function ladder(
+  path: string,
+  hidden: NonNullable<PageSet['hidden']>,
+  render: Render,
+  match: (s: RegInfo['sets'][number]) => boolean,
+  now?: (id: string, options: string[]) => string,
+) {
+  type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string }
+  const draw = async (at: string, how: How): Promise<Found | 'closed' | Snap> => {
+    const snap = await render(at, how)
+    if (!snap) return 'closed'
     const sets = snap.error ? [] : snap.reg.sets.filter(match)
-    if (sets.length) return { how, snap, sets }
+    return sets.length ? { how, snap, sets, at } : snap
   }
-  return null
+  const done = (r: Found | 'closed' | Snap): r is Found | 'closed' => r === 'closed' || 'how' in r
+  // In its page: as it opens, then with every dialog around it open. The demo values that page declares are what the
+  // next step tries.
+  let states: RegInfo['states'] = []
+  for (const how of [hidden.unvisited ? {} : null, { around: true }]) {
+    if (!how) continue
+    const r = await draw(path, how)
+    if (done(r)) return r
+    if (!r.error) states = r.reg.states
+  }
+  // In its page under another demo value, one at a time, on its page and then each other page that reaches its file, at
+  // most TRIES renders: a page drawn for a guest, or for a person with data, beats the tag drawn on its own.
+  let left = TRIES
+  search: for (const demo of now ? candidates(states, now) : []) {
+    for (const at of [path, ...(hidden.others ?? [])]) {
+      if (left-- <= 0) break search
+      const r = await draw(at, { demo })
+      if (done(r)) return r
+    }
+  }
+  // Its tag on its own.
+  const only = await catalog.isolate(hidden.tag).catch(() => undefined)
+  if (!only) return null
+  const r = await draw(path, { only: only as Component })
+  return done(r) ? r : null
 }
 
 // The pages a set can be listed on, in order: the pages drawn (main pages first), then each route with params at the
