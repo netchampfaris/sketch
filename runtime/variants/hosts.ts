@@ -221,10 +221,11 @@ async function ladder(
   }
   // On each other page that reaches its file, as the canvas draws: under this lens it may draw there and not on its own
   // page (a value another lens found it under, now this lens's own). A page the canvas already drew under this lens
-  // answers without a render; under the lens the pages were listed with, none holds it, and the budget stays whole.
+  // answers without a render: under the lens the pages were listed with, every page the canvas drew lacks it, and the
+  // budget stays whole. A page it never drew (a route with params), or whose drawing failed, costs one render.
   for (const at of now ? hidden.others : []) {
     const known = drawn(at)
-    if (known) {
+    if (known && !known.error) {
       const r = check(known, at, {})
       if (done(r)) return r
       continue
