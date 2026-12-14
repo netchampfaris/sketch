@@ -25,6 +25,7 @@ class SketchPrototype(Document):
 		pin: DF.Data
 		slug: DF.Data
 		title: DF.Data
+		tree_modified: DF.Datetime | None
 	# end: auto-generated types
 
 	def before_insert(self):
@@ -32,7 +33,8 @@ class SketchPrototype(Document):
 
 		The account cap, a username for an owner who has none (it is in the link),
 		a slug made from the title (or a slug sent with it), freed per owner, and an
-		installed Pin.
+		installed Pin. An empty tree sorts by its creation, the way the gallery card
+		reads it, whatever `tree_modified` was sent.
 		"""
 		from sketch import prototype, user_hooks
 
@@ -42,6 +44,7 @@ class SketchPrototype(Document):
 		self.pin = self.pin or prototype.newest_pin()
 		for field, start in SERVER_FIELDS.items():
 			self.set(field, start)
+		self.tree_modified = self.creation
 
 	def validate(self):
 		from sketch import prototype
@@ -56,7 +59,8 @@ class SketchPrototype(Document):
 
 		A save writes every field, so one from a doc loaded before an agent's
 		commit would put back the pending list as it was then. The stored value
-		stays, whoever sent another.
+		stays, whoever sent another. `tree_modified` too: the files set it
+		(`prototype_files.sync_tree_modified`), and the public feed sorts on it.
 		"""
 		before = self.get_doc_before_save()
 		if not before:
@@ -65,7 +69,7 @@ class SketchPrototype(Document):
 		if before.slug != self.slug:
 			frappe.throw(frappe._("The slug can't be changed: it is in every shared link"), frappe.ValidationError)
 
-		for field in SERVER_FIELDS:
+		for field in (*SERVER_FIELDS, "tree_modified"):
 			self.set(field, before.get(field))
 
 	def on_trash(self):
@@ -93,5 +97,13 @@ class SketchPrototype(Document):
 
 
 def on_doctype_update():
-	"""One slug per owner. Two users can both hold the slug `dashboard`."""
+	"""One slug per owner, and the two indexes the public feed pages on (`sketch/feed.py`).
+
+	Two users can both hold the slug `dashboard`. The feed reads newest first,
+	from everyone or from one owner, and its cursor is the whole sort key.
+	"""
 	frappe.db.add_unique("Sketch Prototype", ["owner", "slug"], constraint_name="unique_owner_slug")
+	frappe.db.add_index("Sketch Prototype", ["is_public", "tree_modified", "creation", "name"], "public_feed")
+	frappe.db.add_index(
+		"Sketch Prototype", ["is_public", "owner", "tree_modified", "creation", "name"], "public_feed_owner"
+	)
