@@ -9,7 +9,7 @@ next account to take the name would be shown as the author of the old variants, 
 read and delete them as its own.
 
 - **Deleted** (`move_out`). Each folder moves to a folder named `-deleted-<n>`
-  (`sharing.GONE`), one per person per Prototype. A username starts with a letter, so no
+  (`sharing.DELETED_FOLDER`), one per person per Prototype. A username starts with a letter, so no
   account's folder can be one, and nobody's agent can write there.
   The variants stay suggestions the owner can make the default or delete, shown as by
   "Deleted user" (`sharing.people`). A variant the owner adopted is in `adopted/`
@@ -48,7 +48,7 @@ MERGED = "merged"
 
 def holding(username: str) -> list[str]:
 	"""The Prototypes whose tree has a folder for `username`, a seat or not: a teammate the owner took off keeps theirs."""
-	if not username or sharing.is_gone(username):
+	if not username or sharing.is_deleted_folder(username):
 		return []
 
 	return [
@@ -60,12 +60,10 @@ def holding(username: str) -> list[str]:
 
 def move_out(username: str) -> list[str]:
 	"""Move a deleted person's folder in every Prototype to a `-deleted-<n>` folder. Returns the Prototypes changed."""
-	changed = []
+	changed, root = [], sharing.folder(username)
 	for name in holding(username):
-		root = sharing.folder(username)
-		paths = [p for p in _paths(name) if p.startswith(root)]
-		gone = free_gone(name)
-		moves = {path: sharing.folder(gone) + path[len(root) :] for path in paths}
+		into = sharing.folder(free_folder(name))
+		moves = {path: _rebase(path, root, into) for path in _paths(name) if path.startswith(root)}
 		if move(name, moves, frappe._("Kept a deleted person's variants as suggestions")):
 			changed.append(name)
 
@@ -84,7 +82,7 @@ def move_left_behind(name: str):
 	paths = [
 		p
 		for p in _paths(name)
-		if sharing.is_editor_path(p) and not sharing.is_gone(sharing.author_of_path(p))
+		if sharing.is_editor_path(p) and not sharing.is_deleted_folder(sharing.author_of_path(p))
 	]
 	if not paths:
 		return None
@@ -99,9 +97,9 @@ def move_left_behind(name: str):
 
 	moves, taken = {}, set()
 	for who, files in sorted(theirs.items()):
-		gone = free_gone(name, taken)
-		taken.add(gone)
-		moves.update({path: sharing.folder(gone) + path[len(sharing.folder(who)) :] for path in files})
+		folder = free_folder(name, taken)
+		taken.add(folder)
+		moves.update({path: _rebase(path, sharing.folder(who), sharing.folder(folder)) for path in files})
 
 	return move(name, moves, frappe._("Kept a deleted person's variants as suggestions"))
 
@@ -113,11 +111,10 @@ def _left_behind(name: str, path: str, who: str, since: dict, held: dict) -> boo
 	if path not in held:
 		return False
 
-	at = sharing.parse_time(held[path])
-	if at is None:
+	if sharing.parse_time(held[path]) is None:
 		return not sharing.surely_theirs(name, who, since[who])
 
-	return at < since[who]
+	return not sharing.belongs(who, held[path], since)
 
 
 def move_to(old: str, new: str) -> list[str]:
@@ -129,24 +126,24 @@ def move_to(old: str, new: str) -> list[str]:
 		theirs = [p for p in paths if p.startswith(root)]
 		taken = {p for p in paths if p.startswith(there)}
 		into = there
-		if any(there + p[len(root) :] in taken for p in theirs):
+		if any(_rebase(p, root, there) in taken for p in theirs):
 			into = _free_subfolder(there, MERGED, taken)
 
-		moves = {path: into + path[len(root) :] for path in theirs}
+		moves = {path: _rebase(path, root, into) for path in theirs}
 		if move(name, moves, frappe._("Moved a merged account's variants to @{0}").format(new)):
 			changed.append(name)
 
 	return changed
 
 
-def free_gone(name: str, taken=()) -> str:
+def free_folder(name: str, taken=()) -> str:
 	"""The first `-deleted-<n>` folder name this Prototype's tree does not hold, nor `taken`."""
 	held = {sharing.author_of_path(p) for p in _paths(name)} | set(taken)
 	n = 1
-	while f"{sharing.GONE}{n}" in held:
+	while f"{sharing.DELETED_FOLDER}{n}" in held:
 		n += 1
 
-	return f"{sharing.GONE}{n}"
+	return f"{sharing.DELETED_FOLDER}{n}"
 
 
 def _free_subfolder(root: str, base: str, taken: set) -> str:
@@ -160,6 +157,11 @@ def _free_subfolder(root: str, base: str, taken: set) -> str:
 
 def _paths(name: str) -> list[str]:
 	return [row["path"] for row in prototype_files.list_files(name)]
+
+
+def _rebase(path: str, root: str, into: str) -> str:
+	"""`path` under folder `root`, as it reads under folder `into`."""
+	return into + path[len(root) :]
 
 
 def move(name: str, moves: dict, prompt: str):
@@ -198,54 +200,42 @@ def move(name: str, moves: dict, prompt: str):
 
 def follow(name: str, old: str, new: str) -> None:
 	"""What points at a variant file points at it at `new`: threads, its "new" stamp, and who has seen it."""
-	was, now = editor_variants.option_of(old), editor_variants.option_of(new)
-	comments.move_tile_option(name, was, now)
-	frappe.db.delete(badges.STAMP, {"prototype": name, "path": new})
-	frappe.db.set_value(badges.STAMP, {"prototype": name, "path": old}, "path", new, update_modified=False)
-	frappe.db.delete(badges.SEEN, {"prototype": name, "kind": "Variant", "item": now})
-	frappe.db.set_value(
-		badges.SEEN, {"prototype": name, "kind": "Variant", "item": was}, "item", now, update_modified=False
-	)
+	comments.move_tile_option(name, editor_variants.option_of(old), editor_variants.option_of(new))
+	badges.moved(name, old, new)
 
 
 # -------------------------------------------------------------------- restore and undo
 
 
-def departed(username: str, made, since: dict) -> bool:
-	"""Is a folder of `username` in a version made at `made` a person's who is gone?
+def departed_paths(paths, made) -> set[str]:
+	"""The editor paths of a version made at `made` whose folder was a person's who is gone.
 
-	It is when nobody holds the name now, or when the account that holds it is newer
-	than the version: nothing in it can be theirs. `since` is `sharing.holders(...)`.
+	A folder is when its username is not the work of the account that holds it now
+	(`sharing.belongs`): nobody holds it, or that account is newer than the version.
+	A `-deleted-<n>` folder is nobody's and stays where it is.
 	"""
-	if sharing.is_gone(username):
-		return False
-
-	if username not in since:
-		return True
-
-	at = sharing.parse_time(made)
-	return at is None or since[username] > at
+	folders = {path: sharing.author_of_path(path) for path in paths if sharing.is_editor_path(path)}
+	folders = {path: who for path, who in folders.items() if who and not sharing.is_deleted_folder(who)}
+	since = sharing.holders(set(folders.values()))
+	return {path for path, who in folders.items() if not sharing.belongs(who, made, since)}
 
 
 def rehome(name: str, target: dict, current: dict, made) -> tuple[dict, dict]:
-	"""A tree to restore ({path: sha}) with no file back in a gone person's folder: (tree, {old path: new path}).
+	"""A tree to restore ({path: sha}) with no file back in a departed person's folder: (tree, {old path: new path}).
 
 	`target` is the version's tree as the restore would leave it, `current` the tree now,
-	`made` when that version was made. A file that comes back into a gone person's
-	folder goes to a `-deleted-<n>` folder, one per person, unless another variant
+	`made` when that version was made. A file that comes back into a departed person's
+	folder (`departed_paths`) goes to a `-deleted-<n>` folder, one per person, unless another variant
 	folder of the tree keeps the same bytes already: the move that followed the delete
 	put them there. A file of the folder's present holder stays where it is.
 	"""
-	back = {
-		path: sha for path, sha in target.items() if sharing.is_editor_path(path) and current.get(path) != sha
-	}
-	since = sharing.holders({sharing.author_of_path(p) for p in back})
-	gone = {path for path in back if departed(sharing.author_of_path(path), made, since)}
-	if not gone:
+	back = [path for path, sha in target.items() if current.get(path) != sha]
+	departed = departed_paths(back, made)
+	if not departed:
 		return target, {}
 
-	out = {path: sha for path, sha in target.items() if path not in gone}
-	for path in gone:
+	out = {path: sha for path, sha in target.items() if path not in departed}
+	for path in departed:
 		if path in current:
 			# The present holder's own file at that path stays.
 			out[path] = current[path]
@@ -254,14 +244,14 @@ def rehome(name: str, target: dict, current: dict, made) -> tuple[dict, dict]:
 	folders: dict[str, str] = {}
 	taken = {sharing.author_of_path(p) for p in (*out, *current)}
 	moved = {}
-	for path in sorted(gone):
+	for path in sorted(departed):
 		if target[path] in kept:
 			continue
 
 		who = sharing.author_of_path(path)
 		if who not in folders:
-			folders[who] = free_gone(name, taken | set(folders.values()))
-		new = sharing.folder(folders[who]) + path[len(sharing.folder(who)) :]
+			folders[who] = free_folder(name, taken | set(folders.values()))
+		new = _rebase(path, sharing.folder(who), sharing.folder(folders[who]))
 		out[new] = target[path]
 		moved[path] = new
 

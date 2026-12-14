@@ -85,7 +85,7 @@ DELETED_AUTHOR = "@deleted"
 
 #: The folder a deleted person's variants move to in one Prototype: `src/variants/@-deleted-1/`, `@-deleted-2/` …
 #: (`sketch.variant_folders.move_out`). A username starts with a letter, so no account's folder is one.
-GONE = "-deleted-"
+DELETED_FOLDER = "-deleted-"
 
 
 # ---------------------------------------------------------------------- access
@@ -310,9 +310,9 @@ def folder(username: str) -> str:
 	return f"{EDITOR_PREFIX}{username}/"
 
 
-def is_gone(folder_name: str | None) -> bool:
-	"""True for the folder of a deleted person's variants (`GONE`)."""
-	return bool(folder_name) and folder_name.startswith(GONE)
+def is_deleted_folder(folder_name: str | None) -> bool:
+	"""True for the folder of a deleted person's variants (`DELETED_FOLDER`)."""
+	return bool(folder_name) and folder_name.startswith(DELETED_FOLDER)
 
 
 def author_of_path(path: str) -> str | None:
@@ -495,9 +495,9 @@ def people(usernames, disabled: bool = False) -> dict:
 	and so is the folder a deleted person's variants moved to (`sketch.variant_folders`).
 	"""
 	usernames = {u for u in usernames if u}
-	gone = {u for u in usernames if u == DELETED_AUTHOR or is_gone(u)}
-	found = {u: deleted_person() for u in gone}
-	usernames -= gone
+	deleted = {u for u in usernames if u == DELETED_AUTHOR or is_deleted_folder(u)}
+	found = {u: deleted_person() for u in deleted}
+	usernames -= deleted
 	if not usernames:
 		return found
 
@@ -559,9 +559,9 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 def holders(usernames) -> dict:
 	"""{username: when that account was made} for every account that holds one of these names, enabled or not.
 
-	A deleted person's folder (`is_gone`) is nobody's.
+	A deleted person's folder (`is_deleted_folder`) is nobody's.
 	"""
-	usernames = {u for u in usernames if u and not is_gone(u)}
+	usernames = {u for u in usernames if u and not is_deleted_folder(u)}
 	if not usernames:
 		return {}
 

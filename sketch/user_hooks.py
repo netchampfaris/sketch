@@ -291,13 +291,9 @@ def before_rename(doc, method=None, old: str = "", new: str = "", merge: bool = 
 	Core moves every Link from `old` to `new` before `after_rename`, and a token's `user`
 	and an editor seat's (prototype, user) are unique, so the old person's copy would
 	stop the merge with a duplicate-key error. Their other token stops working.
-
-	Their username is kept for `after_rename`, which moves their variant folders.
 	"""
 	if not merge:
 		return
-
-	frappe.flags.sketch_merged_usernames = {**(frappe.flags.sketch_merged_usernames or {}), old: doc.username}
 
 	if frappe.db.exists("Sketch Token", {"user": new}):
 		for token in frappe.get_all("Sketch Token", filters={"user": old}, pluck="name"):
@@ -325,7 +321,8 @@ def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = F
 
 	if merge:
 		frappe.flags.sketch_merged_users = (frappe.flags.sketch_merged_users or set()) | {old}
-		was = (frappe.flags.sketch_merged_usernames or {}).pop(old, None)
+		# Core deletes the old row only after this hook, so its username is still there to read.
+		was = frappe.db.get_value("User", old, "username")
 		if was and was != doc.username and variant_folders.holding(was):
 			variant_folders.move_to(was, doc.username or ensure_username(new))
 

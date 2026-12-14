@@ -306,8 +306,9 @@ class TestTheNextHolder(FolderCase):
 			deleted = editor_variants.delete(self.doc, "d2tvfhost", True, "@d2tvfgone/roomy")
 		self.take_the_name()
 
-		with set_user(self.host), self.assertRaises(frappe.ValidationError):
+		with set_user(self.host), self.assertRaises(frappe.ValidationError) as caught:
 			editor_variants.undo_delete(self.doc, "d2tvfhost", True, deleted["sequence"], "@d2tvfgone/roomy")
+		self.assertIn("account was deleted since", str(caught.exception))
 		self.assertNotIn("src/variants/@d2tvfgone/roomy.vue", tree(self.doc))
 
 

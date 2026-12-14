@@ -460,8 +460,12 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 			frappe.throw(changed_since, frappe.ValidationError)
 
 	back = {path: snapshots.read_blob(doc.name, before[path]).decode("utf-8") for path in paths if path in before}
-	if _brings_back_the_gone(doc.name, list(back), sequence - 1):
-		frappe.throw(changed_since, frappe.ValidationError)
+	from sketch import variant_folders
+
+	made = frappe.db.get_value(VERSION, {"prototype": doc.name, "sequence": sequence - 1}, "creation")
+	if variant_folders.departed_paths(back, made):
+		# The file's folder moved when its person was deleted, and the username may be someone else's now.
+		frappe.throw(frappe._("its author's account was deleted since, so it can't come back here."), frappe.ValidationError)
 	_check_editor_folders(doc.name, back, [path for path in paths if path not in before and path in current])
 	commit_before(doc, "Changes before an undo", paths, by)
 	for path in paths:
@@ -480,22 +484,6 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 	undone.update({path: before[path] for path in paths if path in before})
 	editor_variants.follow(doc.name, current, undone)
 	return {"sequence": version.sequence if version else None}
-
-
-def _brings_back_the_gone(name: str, paths: list[str], sequence: int) -> bool:
-	"""Would writing `paths` as version `sequence` held them put a file in a deleted person's old folder?
-
-	Their folder moved when they went (`variant_folders.move_out`), and its username may be someone else's now.
-	"""
-	from sketch import variant_folders
-
-	folders = {sharing.author_of_path(p) for p in paths} - {None}
-	if not folders:
-		return False
-
-	made = frappe.db.get_value(VERSION, {"prototype": name, "sequence": sequence}, "creation")
-	since = sharing.holders(folders)
-	return any(variant_folders.departed(who, made, since) for who in folders)
 
 
 def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) -> None:
