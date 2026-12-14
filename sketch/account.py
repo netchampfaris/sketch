@@ -33,14 +33,13 @@ from frappe import _
 from frappe.model.rename_doc import rename_doc
 from frappe.sessions import clear_sessions
 
-from sketch import agents, comments, sharing, user_hooks, variant_folders
+from sketch import comments, sharing, user_hooks, variant_folders
 
 USER = "User"
 SYSTEM_MANAGER = "System Manager"
 SAVEPOINT = "sketch_delete_account"
 #: Where a kept row's email goes. `.invalid` is reserved: no mail ever reaches it.
 ANON_DOMAIN = "deleted.invalid"
-DELETED_NAME = "Deleted user"
 #: The fields of a kept row that could say who it was.
 ANON_BLANK = (
 	"username",
@@ -112,21 +111,26 @@ def _username(user: str) -> str:
 def _retire(user: str) -> None:
 	"""The cleanup a delete runs, for a row other records keep: the row stays, disabled and nameless.
 
-	Sketch's rows go as `user_hooks.on_trash` and `after_delete` take them. The row then
-	loses all that says who it was, and its name, the email, moves to a `deleted-user-`
-	address, so a later GitHub sign-in makes a fresh account.
+	The `on_trash` and `after_delete` a delete runs run here too, core's and every app's,
+	so their rows go the same way. The row then loses all that says who it was, and its
+	name, the email, moves to a `deleted-user-` address, so a later GitHub sign-in makes a
+	fresh account. The rename's own trail (its "renamed from" comment, the row's versions)
+	goes too.
 	"""
 	doc = frappe.get_doc(USER, user)
 	doc.flags.erase = True
-	user_hooks.on_trash(doc)
-	agents.clear(user)
-	clear_sessions(user, force=True)
+	doc.run_method("on_trash")
 
 	anon = f"deleted-user-{frappe.generate_hash(length=12)}@{ANON_DOMAIN}"
 	# Not `frappe.rename_doc`: it checks that the person may rename a User row, and they may not.
 	rename_doc(doctype=USER, old=user, new=anon, force=True, ignore_permissions=True, show_alert=False)
-	# Past every check that can refuse: their Prototypes' files go from here on.
-	user_hooks.after_delete(doc)
+	# Past every check that can refuse: their Prototypes' files go from here on. `doc` keeps
+	# the old name, which their Prototypes' owner field still holds.
+	doc.run_method("after_delete")
+
+	for name in (user, anon):
+		frappe.db.delete("Comment", {"reference_doctype": USER, "reference_name": name})
+		frappe.db.delete("Version", {"ref_doctype": USER, "docname": name})
 
 	photos = frappe.get_all(
 		"File",
@@ -139,7 +143,8 @@ def _retire(user: str) -> None:
 
 	meta = frappe.get_meta(USER)
 	blank = {field: None for field in ANON_BLANK if meta.has_field(field)}
-	gone = {"enabled": 0, "email": anon, "first_name": DELETED_NAME, "full_name": DELETED_NAME}
+	label = sharing.deleted_person()["name"]
+	gone = {"enabled": 0, "email": anon, "first_name": label, "full_name": label}
 	frappe.db.set_value(USER, anon, {**blank, **gone}, update_modified=False)
 	frappe.clear_cache(user=anon)
 
@@ -208,4 +213,4 @@ def _variants_elsewhere(user: str, username: str, owned: list[str]) -> int:
 		return 0
 
 	places = (set(variant_folders.holding(username)) | set(sharing.shared_with(user))) - set(owned)
-	return sum(variant_folders.count(username, sorted(places)))
+	return variant_folders.count(username, sorted(places))

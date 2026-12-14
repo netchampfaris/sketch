@@ -396,6 +396,12 @@ class TestWhenLinksKeepTheRow(AccountCase):
 			(0, None, None, "Deleted user", None),
 		)
 		self.assertTrue(frappe.db.exists("Dashboard Settings", {"user": row.name}))
+		# Nothing on the kept row leads back to them: no rename note, no old versions, no Contact.
+		self.assertFalse(
+			frappe.db.exists("Comment", {"reference_doctype": "User", "reference_name": row.name})
+		)
+		self.assertFalse(frappe.db.exists("Version", {"ref_doctype": "User", "docname": row.name}))
+		self.assertFalse(frappe.db.exists("Contact", {"user": row.name}))
 		self.assertFalse(frappe.db.exists("User Social Login", {"userid": GITHUB_ID}))
 		self.assertFalse(frappe.db.exists("Sketch Prototype", mine.name))
 		self.assertIsNone(sketch_token.resolve(token))
