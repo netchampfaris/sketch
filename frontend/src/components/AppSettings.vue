@@ -66,6 +66,8 @@ watch(
   async (open) => {
     if (!open) return
     await nextTick()
+    // The dialog moves focus to its first tab itself once the open transition starts, after the tick.
+    // Wait that out so the blur below lands after it. It can go once the dialog stops focusing a tab.
     await new Promise((resolve) => setTimeout(resolve, 50))
     dropStaleFocus(true)
   },
