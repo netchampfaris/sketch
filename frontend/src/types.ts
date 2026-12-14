@@ -1,5 +1,14 @@
 /** The shapes `sketch.api` returns. One place, so screens agree on them. */
 
+/** `sketch.api.get_profile`: the signed-in person's own photo and name. */
+export interface Profile {
+  username: string
+  full_name: string
+  user_image: string
+  /** `Upload` once they upload a photo. `GitHub` before that, and after "Use GitHub photo". */
+  photo_source: 'GitHub' | 'Upload'
+}
+
 export interface SketchSession {
   user: string
   username: string

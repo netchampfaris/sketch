@@ -1,13 +1,11 @@
 <script setup lang="ts">
 /**
- * Settings: one section, because connecting an agent is the only reason
- * anyone opens this page. Agent connection is one token, not a token list.
- * One user, one token.
+ * Settings: Profile, then Agent connection. Agent connection is one token,
+ * not a token list. One user, one token.
  *
- * There is no Profile section. It held two read-only fields and no control
- * that changed anything: the username is frozen at signup, and the email is
- * the account. `AppTopBar.vue` already prints `@username` as the account menu
- * label, so the one fact worth reading was already on screen.
+ * Profile (`SettingsProfile.vue`) changes the photo and display name every
+ * Sketch surface shows. The username sits there read-only: it is frozen at
+ * signup because it is in every public link.
  *
  * The eight per-client panels are gone. They were eight tabs, eight config
  * snippets and eight notes, and the user still had to find the right file and
@@ -21,6 +19,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { Button, PageHeader, dialog, toast, useCall } from 'frappe-ui'
+import SettingsProfile from '../components/SettingsProfile.vue'
 import { usePoll } from '../poll'
 import { fillPrompt, SETUP_PROMPT } from '../setupPrompt'
 import { agentToken, copyText, method, session, errorText } from '../store'
@@ -186,6 +185,11 @@ async function copy(text: string, done: string): Promise<void> {
     above it (problem 3.8).
   -->
   <div class="max-w-[940px] px-3 pb-10 pt-6 sm:px-5">
+    <section class="mb-10">
+      <h2 class="text-lg-semibold text-ink-gray-8">Profile</h2>
+      <SettingsProfile class="mt-4" />
+    </section>
+
     <section>
       <h2 class="text-lg-semibold text-ink-gray-8">Agent connection</h2>
       <p class="mt-1 text-p-sm text-ink-gray-7">
