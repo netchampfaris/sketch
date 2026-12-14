@@ -6,7 +6,7 @@
 
 <h1>Frappe Sketch</h1>
 
-**Design with your agent**
+**The open-source design tool for the agent era**
 
 <div>
     <picture>
@@ -22,19 +22,90 @@
 
 Sketch is a design tool for the AI agents you already use. You connect Claude Code, Codex, Cursor or any other agent over MCP and ask it for a screen. The agent writes a high-fidelity prototype with real [frappe-ui](https://github.com/frappe/frappe-ui) components and design tokens, and it renders live in your browser. Not a mock, not an image.
 
-Sketch has no editor and no agent panel of its own. It gives your agent somewhere to write and something to render, and gives you a place to compare options, leave comments and share the result.
+Sketch has no editor and no agent panel of its own. It gives your agent somewhere to write and something to render, and gives you a place to compare options, leave comments and share the result. No caps on MCP calls: your agent can read, write and check as often as it needs.
 
 ### Key Features
 
-- **Live prototypes**: Real frappe-ui components and tokens, rendered in the browser and reloaded on every write your agent makes.
-- **Variants and canvas**: Ask for several options of one component and see them side by side on a canvas, then keep the one you like.
-- **States**: Flip a page between Loading, Empty, Error and more from the Demo pill, without asking your agent again.
-- **Comments and notes**: Pin a comment anywhere on the live page, reply, @mention and resolve. Leave notes and tweaks on the page and hand them to your agent in one prompt.
-- **Sharing**: Invite editors by GitHub username, or turn on a public link that anyone can open read-only, without Sketch chrome.
-- **Version history**: Every commit keeps the prompt that produced it. Restore any earlier version; a restore is recorded as a new version.
-- **Public feed**: Browse every public prototype on the site, newest first, each with a preview picture.
-- **Hosted Check**: When your agent has no access to your browser, a hosted check returns compile errors, console errors and screenshots of the routes it asks for.
-- **Starters**: Begin from one of the recipes (tasks, tickets, mail, deals, accounting and more) or from a blank prototype.
+**Live prototypes**
+
+Real frappe-ui components and tokens, rendered in the browser and reloaded on every write your agent makes.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/live-dark.webp">
+    <img alt="A live prototype of a sales pipeline" src=".github/images/live-light.webp">
+</picture>
+</div>
+
+**Variants and canvas**
+
+Ask for several options of one component and see them side by side on a canvas, then keep the one you like.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/canvas-dark.webp">
+    <img alt="Three options of a deal card on the canvas" src=".github/images/canvas-light.webp">
+</picture>
+</div>
+
+**States**
+
+Flip a page between Loading, Empty, Error and more from the Demo pill, without asking your agent again.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/states-dark.webp">
+    <img alt="The Demo pill switching the board to its loading state" src=".github/images/states-light.webp">
+</picture>
+</div>
+
+**Comments and notes**
+
+Pin a comment anywhere on the live page, reply, @mention and resolve. Leave notes and tweaks on the page and hand them to your agent in one prompt.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/comments-dark.webp">
+    <img alt="Comment pins and an open thread on a prototype" src=".github/images/comments-light.webp">
+</picture>
+</div>
+
+**Sharing**
+
+Invite editors by GitHub username, or turn on a public link that anyone can open read-only, without Sketch chrome.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/share-dark.webp">
+    <img alt="The Share dialog" src=".github/images/share-light.webp">
+</picture>
+</div>
+
+**Version history**
+
+Every commit keeps the prompt that produced it. Restore any earlier version; a restore is recorded as a new version.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/history-dark.webp">
+    <img alt="The version history dialog" src=".github/images/history-light.webp">
+</picture>
+</div>
+
+**Guided start**
+
+Start a prototype by answering four short questions, or just describe it. Sketch writes the brief and you paste it into your agent.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/new-prototype-dark.webp">
+    <img alt="The New prototype dialog" src=".github/images/new-prototype-light.webp">
+</picture>
+</div>
+
+**Public feed**: Browse every public prototype on the site, newest first, each with a preview picture, as in the screenshot at the top.
+
+**Hosted Check**: When your agent has no access to your browser, a hosted check returns compile errors, console errors and screenshots of the routes it asks for.
 
 There is no backend inside a prototype. Data lives in plain `ref`s in the files, so a prototype is a self-contained tree that renders anywhere.
 
@@ -71,6 +142,8 @@ claude mcp add --transport http --scope user sketch \
 `--scope user` is not optional. Without it, Claude Code binds Sketch to one directory.
 
 Copy your token from Settings. For other agents, the setup prompt in Settings carries your token and tells the agent how to add Sketch to its own config. The top-level config key is the usual failure: VS Code uses `servers`, OpenCode uses `mcp`, Codex uses `mcp_servers`, everybody else uses `mcpServers`.
+
+There is no cap on MCP calls: read, write and check as often as you need. The hosted `check` runs one at a time per account, and each prototype has size limits on files and total size.
 
 claude.ai custom connectors cannot work yet. The dialog takes a URL only and sends no `Authorization` header.
 
@@ -156,7 +229,7 @@ cd apps/sketch && pre-commit install
 | `sketch/mcp/` | The `/mcp` endpoint: JSON-RPC transport, the tool surface, the error contract |
 | `sketch/` | The Frappe app: doctypes, auth, the prototype file store, the viewer |
 | `sketch/skill/` | The frappe-ui skill `get_skill` serves |
-| `sketch/recipes/` | Starter trees offered at creation |
+| `sketch/recipes/` | Starter trees a new prototype is created from |
 | `frontend/` | The Sketch SPA. Vue 3, vite, frappe-ui |
 | `runtime/` | The shared browser bundle a Prototype renders with. One per frappe-ui version |
 | `checkd/` | The Node service behind `check` |
