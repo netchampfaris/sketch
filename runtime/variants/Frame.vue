@@ -10,6 +10,7 @@ import { finishOpening } from './dialogs'
 import { follow } from './lift'
 import { capture, errorSnap, nextFrames } from './snapshot'
 import type { Crop, Snap } from './snapshot'
+import { settle, track, untrack } from './settle'
 
 const props = defineProps<{
   app: any
@@ -49,6 +50,10 @@ onErrorCaptured((err) => {
 
 const target = () => (props.targetRef ? props.sandbox.reg.sets.find((s) => setId(s) === props.targetRef) ?? null : null)
 
+// Offscreen: from here on, the timeouts and fetches the page sets off are its own, and its picture waits for them
+// (settle.ts).
+const since = props.mode === 'offscreen' ? track() : 0
+
 let stop = () => {}
 let gone = false
 // A live tile never takes focus by itself: a field that autofocuses as its dialog opens would outline itself beside the
@@ -77,6 +82,7 @@ if (props.mode === 'live') {
 onBeforeUnmount(() => {
   gone = true
   stop()
+  if (props.mode === 'offscreen') untrack()
   document.removeEventListener('pointerdown', onInput, true)
   document.removeEventListener('keydown', onInput, true)
   document.removeEventListener('focusin', onFocusIn, true)
@@ -107,8 +113,13 @@ onMounted(async () => {
     setTimeout(show, 600)
     return
   }
-  // A page that threw as it mounted has nothing to capture.
-  if (reported) return
+  // A page that threw as it mounted has nothing to capture. One that loads first (a skeleton, a fetch) is captured once it
+  // has loaded.
+  if (reported) return untrack()
+  await settle(el.value, since)
+  untrack()
+  if (gone || reported || !el.value) return
+  if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
   try {
     reported = true
     emit('ready', capture(el.value, props.sandbox.reg, target(), props.grow))
