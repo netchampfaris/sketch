@@ -249,6 +249,7 @@ doc_events = {
 		"validate": "sketch.user_hooks.validate_username",
 		"on_trash": "sketch.user_hooks.on_trash",
 		"after_delete": "sketch.user_hooks.after_delete",
+		"before_rename": "sketch.user_hooks.before_rename",
 		"after_rename": "sketch.user_hooks.after_rename",
 	},
 	"Social Login Key": {

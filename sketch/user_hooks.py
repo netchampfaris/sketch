@@ -12,7 +12,7 @@ before its roles are added. A user is in scope when it holds the `Sketch User`
 role.
 
 `ensure_username` gives a username to anyone who makes a Prototype without one.
-`on_trash`, `after_delete` and `after_rename` keep Sketch's rows true to the person.
+`on_trash`, `after_delete`, `before_rename` and `after_rename` keep Sketch's rows true to the person.
 """
 
 import re
@@ -241,15 +241,43 @@ def after_delete(doc, method=None) -> None:
 	later account that takes it starts with none of their words, history or badges.
 	Their variants in other people's Prototypes stay where they are and stay hidden;
 	a later holder of the username is never shown as their author (`sharing.stale`).
+
+	A merge is no departure: core deletes the merged User row right after
+	`after_rename`, while the person lives on as the one merged into. Their
+	Prototypes stay for core's owner sweep to hand over, and nothing is forgotten.
 	"""
-	from sketch import comments, versions
+	if doc.name in (frappe.flags.sketch_merged_users or ()):
+		frappe.flags.sketch_merged_users.discard(doc.name)
+		return
 
 	for name in frappe.get_all("Sketch Prototype", filters={"owner": doc.name}, pluck="name"):
 		frappe.delete_doc("Sketch Prototype", name, force=True, ignore_permissions=True)
 
+	from sketch import comments, versions
+
 	comments.forget_author(doc.username)
 	comments.forget_mentions(doc.username)
 	versions.forget_author(doc.username)
+
+
+def before_rename(doc, method=None, old: str = "", new: str = "", merge: bool = False) -> None:
+	"""The `User.before_rename` hook: on a merge, what the person merged into already holds wins.
+
+	Core moves every Link from `old` to `new` before `after_rename`, and a token's `user`
+	and an editor seat's (prototype, user) are unique, so the old person's copy would
+	stop the merge with a duplicate-key error. Their other token stops working.
+	"""
+	if not merge:
+		return
+
+	if frappe.db.exists("Sketch Token", {"user": new}):
+		for token in frappe.get_all("Sketch Token", filters={"user": old}, pluck="name"):
+			delete_all_passwords_for("Sketch Token", token)
+			frappe.db.delete("Sketch Token", {"name": token})
+
+	held = frappe.get_all("Sketch Prototype Editor", filters={"user": new}, pluck="prototype")
+	if held:
+		frappe.db.delete("Sketch Prototype Editor", {"user": old, "prototype": ["in", held]})
 
 
 def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = False) -> None:
@@ -260,17 +288,18 @@ def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = F
 	email in a Data field. Without this the renamed person's agent gets a 401, Settings
 	can neither show nor regenerate the token, and an account made later at the old email
 	would sign in with the old token.
+
+	On a merge, core deletes the old User row next; `after_delete` is told so.
 	"""
+	if merge:
+		frappe.flags.sketch_merged_users = (frappe.flags.sketch_merged_users or set()) | {old}
+
 	if frappe.db.exists("Sketch Token", old):
-		if merge and frappe.db.exists("Sketch Token", new):
-			# The person merged into keeps their own token; the other one stops working.
-			delete_all_passwords_for("Sketch Token", old)
-			frappe.db.delete("Sketch Token", {"name": old})
-		else:
-			frappe.rename_doc("Sketch Token", old, new, force=True, show_alert=False)
-			# `owner` is what the read rule and `SketchToken.validate` check. Core rewrites
-			# owner fields later, in a background job (`User.after_rename`).
-			frappe.db.set_value("Sketch Token", new, "owner", new, update_modified=False)
+		# On a merge into someone with a token of their own, `before_rename` has dropped this one.
+		frappe.rename_doc("Sketch Token", old, new, force=True, show_alert=False)
+		# `owner` is what the read rule and `SketchToken.validate` check. Core rewrites
+		# owner fields later, in a background job (`User.after_rename`).
+		frappe.db.set_value("Sketch Token", new, "owner", new, update_modified=False)
 
 	_move_seen(old, new)
 

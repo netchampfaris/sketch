@@ -332,6 +332,74 @@ class TestRenameUser(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.new}), 1)
 
 
+class TestMergeUser(IntegrationTestCase):
+	"""An admin renames one person onto another with "Merge with existing". The person lives on as the other."""
+
+	def setUp(self):
+		super().setUp()
+		self.host = utils.make_user("lchost", "d2tlchost")
+		self.addCleanup(utils.drop_user, self.host)
+		self.old = utils.make_user("lcmerga", "d2tlcmerga")
+		self.addCleanup(utils.drop_user, self.old)
+		self.new = utils.make_user("lcmergb", "d2tlcmergb")
+		self.addCleanup(utils.drop_user, self.new)
+		self.doc = utils.make_prototype(
+			self.host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True
+		)
+		self.own = utils.make_prototype(
+			self.old, "d2t-lc-merged", files={"src/App.vue": "<template><p /></template>\n"}
+		)
+
+	def merge(self) -> list:
+		"""Merge, and return the jobs core queued (its owner sweep among them)."""
+		with mock.patch("frappe.enqueue") as enqueue:
+			frappe.rename_doc("User", self.old, self.new, merge=True, force=True, show_alert=False)
+		return [{"method": c.args[0] if c.args else c.kwargs.get("method"), **c.kwargs} for c in enqueue.call_args_list]
+
+	def test_their_prototypes_stay_and_reach_the_person_merged_into(self):
+		thread = say(self.doc.name, "d2tlcmerga", self.old, "@[d2tlchost] on the host's")
+		path = "src/variants/@d2tlcmerga/compact.vue"
+		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
+		versions.note(self.doc.name, path, versions.ADDED, "d2tlcmerga")
+		version = versions.commit(self.doc, "theirs", by="d2tlcmerga")
+		tree = prototype_files.prototype_dir(self.own.name)
+
+		jobs = self.merge()
+
+		self.assertFalse(frappe.db.exists("User", self.old))
+		self.assertTrue(frappe.db.exists("Sketch Prototype", self.own.name))
+		self.assertTrue(os.path.isdir(tree))
+		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), "d2tlcmerga")
+		self.assertEqual(frappe.db.get_value(versions.VERSION, version.name, "author"), "d2tlcmerga")
+		self.assertEqual(
+			frappe.db.count("Sketch Comment", {"author": comments.DELETED_AUTHOR}), 0
+		)
+
+		sweep = next(j for j in jobs if str(j["method"]).endswith("rewrite_owner_fields"))
+		frappe.get_attr(sweep["method"])(old_name=sweep["old_name"], new_name=sweep["new_name"])
+		self.assertEqual(frappe.db.get_value("Sketch Prototype", self.own.name, "owner"), self.new)
+
+	def test_a_merge_keeps_one_token_one_seat_and_folds_the_read_marks(self):
+		sketch_token.get_or_create(self.old)
+		kept = sketch_token.get_or_create(self.new)
+		for user in (self.old, self.new):
+			badges.record(self.doc.name, user, "Thread", "t1", frappe.utils.now())
+		badges.record(self.doc.name, self.old, "Thread", "t2", frappe.utils.now())
+
+		for user in (self.old, self.new):
+			frappe.get_doc(
+				{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": user}
+			).insert(ignore_permissions=True)
+
+		self.merge()
+
+		self.assertEqual(frappe.db.count("Sketch Prototype Editor", {"prototype": self.doc.name, "user": self.new}), 1)
+		self.assertEqual(sketch_token.resolve(kept), self.new)
+		self.assertFalse(frappe.db.exists("Sketch Token", self.old))
+		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.old}), 0)
+		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.new}), 2)
+
+
 class TestUsernameOnCreate(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
