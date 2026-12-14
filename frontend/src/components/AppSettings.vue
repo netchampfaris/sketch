@@ -30,7 +30,7 @@ import {
   settingsOpen,
   settingsTab,
 } from '../settings'
-import { session } from '../store'
+import { connectedAgents, session } from '../store'
 
 const route = useRoute()
 const router = useRouter()
@@ -97,6 +97,10 @@ watch(
             <span v-else aria-hidden="true" class="size-4 shrink-0 text-ink-gray-6" :class="panel.icon" />
           </template>
           {{ panel.title }}
+          <!-- How many agent apps use this Sketch. Nothing at 0: First use already says so in the panel. -->
+          <template v-if="panel.value === 'agents' && connectedAgents.length" #suffix>
+            <span class="text-p-sm text-ink-gray-5">{{ connectedAgents.length }}</span>
+          </template>
         </SettingsNavItem>
       </SettingsNavGroup>
     </SettingsSidebar>
