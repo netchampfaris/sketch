@@ -220,11 +220,11 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: 
   // The first option that drew: its states are the ones to try.
   const first = set.options.find((o) => cache[id(o.value)]?.paint)?.value
   const other = set.options.find((o) => o.value !== first)?.value
-  const snap = cache[id(first)]
-  if (!first || !other || !snap) {
+  if (!first || !other) {
     settled[k] = { ...was, zoom: null }
     return false
   }
+  const snap = cache[id(first)]
   settled[k] = { ...was, searching: true }
   // Closed or moved on mid-search: as it was, and the next look starts again.
   const stop = () => {
