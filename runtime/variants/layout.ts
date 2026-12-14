@@ -140,8 +140,10 @@ export type LayoutCtx = {
   settledOf: (path: string, setKey: string) => Settled | undefined
 }
 
-// The drawing an option's own view reads its states from: the set at its full height.
-export const fullOptionId = (path: string, setKey: string, value: string) => `${path}|v|${setKey}|${value}|full`
+// The drawing an option's own view reads its states from: the set at its full height, under the lens's demo values or
+// `demo`, as its tiles draw it.
+export const fullOptionId = (path: string, setKey: string, value: string, demo?: Demo) =>
+  `${path}|v|${setKey}|${value}|full${demo ? `|${demo.id}=${demo.value}` : ''}`
 // A set option's drawing, on its own page or on page `at`, under the lens's demo values or `demo`.
 export const setOptionId = (path: string, setKey: string, value: string, at?: string, demo?: Demo) =>
   `${path}|v|${setKey}|${value}${at ? `|@${at}` : ''}${demo ? `|${demo.id}=${demo.value}` : ''}`
@@ -202,11 +204,12 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
   const p = pick.page
   if (pick.kind === 'opt') {
     const listed = p.sets.find((s) => s.key === pick.key)
-    const set = listed && asDrawn(listed, ctx.settledOf(p.path, listed.key))
+    const settled = listed && ctx.settledOf(p.path, listed.key)
+    const set = listed && asDrawn(listed, settled)
     const opt = set?.options.find((o) => o.value === pick.value)
     if (!set || !opt) return []
     // Its own drawings: a state tile shows the set at its full height, the set view's tile as the page shows it.
-    const cacheId = fullOptionId(p.path, set.key, opt.value)
+    const cacheId = fullOptionId(p.path, set.key, opt.value, settled?.demo)
     const pin = { setKey: set.key, setRef: refOf(set), setLabel: set.label, setOption: opt.value, setOptionLabel: opt.label, meta: set.meta ?? undefined }
     const found = ctx.statesOf(cacheId)
     // Declared nothing: no tiles, and the canvas says so. Until the option has been drawn once (or if it cannot be), there

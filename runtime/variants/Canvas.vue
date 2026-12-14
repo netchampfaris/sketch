@@ -103,7 +103,8 @@ const optView = computed(() => {
   if (p?.kind !== 'opt') return null
   const set = setOf(p.page.path, p.key)
   const opt = set?.options.find((o) => o.value === p.value)
-  return set && opt ? { page: p.page, set, opt, cacheId: fullOptionId(p.page.path, set.key, opt.value) } : null
+  const demo = settled[settledKey(p.page.path, p.key)]?.demo
+  return set && opt ? { page: p.page, set, opt, cacheId: fullOptionId(p.page.path, set.key, opt.value, demo) } : null
 })
 const setViewValue = computed(() => (optView.value ? `set:${optView.value.page.slug}/${optView.value.set.key}` : ''))
 const triggerLabel = computed(() => (pick.value ? pickLabel(pick.value) : model.value ? 'Choose' : 'Loading'))
