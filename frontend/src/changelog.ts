@@ -30,7 +30,7 @@ const asset = (file: string) => `/assets/sketch/changelog/${file}`
  * Bump when a clip is re-recorded under the same file name. Assets are cached for
  * 12 hours, so without it a returning reader keeps seeing the old recording.
  */
-const CLIPS_VERSION = '2026-12-14.2'
+const CLIPS_VERSION = '2026-12-14.3'
 
 const media = (file: string) => `${asset(file)}?v=${CLIPS_VERSION}`
 
