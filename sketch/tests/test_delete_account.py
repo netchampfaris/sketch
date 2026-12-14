@@ -16,6 +16,8 @@ The rules this file holds:
   their variants there: adopted ones, and ones still in their folder, which move to a
   `-deleted-<n>` folder (`sketch.variant_folders.move_out`).
 - Their Sketch Agent rows go (`sketch.agents.on_user_trash`).
+- A User row that other records still point at stays, disabled and nameless, under a
+  `deleted-user-` address, with the same cleanup done; the email is free again.
 - Every session of theirs is signed out, and /u/<username> is a 404.
 - Signing in with GitHub again makes a fresh, empty account.
 
@@ -92,7 +94,6 @@ class TestPreview(AccountCase):
 					"shared_people": 0,
 					"comments_elsewhere": 0,
 					"variants_elsewhere": 0,
-					"adopted_variants_elsewhere": 0,
 				},
 			)
 
@@ -100,7 +101,7 @@ class TestPreview(AccountCase):
 		"""A missing registry is not an error the dialog should show."""
 		frappe.local.message_log = []
 		with set_user(self.mia):
-			self.assertEqual(api.delete_account_preview()["adopted_variants_elsewhere"], 0)
+			self.assertEqual(api.delete_account_preview()["variants_elsewhere"], 0)
 		self.assertEqual(frappe.local.message_log, [])
 
 	def test_it_counts_what_goes_and_what_stays(self):
@@ -142,9 +143,20 @@ class TestPreview(AccountCase):
 				"shared_people": 2,
 				"comments_elsewhere": 2,
 				"variants_elsewhere": 2,
-				"adopted_variants_elsewhere": 1,
 			},
 		)
+
+	def test_a_person_with_no_username_gets_one_to_type(self):
+		"""A Desk user has none until their first Prototype (`user_hooks.ensure_username`)."""
+		frappe.db.set_value("User", self.mia, "username", None, update_modified=False)
+
+		with set_user(self.mia):
+			username = api.delete_account_preview()["username"]
+
+		self.assertTrue(username)
+		self.assertEqual(frappe.db.get_value("User", self.mia, "username"), username)
+		self.delete_mia(f"@{username}")
+		self.assertFalse(frappe.db.exists("User", self.mia))
 
 	def test_a_variant_left_in_a_prototype_they_were_taken_off_counts(self):
 		prototype_files.write_files(
@@ -155,7 +167,7 @@ class TestPreview(AccountCase):
 		with set_user(self.mia):
 			preview = api.delete_account_preview()
 
-		self.assertEqual((preview["variants_elsewhere"], preview["adopted_variants_elsewhere"]), (1, 0))
+		self.assertEqual(preview["variants_elsewhere"], 1)
 
 
 class TestWhoMayDelete(AccountCase):
@@ -324,6 +336,75 @@ class TestWhatStays(AccountCase):
 		moved = [path for path in tree if path.endswith("/dense.vue")]
 		self.assertEqual(len(moved), 1)
 		self.assertTrue(sharing.is_deleted_folder(sharing.author_of_path(moved[0])), moved)
+
+
+class TestWhenLinksKeepTheRow(AccountCase):
+	"""Core refuses to delete a User row that other records point at (`LinkExistsError`)."""
+
+	def setUp(self):
+		super().setUp()
+		# A Desk user's dashboard layout: core links it to the User and never clears it.
+		frappe.get_doc({"doctype": "Dashboard Settings", "name": self.mia, "user": self.mia}).insert(
+			ignore_permissions=True
+		)
+		self.before = set(self.kept_rows())
+		self.addCleanup(self.drop_kept)
+		# Core moves owner fields to the new name in a background job (`User.after_rename`), and
+		# while one waits it refuses to delete the next fixture of this email. The sweep is core's.
+		skip_sweep = mock.patch.dict(frappe.flags, {"in_personal_data_deletion": True})
+		skip_sweep.start()
+		self.addCleanup(skip_sweep.stop)
+
+	@staticmethod
+	def kept_rows() -> list[str]:
+		return frappe.get_all(
+			"User", filters={"email": ["like", f"deleted-user-%@{account.ANON_DOMAIN}"]}, pluck="name"
+		)
+
+	def drop_kept(self):
+		"""Only the row this test kept: another one on the site is someone's real record."""
+		for name in set(self.kept_rows()) - self.before:
+			frappe.db.delete("Dashboard Settings", {"user": name})
+			frappe.delete_doc("User", name, force=True, ignore_permissions=True)
+		frappe.db.delete("Dashboard Settings", {"user": self.mia})
+
+	def test_the_row_stays_disabled_and_nameless_and_the_rest_goes(self):
+		mine = utils.make_prototype(self.mia, "d2t-da-kept", files=APP)
+		token = sketch_token.get_or_create(self.mia)
+		user = frappe.get_doc("User", self.mia)
+		user.set_social_login_userid("github", userid=GITHUB_ID, username="d2tdamia")
+		user.user_image = "/files/d2t-mia.png"
+		user.save(ignore_permissions=True)
+		hello = {"jsonrpc": "2.0", "id": 0, "method": "initialize"}
+		hello["params"] = {"clientInfo": {"name": "claude-code", "version": "2.1.0"}}
+		agents.observe(self.mia, json.dumps(hello), "claude-cli/2.1.0")
+		say(self.host.name, "d2tdamia", self.mia, "Mia was here")
+		prototype_files.write_files(
+			self.host.name, [{"path": "src/variants/@d2tdamia/dense.vue", "content": VARIANT}]
+		)
+		frappe.local.message_log = []
+
+		self.delete_mia()
+
+		self.assertFalse(frappe.db.exists("User", self.mia), "the email is free for a fresh sign-in")
+		self.assertEqual(frappe.local.message_log, [], "core's refusal leaves no message behind")
+		kept = set(self.kept_rows()) - self.before
+		self.assertEqual(len(kept), 1)
+		row = frappe.db.get_value("User", kept.pop(), ["*"], as_dict=True)
+		self.assertEqual(
+			(row.enabled, row.username, row.user_image, row.full_name, row.last_name),
+			(0, None, None, "Deleted user", None),
+		)
+		self.assertTrue(frappe.db.exists("Dashboard Settings", {"user": row.name}))
+		self.assertFalse(frappe.db.exists("User Social Login", {"userid": GITHUB_ID}))
+		self.assertFalse(frappe.db.exists("Sketch Prototype", mine.name))
+		self.assertIsNone(sketch_token.resolve(token))
+		self.assertFalse(frappe.db.exists(sharing.EDITOR, {"user": ["in", [self.mia, row.name]]}))
+		self.assertEqual(frappe.db.count(agents.DOCTYPE, {"user": ["in", [self.mia, row.name]]}), 0)
+		self.assertFalse(frappe.db.exists(comments.COMMENT, {"author": "d2tdamia"}))
+		tree = prototype_files.read_tree(self.host.name)
+		self.assertNotIn("src/variants/@d2tdamia/dense.vue", tree)
+		self.assertEqual(len([path for path in tree if path.endswith("/dense.vue")]), 1)
 
 
 class TestSigningInAgain(AccountCase):

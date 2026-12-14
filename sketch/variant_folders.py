@@ -60,6 +60,28 @@ def holding(username: str) -> list[str]:
 	]
 
 
+def count(username: str, names) -> tuple[int, int]:
+	"""(their variants in these Prototypes, how many more an owner adopted from them).
+
+	Their variants are the `.vue` files in their folder, the ones `move_out` keeps as
+	suggestions. An adopted one sits in adopted/ with them as its author.
+	"""
+	from sketch import editor_variants
+
+	root, variants, adopted = sharing.folder(username), 0, 0
+	for name in names:
+		paths = _paths(name)
+		variants += sum(1 for path in paths if path.startswith(root) and path.endswith(".vue"))
+		# Only a registry that exists: reading a missing one leaves its error in the response's messages.
+		if sharing.ADOPTED_FILE in paths:
+			registry = editor_variants.read_registry(name)
+			adopted += sum(
+				1 for row in registry.values() if isinstance(row, dict) and row.get("author") == username
+			)
+
+	return variants, adopted
+
+
 def move_out(username: str) -> list[str]:
 	"""Move a deleted person's folder in every Prototype to a `-deleted-<n>` folder. Returns the Prototypes changed."""
 	if not username:

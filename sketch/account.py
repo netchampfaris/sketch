@@ -8,16 +8,21 @@ who asks and the typed username, then deletes the User row. The cleanup is the
 one an admin's delete runs (`sketch.user_hooks.on_trash` and `after_delete`):
 
 - their Prototypes go with everything in them, shared ones too;
-- their token, editor seats and read marks go;
+- their token, editor seats, read marks and agents go;
 - their comments on other people's Prototypes stay, by "Deleted user";
 - their variants on other people's Prototypes stay, by "Deleted user"
   (`sketch.variant_folders.move_out`), adopted ones too.
 
 The User row goes, not a disabled copy: sign-in finds a person by email
-(`frappe.utils.oauth.get_user_record`), so only a deleted row lets the next GitHub
-sign-in make a fresh account. The GitHub link is a child row and goes with it, and
-so does the photo they uploaded, a File attached to the row. The delete is
-permanent: no copy of the row lands in Deleted Document.
+(`frappe.utils.oauth.get_user_record`), so only a row that no longer holds the email
+lets the next GitHub sign-in make a fresh account. The GitHub link is a child row and
+goes with it, and so does the photo they uploaded, a File attached to the row. The
+delete is permanent: no copy of the row lands in Deleted Document.
+
+A row that other records still point at (a Desk user's dashboard settings, say) cannot
+be deleted. Then the same cleanup runs by hand, and the row stays: disabled, stripped
+of their name, photo, username and GitHub link, and renamed to a `deleted-user-`
+address, as core's personal data deletion does it (`_retire`).
 
 All of it runs in this request and its one transaction. Core's `User.on_trash`
 signs out the session that asks; every other session goes right after.
@@ -25,21 +30,41 @@ signs out the session that asks; every other session goes right after.
 
 import frappe
 from frappe import _
+from frappe.model.rename_doc import rename_doc
 from frappe.sessions import clear_sessions
 
-from sketch import comments, sharing
+from sketch import agents, comments, sharing, user_hooks, variant_folders
 
 USER = "User"
 SYSTEM_MANAGER = "System Manager"
+SAVEPOINT = "sketch_delete_account"
+#: Where a kept row's email goes. `.invalid` is reserved: no mail ever reaches it.
+ANON_DOMAIN = "deleted.invalid"
+DELETED_NAME = "Deleted user"
+#: The fields of a kept row that could say who it was.
+ANON_BLANK = (
+	"username",
+	"middle_name",
+	"last_name",
+	"user_image",
+	"banner_image",
+	"bio",
+	"location",
+	"phone",
+	"mobile_no",
+	"birth_date",
+	"gender",
+	"interest",
+	"api_key",
+)
 
 
 def preview(user: str) -> dict:
 	"""What deleting this account removes, and what of theirs stays on other people's Prototypes."""
 	check_can_delete(user)
-	username = sharing.username_of(user)
+	username = _username(user)
 	owned = frappe.get_all(sharing.PROTOTYPE, filters={"owner": user}, pluck="name", limit_page_length=0)
 	guests = _guests(owned, user)
-	variants, adopted = _variants_elsewhere(user, username, owned)
 
 	return {
 		"username": username,
@@ -47,21 +72,76 @@ def preview(user: str) -> dict:
 		"shared_prototypes": len({row.prototype for row in guests}),
 		"shared_people": len({row.user for row in guests}),
 		"comments_elsewhere": _comments_elsewhere(username, owned),
-		"variants_elsewhere": variants,
-		"adopted_variants_elsewhere": adopted,
+		"variants_elsewhere": _variants_elsewhere(user, username, owned),
 	}
 
 
 def delete(user: str, confirm: str) -> None:
 	"""Delete this person's account, once they typed their username. Signs them out everywhere."""
 	check_can_delete(user)
-	username = sharing.username_of(user)
-	if not username or confirm not in (username, f"@{username}"):
+	username = _username(user)
+	if confirm not in (username, f"@{username}"):
 		frappe.throw(_("Type your username, {0}, to confirm.").format(username), frappe.ValidationError)
 
-	frappe.delete_doc(USER, user, ignore_permissions=True, delete_permanently=True, flags={"erase": True})
+	frappe.db.savepoint(SAVEPOINT)
+	said = len(frappe.local.message_log)
+	try:
+		frappe.delete_doc(USER, user, ignore_permissions=True, delete_permanently=True, flags={"erase": True})
+	except frappe.LinkExistsError:
+		# Core refuses before anything leaves for good: `after_delete` and the files come later.
+		frappe.db.rollback(save_point=SAVEPOINT)
+		# Its refusal is no news to them: the account goes all the same.
+		del frappe.local.message_log[said:]
+		_retire(user)
+
 	# Core signed out this session only (`User.on_trash`). Other devices go too.
 	clear_sessions(user, force=True)
+
+
+def _username(user: str) -> str:
+	"""Their username, the one they type to confirm. A Desk user who never made a Prototype gets one now."""
+	username = sharing.username_of(user)
+	if username:
+		return username
+
+	# A GET request commits only when asked to, and the dialog asks them to type this name.
+	frappe.local.flags.commit = True
+	return user_hooks.ensure_username(user)
+
+
+def _retire(user: str) -> None:
+	"""The cleanup a delete runs, for a row other records keep: the row stays, disabled and nameless.
+
+	Sketch's rows go as `user_hooks.on_trash` and `after_delete` take them. The row then
+	loses all that says who it was, and its name, the email, moves to a `deleted-user-`
+	address, so a later GitHub sign-in makes a fresh account.
+	"""
+	doc = frappe.get_doc(USER, user)
+	doc.flags.erase = True
+	user_hooks.on_trash(doc)
+	agents.clear(user)
+	clear_sessions(user, force=True)
+
+	anon = f"deleted-user-{frappe.generate_hash(length=12)}@{ANON_DOMAIN}"
+	# Not `frappe.rename_doc`: it checks that the person may rename a User row, and they may not.
+	rename_doc(doctype=USER, old=user, new=anon, force=True, ignore_permissions=True, show_alert=False)
+	# Past every check that can refuse: their Prototypes' files go from here on.
+	user_hooks.after_delete(doc)
+
+	photos = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": USER, "attached_to_name": ["in", [user, anon]]},
+		pluck="name",
+	)
+	for photo in photos:
+		frappe.delete_doc("File", photo, ignore_permissions=True, delete_permanently=True)
+	frappe.db.delete("User Social Login", {"parenttype": USER, "parent": anon})
+
+	meta = frappe.get_meta(USER)
+	blank = {field: None for field in ANON_BLANK if meta.has_field(field)}
+	gone = {"enabled": 0, "email": anon, "first_name": DELETED_NAME, "full_name": DELETED_NAME}
+	frappe.db.set_value(USER, anon, {**blank, **gone}, update_modified=False)
+	frappe.clear_cache(user=anon)
 
 
 def check_can_delete(user: str) -> None:
@@ -116,31 +196,16 @@ def _comments_elsewhere(username: str, owned: list[str]) -> int:
 	return frappe.db.count(comments.COMMENT, filters)
 
 
-def _variants_elsewhere(user: str, username: str, owned: list[str]) -> tuple[int, int]:
-	"""(their variants on other people's Prototypes, how many of those the owner adopted).
+def _variants_elsewhere(user: str, username: str, owned: list[str]) -> int:
+	"""Their variants on other people's Prototypes, adopted ones too: all of them stay.
 
 	Read from the trees that hold a folder of theirs (`variant_folders.holding`, a seat
 	or not) and the ones they are invited to now. A variant an owner adopted and then
 	took them off of, with no folder left, is not counted: no index says where it is
 	short of reading every registry.
 	"""
-	from sketch import editor_variants, prototype_files, variant_folders
-
 	if not username:
-		return 0, 0
+		return 0
 
-	own_folder = sharing.folder(username)
 	places = (set(variant_folders.holding(username)) | set(sharing.shared_with(user))) - set(owned)
-	variants = adopted = 0
-	for name in places:
-		paths = [row["path"] for row in prototype_files.list_files(name)]
-		variants += sum(1 for path in paths if path.startswith(own_folder) and path.endswith(".vue"))
-		# Only a registry that exists: reading a missing one leaves its error in the response's messages.
-		if sharing.ADOPTED_FILE in paths:
-			adopted += sum(
-				1
-				for entry in editor_variants.read_registry(name).values()
-				if isinstance(entry, dict) and entry.get("author") == username
-			)
-
-	return variants + adopted, adopted
+	return sum(variant_folders.count(username, sorted(places)))

@@ -10,7 +10,6 @@ const NOTHING = {
   shared_people: 0,
   comments_elsewhere: 0,
   variants_elsewhere: 0,
-  adopted_variants_elsewhere: 0,
 }
 
 test('an empty account says account and token only', () => {
@@ -38,9 +37,8 @@ test('nothing shared leaves the shared part out', () => {
   assert.equal(deleteAccountLines({ ...NOTHING, prototypes: 2 })[0], 'This deletes your 2 prototypes, and your token.')
 })
 
-test('a variant alone keeps the stays sentence, adopted or not', () => {
+test('a variant alone keeps the stays sentence', () => {
   assert.equal(deleteAccountLines({ ...NOTHING, variants_elsewhere: 2 }).length, 3)
-  assert.equal(deleteAccountLines({ ...NOTHING, adopted_variants_elsewhere: 1, variants_elsewhere: 1 }).length, 3)
 })
 
 test('big counts read with a separator', () => {
