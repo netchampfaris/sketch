@@ -103,15 +103,17 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 // drew yet), that page with every dialog around the set open, then its page under another demo value (a guest-only view,
 // under Role: Guest), there or on another page that reaches its file, then its tag on its own. `now`: the value each demo
 // state has as the canvas draws. Returns all it found, for the canvas to keep under its lens (snapshot.ts Settled): what
-// its render takes, the id and box that render gave it, and the demo value and page when they are not the canvas's.
+// its render takes, the id and box that render gave it, the demo value and page when they are not the canvas's, and what
+// is left of its budget for the demo values tried on its options.
 // Nothing works: `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches again.
 export async function drawHidden(path: string, set: PageSet, render: Render, now: Now): Promise<Settled | 'closed'> {
-  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now, budget())
+  const left = budget()
+  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now, left)
   if (found === 'closed') return found
   if (!found) return { how: { stuck: true } }
   const s = found.sets[0]
   const meta = found.snap.sets.find((m) => m.id === setId(s)) ?? null
-  const out: Settled = { how: found.how, drawn: { at: s.path, key: s.key, label: s.label }, meta }
+  const out: Settled = { how: found.how, drawn: { at: s.path, key: s.key, label: s.label }, meta, left: left.left }
   if (found.demo) out.demo = found.demo
   if (found.at !== path) out.at = found.at
   return out
@@ -208,7 +210,8 @@ async function ladder(
   // most what is left of `budget`: a page drawn for a guest, or for a person with data, beats the tag drawn on its own.
   search: for (const demo of now ? candidates(states, now) : []) {
     for (const at of [path, ...hidden.others]) {
-      if (budget.left-- <= 0) break search
+      if (budget.left <= 0) break search
+      budget.left--
       const r = await draw(at, {}, demo)
       if (done(r)) return r
     }

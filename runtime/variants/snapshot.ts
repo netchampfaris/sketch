@@ -41,6 +41,8 @@ export const cache = shallowReactive<Record<string, Snap>>({})
 // - `at`: the page its tiles draw, when it is not the one it is listed on.
 // - `demo`: the demo value its tiles draw under, when its options only differ under one other than the lens's (demo.ts).
 // - `zoom`: the part of the page every tile shows (zoom.ts), null for the set's own box; absent until its tiles drew.
+// - `left`: what the search for where it draws left of its budget (demo.ts Budget), for the demo values tried on its
+//   options under the same lens.
 // - `searching`: other pages or demo values are being tried; until then the tiles keep what they have.
 export type Settled = {
   how?: How
@@ -49,6 +51,7 @@ export type Settled = {
   at?: string
   demo?: Demo
   zoom?: Crop | null
+  left?: number
   searching?: boolean
 }
 // Per (set, lens values, window size), for the session.

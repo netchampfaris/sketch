@@ -18,7 +18,7 @@ export const TRIES = 6
 // What a set has left of TRIES, under one lens: where it draws (hosts.ts ladder) and the demo values tried on its options
 // (hosts.ts searchDemos) share it.
 export type Budget = { left: number }
-export const budget = (): Budget => ({ left: TRIES })
+export const budget = (left = TRIES): Budget => ({ left })
 
 // What to try, in order: the app-wide states (View as, Role, Data) as declared, then the page's own. One state changed at
 // a time, its values in their declared order, skipping the one it has now (`now`). A component state (`of`) is not a

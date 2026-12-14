@@ -228,7 +228,7 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: 
     const sb = makeSandbox({ path: p.page.path, setKey: set.key, kind: 'set', option: value }, false, undefined, demo)
     return live() ? runJob(path, sb, refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
   }
-  const found = await searchDemos(at ?? p.page.path, first, other, snap.reg.states, now, budget(), draw)
+  const found = await searchDemos(at ?? p.page.path, first, other, snap.reg.states, now, budget(was?.left), draw)
   // Closed or moved on mid-search: as it was, and the next look starts again.
   if (found === 'closed') {
     if (was) settled[k] = was
