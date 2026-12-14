@@ -874,11 +874,7 @@ def fork_prototype(username: str, slug: str) -> dict:
 		if not sharing.is_editor_path(path)
 	}
 
-	doc = prototype.create(source.title)
-	if source.pin and source.pin != doc.pin and source.pin in prototype.available_pins():
-		doc.pin = source.pin
-		doc.save()
-
+	doc = prototype.create(source.title, source.pin if source.pin in prototype.available_pins() else None)
 	_copy_tree(doc.name, tree)
 	versions.record_created(doc, f"Forked from @{username}/{source.slug}")
 	return _row(doc.as_dict())

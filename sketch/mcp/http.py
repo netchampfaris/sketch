@@ -257,7 +257,7 @@ def stop(response: Response) -> None:
 
 
 #: How many `auth_failed` rows one client, and the whole site, may write per
-#: window. A real client fails a few times while its person fixes the token; a
+#: 10-minute window. A real client fails a few times while its person fixes the token; a
 #: loop past these still gets its 401 and writes no row, so the table and the
 #: breakdown it feeds stay bounded.
 AUTH_FAILED_ROWS_PER_CLIENT = 20
@@ -282,14 +282,14 @@ def error_response(error: str) -> Response:
 	from sketch import api, events, throttle
 
 	status, message, challenge = ERRORS[error]
-	# `user` is left to default. It resolves to the session user, which is
-	# Guest and therefore stored empty for the three token failures, and the
-	# real account for `no_access`: that one is a good token on an account that
-	# is missing the role.
 	client = f"mcp-auth-failed|{getattr(frappe.local, 'request_ip', None)}"
 	if throttle.allow(client, AUTH_FAILED_ROWS_PER_CLIENT, AUTH_FAILED_WINDOW) and throttle.allow(
 		"mcp-auth-failed", AUTH_FAILED_ROWS_PER_SITE, AUTH_FAILED_WINDOW
 	):
+		# `user` is left to default. It resolves to the session user, which is
+		# Guest and therefore stored empty for the three token failures, and the
+		# real account for `no_access`: that one is a good token on an account
+		# that is missing the role.
 		events.record(events.AUTH_FAILED, ok=False, detail=error)
 	payload = {
 		"error": error,

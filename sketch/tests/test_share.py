@@ -159,6 +159,8 @@ class TestInvite(ShareCase):
 			with self.assertRaises(frappe.ValidationError):
 				self.invite(self.other)
 
+		self.assertEqual(frappe.db.count(sharing.EDITOR, {"prototype": self.doc.name}), 1)
+
 	def test_an_at_sign_and_capitals_still_name_the_person(self):
 		with set_user(self.owner):
 			state = api.invite_editor(self.doc.slug, " @D2TSHED ")

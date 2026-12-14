@@ -22,7 +22,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import prototype, versions
+from sketch import prototype, sharing, versions
 from sketch.tests import utils
 
 VERSION = "Sketch Prototype Version"
@@ -174,3 +174,152 @@ class TestPrototypeRules(IntegrationTestCase):
 		self.assertEqual(
 			frappe.db.get_value("Sketch Prototype", doc.name, ["title", "is_public"]), ("d2t changed", 1)
 		)
+
+
+def in_parallel(*calls, barrier_on_count: bool = False) -> list:
+	"""Run each `(user, fn)` at once, on its own thread and database connection. What each returned or raised.
+
+	Each call commits, or rolls back on an error, the way a request ends. With
+	`barrier_on_count`, every call waits at `versions.count_fresh` until all of
+	them reach it, so all the inserts are made before any cap is counted.
+	"""
+	import threading
+
+	site, sites_path = frappe.local.site, frappe.local.sites_path
+	frappe.db.commit()
+	results = [None] * len(calls)
+	barrier = threading.Barrier(len(calls), timeout=20)
+	count_fresh = versions.count_fresh
+
+	def counted_together(*args, **kwargs):
+		barrier.wait()
+		return count_fresh(*args, **kwargs)
+
+	def work(index, user, fn):
+		frappe.init(site, sites_path=sites_path)
+		frappe.connect()
+		try:
+			frappe.set_user(user)
+			results[index] = fn()
+			frappe.db.commit()
+		except Exception as e:
+			frappe.db.rollback()
+			results[index] = e
+		finally:
+			frappe.destroy()
+
+	threads = [threading.Thread(target=work, args=(i, user, fn)) for i, (user, fn) in enumerate(calls)]
+	with patch.object(versions, "count_fresh", counted_together if barrier_on_count else count_fresh):
+		for thread in threads:
+			thread.start()
+		for thread in threads:
+			thread.join(timeout=120)
+
+	return results
+
+
+class TestCapsInParallel(IntegrationTestCase):
+	"""The caps stay exact when requests run at once, and requests for two different owners never deadlock.
+
+	A locking count takes gap locks past its last row, up to the next owner's
+	(or the next Prototype's) first row. Counting before the insert let two
+	neighbours each hold that gap and then each insert into it: InnoDB killed
+	one of them with a deadlock.
+	"""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		utils.require_runtime()
+		# Neighbours in `unique_owner_slug`: no other owner sorts between them.
+		cls.alice = utils.make_user("lkaa", "d2tlkaa")
+		cls.addClassCleanup(utils.drop_user, cls.alice)
+		cls.bob = utils.make_user("lkab", "d2tlkab")
+		cls.addClassCleanup(utils.drop_user, cls.bob)
+		cls.invitees = [utils.make_user(f"lkin{n}", f"d2tlkin{n}") for n in range(6)]
+		for invitee in cls.invitees:
+			cls.addClassCleanup(utils.drop_user, invitee)
+
+	def tearDown(self):
+		for owner in (self.alice, self.bob):
+			for name in frappe.get_all("Sketch Prototype", filters={"owner": owner}, pluck="name"):
+				utils.drop_prototype(name)
+		super().tearDown()
+
+	def create(self, title):
+		return lambda: prototype.create(title).name
+
+	def test_two_neighbouring_owners_create_at_once(self):
+		"""Alice's new slug sorts after her last, Bob's before his first: both land in the gap between them."""
+		utils.make_prototype(self.alice, "zeta")
+		utils.make_prototype(self.bob, "beta")
+
+		results = in_parallel(
+			(self.alice, self.create("zz new")), (self.bob, self.create("alpha")), barrier_on_count=True
+		)
+
+		self.assertTrue(all(isinstance(r, str) for r in results), results)
+		for owner, slugs in ((self.alice, ["zeta", "zz-new"]), (self.bob, ["alpha", "beta"])):
+			self.assertEqual(
+				frappe.get_all("Sketch Prototype", filters={"owner": owner}, pluck="slug", order_by="slug"), slugs
+			)
+
+	def test_parallel_creates_by_one_owner_stop_at_the_cap(self):
+		with set_user(self.alice):
+			for n in range(prototype.MAX_PROTOTYPES_PER_USER - 2):
+				frappe.get_doc({"doctype": "Sketch Prototype", "title": f"d2t held {n}"}).insert()
+
+		results = in_parallel(*((self.alice, self.create(f"d2t at once {n}")) for n in range(12)))
+
+		self.assertEqual(sum(isinstance(r, str) for r in results), 2, results)
+		self.assertEqual(sum(isinstance(r, frappe.ValidationError) for r in results), 10, results)
+		self.assertNotIn("deadlock", frappe.as_json([str(r) for r in results]).lower())
+		self.assertEqual(frappe.db.count("Sketch Prototype", {"owner": self.alice}), prototype.MAX_PROTOTYPES_PER_USER)
+
+	def test_a_refused_create_leaves_no_row_whoever_catches_it(self):
+		with patch.object(prototype, "MAX_PROTOTYPES_PER_USER", 1), set_user(self.alice):
+			prototype.create("d2t one")
+			with self.assertRaises(frappe.ValidationError):
+				prototype.create("d2t two")
+			frappe.db.commit()
+
+		self.assertEqual(frappe.get_all("Sketch Prototype", filters={"owner": self.alice}, pluck="slug"), ["d2t-one"])
+
+	def neighbours(self, tag):
+		"""Two Prototypes next to each other in the editor table's `prototype` index, with no editors yet."""
+		docs = []
+		for name in (f"d2tlk{tag}01", f"d2tlk{tag}02"):
+			with set_user(self.alice):
+				doc = frappe.new_doc("Sketch Prototype")
+				doc.title = name
+				doc.insert(set_name=name)
+			docs.append(doc)
+		frappe.db.commit()
+		return docs
+
+	def invite(self, name, invitee):
+		def call():
+			sharing.invite(frappe.get_doc("Sketch Prototype", name), utils.username_of(invitee))
+			return name
+
+		return call
+
+	def test_two_neighbouring_prototypes_invite_at_once(self):
+		first, second = self.neighbours("n")
+		results = in_parallel(
+			(self.alice, self.invite(first.name, self.invitees[0])),
+			(self.alice, self.invite(second.name, self.invitees[1])),
+			barrier_on_count=True,
+		)
+
+		self.assertEqual(results, [first.name, second.name])
+
+	def test_parallel_invites_stop_at_the_cap(self):
+		doc, _ = self.neighbours("c")
+		sharing.invite(doc, utils.username_of(self.invitees[0]))
+		with patch.object(sharing, "MAX_EDITORS", 3):
+			results = in_parallel(*((self.alice, self.invite(doc.name, invitee)) for invitee in self.invitees[1:]))
+
+		self.assertEqual(sum(r == doc.name for r in results), 2, results)
+		self.assertEqual(sum(isinstance(r, frappe.ValidationError) for r in results), 3, results)
+		self.assertEqual(frappe.db.count(sharing.EDITOR, {"prototype": doc.name}), 3)

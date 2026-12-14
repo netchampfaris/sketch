@@ -42,10 +42,10 @@ THEMES = ("light", "dark")
 #: The sidecar that says which tree the pictures are of.
 META = "meta.json"
 
-#: The most captures one account may queue per window. Each holds a long-queue
-#: worker for a browser run of up to `checkd.TIMEOUT`. An agent that commits
-#: every minute queues about ten in a window; an account with many cards that
-#: never mount used to queue one per card on every gallery read.
+#: The most captures one account may queue per 10-minute window. Each holds a
+#: long-queue worker for a browser run of up to `checkd.TIMEOUT`. An agent that
+#: commits every minute queues about ten in a window; an account with many
+#: cards that never mount used to queue one per card on every gallery read.
 CAPTURES_PER_ACCOUNT = 30
 CAPTURE_WINDOW = 600
 
@@ -211,12 +211,11 @@ def request_refresh(name: str) -> None:
 	"""Ask for a capture in the background, at most one per Prototype at a time.
 
 	Commits and runtime changes request a capture. Gallery polls also request
-	a capture for each stale card. The
-	`job_id` plus `deduplicate` is what keeps that from queueing a browser run
-	every few seconds: a second request while the first is queued or running is
-	dropped.
+	a capture for each stale card. The `is_job_enqueued` check on the `job_id`
+	is what keeps that from queueing a browser run every few seconds: a second
+	request while the first is queued or running is dropped.
 
-	Past `CAPTURES_PER_ACCOUNT` in a window the request is dropped, and the
+	Past `CAPTURES_PER_ACCOUNT` in a 10-minute window the request is dropped, and the
 	card stays as it is until a read in the next window asks again. A request
 	for a capture already queued costs nothing, so a polling gallery does not
 	use up the account's captures.
@@ -243,6 +242,8 @@ def request_refresh(name: str) -> None:
 			queue="long",
 			name=name,
 			job_id=job_id,
+			# Not for the check above: it deletes the finished or failed job under
+			# this id first, which RQ needs before it reuses the id.
 			deduplicate=True,
 			enqueue_after_commit=True,
 		)

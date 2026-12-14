@@ -94,6 +94,13 @@ def count_fresh(doctype: str, **filters) -> int:
 	request took at its first read (MariaDB's repeatable read), so after waiting
 	on a lock it still misses the row the lock's holder just committed. A
 	locking read reads the newest rows.
+
+	Call it after inserting the new row, and refuse when the count is over the
+	cap. The locking read also locks the gap after the last match, up to the
+	next owner's (or Prototype's) first row. Counted before the insert, two
+	neighbours each held that gap and then each inserted into it, and MariaDB
+	killed one with a deadlock. Counted after, nobody inserts into a gap after
+	locking one.
 	"""
 	table = frappe.qb.DocType(doctype)
 	query = frappe.qb.from_(table).select(table.name).for_update()
