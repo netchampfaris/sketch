@@ -2,7 +2,7 @@
 
 Verified against the vendor's own documentation on 2026-08-29. Agents wrote and checked
 this table. `<token>` is the placeholder the UI replaces with the live token. `<endpoint>`
-is the placeholder for `agentToken.endpoint`, today `https://sketch.netchamp.dev/mcp`.
+is the placeholder for `agentToken.endpoint`, today `https://sketch.frappe.io/mcp`.
 
 | Harness | Config path or command | Top-level key | Static bearer | Restart |
 |---|---|---|---|---|

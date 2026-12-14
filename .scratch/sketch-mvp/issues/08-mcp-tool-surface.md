@@ -46,7 +46,7 @@ what keeps the URL honest.
 - Every user picks a unique **Username** at signup.
 - A Prototype's **Slug** is derived from its name at creation and never
   changes. Unique per Username.
-- Public URL: `sketch.netchamp.dev/<username>/<slug>`. Root level, no
+- Public URL: `sketch.frappe.io/<username>/<slug>`. Root level, no
   prefix. **SUPERSEDED.** The URL is now `/u/<username>/<slug>`. See the
   2026-08-26 amendment below.
 - `set_name` changes the display name only. The slug and the URL stay put,
@@ -178,7 +178,7 @@ synchronously or become a job plus a poll tool.
 
 From ticket 12. Two statements above are now wrong.
 
-**Public URL is `sketch.netchamp.dev/u/<username>/<slug>`**, not root level.
+**Public URL is `sketch.frappe.io/u/<username>/<slug>`**, not root level.
 
 The root cannot be held. Frappe's `app.py:96-113` handles `/api/`,
 `/backups`, `/private/files/` and `/.well-known/` before the website router,
