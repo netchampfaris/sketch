@@ -59,9 +59,7 @@ def check_format(value: str) -> None:
 
 	if len(value) > USERNAME_MAX_LENGTH:
 		frappe.throw(
-			_("The username {0} is too long. Use at most {1} characters.").format(
-				value, USERNAME_MAX_LENGTH
-			),
+			_("The username {0} is too long. Use at most {1} characters.").format(value, USERNAME_MAX_LENGTH),
 			title=title,
 		)
 
@@ -258,6 +256,9 @@ def after_delete(doc, method=None) -> None:
 	A merge is no departure: core deletes the merged User row right after
 	`after_rename`, while the person lives on as the one merged into. Their
 	Prototypes stay for core's owner sweep to hand over, and nothing is forgotten.
+
+	A delete flagged `erase` (the person's own, `sketch.account.delete`) leaves no copy
+	of their Prototypes in Deleted Document either.
 	"""
 	from sketch import variant_folders
 
@@ -266,7 +267,13 @@ def after_delete(doc, method=None) -> None:
 		return
 
 	for name in frappe.get_all("Sketch Prototype", filters={"owner": doc.name}, pluck="name"):
-		frappe.delete_doc("Sketch Prototype", name, force=True, ignore_permissions=True)
+		frappe.delete_doc(
+			"Sketch Prototype",
+			name,
+			force=True,
+			ignore_permissions=True,
+			delete_permanently=bool(doc.flags.erase),
+		)
 
 	variant_folders.move_out(doc.username)
 	forget_username(doc.username)

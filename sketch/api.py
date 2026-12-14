@@ -20,6 +20,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 
 from sketch import (
+	account,
 	agents,
 	badges,
 	build_state,
@@ -1165,3 +1166,16 @@ def regenerate_agent_token() -> dict:
 		"token": sketch_token.regenerate(frappe.session.user),
 		"endpoint": _public_base() + MCP_PATH,
 	}
+
+
+@frappe.whitelist()
+def delete_account_preview() -> dict:
+	"""What deleting the signed-in person's account removes, as counts for the confirm dialog."""
+	return account.preview(frappe.session.user)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_account(confirm: str) -> dict:
+	"""Delete the signed-in person's account. `confirm` is their username, typed. Signs them out."""
+	account.delete(frappe.session.user, confirm)
+	return {"deleted": True}
