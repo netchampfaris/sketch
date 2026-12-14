@@ -57,7 +57,7 @@ Resolved 2026-08-27 with Faris. Faris chose **B — Studio**.
 - Profile shows Username with this help text: **3–30 characters. Use lowercase
   letters, numbers, and hyphens. Start with a letter.**
 - Agent connection shows one readable Token with **Copy token** and
-  **Regenerate** actions, followed by the `https://sketch.netchamp.dev/mcp`
+  **Regenerate** actions, followed by the `https://sketch.frappe.io/mcp`
   endpoint and a **Copy config** action.
 - The Viewer is the Prototype document at `/u/<username>/<slug>`. It fills the
   viewport and has no Sketch sidebar, header, account controls, or other Sketch
