@@ -343,13 +343,7 @@ def add_thread(name: str, actor: Actor, anchor, text: str) -> str:
 	text, mentions = with_mentions(name, clean_text(text))
 	anchor = clean_anchor(anchor)
 	_lock(name)
-	started = frappe.db.count(COMMENT, {"prototype": name, "author": actor.username, "thread": ["is", "not set"]})
-	if started >= MAX_THREADS:
-		frappe.throw(
-			frappe._("You have {0} threads on this prototype, the most there can be").format(MAX_THREADS),
-			TooManyThreads,
-		)
-
+	_check_thread_room(name, actor.username, actor)
 	return _insert(name, actor.username, text, anchor=json.dumps(anchor), mentions=mentions)
 
 
@@ -358,10 +352,27 @@ def add_reply(name: str, actor: Actor, thread: str, text: str) -> str:
 	text, mentions = with_mentions(name, clean_text(text))
 	_lock(name)
 	_root(name, thread)
+	_check_reply_room(name, thread)
+	return _insert(name, actor.username, text, thread=thread, mentions=mentions)
+
+
+def _check_thread_room(name: str, author: str, actor: Actor) -> None:
+	"""Refuse a thread past MAX_THREADS started by `author` on this Prototype. The caller holds the lock."""
+	started = frappe.db.count(COMMENT, {"prototype": name, "author": author, "thread": ["is", "not set"]})
+	if started < MAX_THREADS:
+		return
+
+	if author == actor.username:
+		message = frappe._("You have {0} threads on this prototype, the most there can be")
+	else:
+		message = frappe._("Its author has {0} threads on this prototype, the most there can be")
+	frappe.throw(message.format(MAX_THREADS), TooManyThreads)
+
+
+def _check_reply_room(name: str, thread: str) -> None:
+	"""Refuse a reply past MAX_REPLIES in `thread`. The caller holds the lock."""
 	if frappe.db.count(COMMENT, {"prototype": name, "thread": thread}) >= MAX_REPLIES:
 		frappe.throw(frappe._("This thread has too many replies"), TooManyThreads)
-
-	return _insert(name, actor.username, text, thread=thread, mentions=mentions)
 
 
 def edit(name: str, actor: Actor, comment: str, text: str) -> str:
@@ -409,8 +420,13 @@ def restore(name: str, actor: Actor, comment: str) -> str:
 
 	rows = held["rows"]
 	first = rows[0]
+	# The caps hold here too, or a delete, an add and an undo would go past them.
+	# The held rows stay, so the undo works once there is room again.
 	if first.get("thread"):
 		_root(name, first["thread"])
+		_check_reply_room(name, first["thread"])
+	else:
+		_check_thread_room(name, first["author"], actor)
 
 	frappe.cache.delete_value(key)
 	fields = list(first.keys())

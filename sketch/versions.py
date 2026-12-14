@@ -24,6 +24,7 @@ restored.
 """
 
 import json
+import os
 import re
 
 import frappe
@@ -305,6 +306,8 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	current = snapshots.capture(doc.name)
 	kept = count_newer_editor_files(current, target)
 	target = keep_newer_editor_files(current, target)
+	if kept:
+		_check_restored_tree(doc.name, target, current, kept)
 	changes = diff(current, target)
 	result = {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
 	if not changes:
@@ -387,11 +390,12 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 		if current.get(path) != after.get(path):
 			frappe.throw(changed_since, frappe.ValidationError)
 
+	back = {path: snapshots.read_blob(doc.name, before[path]).decode("utf-8") for path in paths if path in before}
+	_check_editor_folders(doc.name, back, [path for path in paths if path not in before and path in current])
 	commit_before(doc, "Changes before an undo", paths, by)
 	for path in paths:
-		if path in before:
-			content = snapshots.read_blob(doc.name, before[path]).decode("utf-8")
-			prototype_files.write_files(doc.name, [{"path": path, "content": content}])
+		if path in back:
+			prototype_files.write_files(doc.name, [{"path": path, "content": back[path]}])
 			note(doc.name, path, MODIFIED if path in current else ADDED, by)
 		elif path in current:
 			prototype_files.delete_file(doc.name, path)
@@ -399,6 +403,41 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 
 	version = commit(doc, prompt, source="App", by=by)
 	return {"sequence": version.sequence if version else None}
+
+
+def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) -> None:
+	"""Hold each editor folder this undo writes into to the editor quota.
+
+	`files` ({path: content}) are written back and `removed` deleted. The MCP write
+	checks the quota, and an undo writes files back too: without this a delete, a
+	new file and an undo would take a folder past its cap.
+	"""
+	from sketch import sharing
+
+	by_editor: dict[str, list[dict]] = {}
+	for path, content in files.items():
+		editor = sharing.author_of_path(path)
+		if editor:
+			by_editor.setdefault(editor, []).append({"path": path, "content": content})
+
+	me = sharing.username_of(frappe.session.user)
+	for editor, entries in by_editor.items():
+		gone = [path for path in removed if sharing.author_of_path(path) == editor]
+		if editor == me:
+			sharing.check_quota(name, editor, entries, gone)
+			continue
+
+		try:
+			sharing.check_quota(name, editor, entries, gone)
+		except frappe.ValidationError:
+			# The quota names "your folder"; here it is somebody else's.
+			frappe.clear_last_message()
+			frappe.throw(
+				frappe._(
+					"This undo would put {0}'s folder past its {1} files or {2} KB. Delete some of their files, then undo again."
+				).format(editor, sharing.MAX_EDITOR_FILES, sharing.MAX_EDITOR_BYTES // 1000),
+				frappe.ValidationError,
+			)
 
 
 def prune(doc, sequence: int, dry_run: bool = False) -> dict:
@@ -505,6 +544,39 @@ def _set_pending(name: str, changes: list[dict]) -> None:
 	frappe.db.set_value(
 		PROTOTYPE, name, "pending_changes", json.dumps(changes), update_modified=True
 	)
+
+
+def _check_restored_tree(name: str, target: dict, current: dict, kept: int) -> None:
+	"""Refuse a restore whose tree breaks the tree quotas.
+
+	The version passed them when it was written, but a restore also keeps the
+	editor files added since (`keep_newer_editor_files`), and that union was
+	never measured. `snapshots.apply` writes without a preflight, and a tree
+	over its quotas refuses every later write, an overwrite included.
+	"""
+	from sketch import prototype_files
+
+	def size(path: str, sha: str) -> int:
+		if current.get(path) == sha:
+			return os.path.getsize(prototype_files.safe_join(name, path))
+		return len(snapshots.read_blob(name, sha))
+
+	if len(target) > prototype_files.MAX_TREE_FILES:
+		frappe.throw(
+			frappe._(
+				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} files, more than {2}. Delete some files, then restore again."
+			).format(kept, len(target), prototype_files.MAX_TREE_FILES),
+			frappe.ValidationError,
+		)
+
+	total = sum(size(path, sha) for path, sha in target.items())
+	if total > prototype_files.MAX_TREE_BYTES:
+		frappe.throw(
+			frappe._(
+				"This restore keeps the {0} files invited editors added since, so the prototype would hold {1} bytes, more than {2}. Delete some files, then restore again."
+			).format(kept, total, prototype_files.MAX_TREE_BYTES),
+			frappe.ValidationError,
+		)
 
 
 def keep_newer_editor_files(current: dict, target: dict) -> dict:

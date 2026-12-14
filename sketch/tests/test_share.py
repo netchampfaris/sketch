@@ -770,6 +770,20 @@ class TestRestore(ShareCase):
 			self.assertFalse(restored["recorded"] is True and restored["files_deleted"], "no file of the editor's was deleted")
 		self.assertIn(self.folder + "compact.vue", self.tree())
 
+	def test_a_restore_that_would_go_past_the_tree_cap_with_the_editors_files_is_refused(self):
+		self._first()
+		v1 = versions.history(self.doc.name)[0]["sequence"]
+		held = len(self.tree())
+		self.ok(self.agent(self.owner, "delete_file", path="src/extra.vue"))
+		self.ok(self.agent(self.owner, "commit", prompt="room for one"))
+		with patch.object(prototype_files, "MAX_TREE_FILES", held):
+			self.add_variant()
+			with set_user(self.owner), self.assertRaisesRegex(frappe.ValidationError, "keeps the 1 files invited editors added"):
+				api.restore_version(self.doc.slug, v1)
+
+			self.assertEqual(len(self.tree()), held, "nothing was written")
+			self.ok(self.agent(self.owner, "edit_file", path="src/App.vue", old_string="RouterView", new_string="RouterView "))
+
 	def _first(self):
 		self.ok(self.agent(self.owner, "write_files", files=[{"path": "src/extra.vue", "content": "<template>e</template>"}]))
 		return self.ok(self.agent(self.owner, "commit", prompt="start"))
@@ -836,6 +850,33 @@ class TestDeleteAndDefault(ShareCase):
 		self.ok(self.agent(self.ed, "write_files", files=[{"path": self.folder + "compact.vue", "content": "<template>again</template>"}]))
 		with self.assertRaises(frappe.ValidationError):
 			self.undo_delete_as(self.ed, "@d2tshed/compact", done["sequence"])
+
+	def test_undo_of_a_delete_holds_the_editor_folder_cap(self):
+		with patch.object(sharing, "MAX_EDITOR_FILES", 1):
+			self.add_variant()
+			done = self.delete_as(self.ed, "@d2tshed/compact")
+			self.ok(self.agent(self.ed, "write_files", files=[{"path": self.folder + "other.vue", "content": COMPACT}]))
+			with self.assertRaisesRegex(frappe.ValidationError, "Your folder holds at most 1 files"):
+				self.undo_delete_as(self.ed, "@d2tshed/compact", done["sequence"])
+
+		self.assertEqual([p for p in self.tree() if p.startswith(self.folder)], [self.folder + "other.vue"])
+
+	def test_the_owners_undo_names_the_editor_whose_folder_is_full(self):
+		with patch.object(sharing, "MAX_EDITOR_FILES", 1):
+			self.add_variant()
+			done = self.delete_as(self.owner, "@d2tshed/compact")
+			self.ok(self.agent(self.ed, "write_files", files=[{"path": self.folder + "other.vue", "content": COMPACT}]))
+			with self.assertRaisesRegex(frappe.ValidationError, "d2tshed's folder past its 1 files"):
+				self.undo_delete_as(self.owner, "@d2tshed/compact", done["sequence"])
+
+	def test_an_undo_that_swaps_one_file_for_another_fits_a_full_folder(self):
+		with patch.object(sharing, "MAX_EDITOR_FILES", 1):
+			self.add_variant()
+			versions._check_editor_folders(
+				self.doc.name, {self.folder + "other.vue": COMPACT}, [self.folder + "compact.vue"]
+			)
+			with self.assertRaises(frappe.ValidationError):
+				versions._check_editor_folders(self.doc.name, {self.folder + "other.vue": COMPACT}, [])
 
 	def test_make_default_copies_the_variant_into_the_owners_files_and_keeps_the_author(self):
 		self.add_variant()

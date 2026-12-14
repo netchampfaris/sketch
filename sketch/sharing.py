@@ -331,14 +331,19 @@ def check_paths(username: str, paths: list[str]) -> None:
 			frappe.throw(frappe._("Path must not contain a null byte"), frappe.ValidationError)
 
 
-def check_quota(name: str, username: str, entries: list[dict]) -> None:
-	"""One editor's folder holds a few small files. `entries` are {"path", "content"} about to be written."""
+def check_quota(name: str, username: str, entries: list[dict], removed=()) -> None:
+	"""One editor's folder holds a few small files.
+
+	`entries` are {"path", "content"} about to be written, `removed` paths about to be deleted in the same step.
+	"""
 	from sketch import prototype_files
 
 	root = folder(username)
 	sizes = {
 		row["path"]: row["size"] for row in prototype_files.list_files(name) if row["path"].startswith(root)
 	}
+	for path in removed:
+		sizes.pop(normal(path), None)
 	for entry in entries:
 		content = entry.get("content")
 		if isinstance(content, str):
