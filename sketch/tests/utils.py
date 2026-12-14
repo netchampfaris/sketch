@@ -267,7 +267,7 @@ def run_node(script: str, *args, timeout: int = 600) -> subprocess.CompletedProc
 # ---------------------------------------------------------------- the Runtime
 
 
-def bundle_inputs() -> tuple[str, str, str] | None:
+def _bundle_inputs() -> tuple[str, str, str] | None:
 	"""(esbuild, node_modules, runtime/variants) from the first Runtime version that has installed its tools."""
 	runtime = os.path.abspath(os.path.join(frappe.get_app_path("sketch"), "..", "runtime"))
 	versions = os.path.join(runtime, "versions")
@@ -286,14 +286,14 @@ def run_bundled(script: str) -> dict:
 	Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 	"""
 	reason = node_reason()
-	inputs = bundle_inputs()
+	inputs = _bundle_inputs()
 	if reason is None and inputs is None:
 		reason = "esbuild is not installed under runtime/versions/*/node_modules; run runtime/build-all.sh"
 
 	if reason:
 		raise unittest.SkipTest(reason)
 
-	entry = os.path.join(playwright_root(), "playwright", "index.mjs")
+	entry = playwright_entry(playwright_root())
 	run = run_node(script, entry, *inputs)
 	if run.returncode:
 		raise AssertionError(f"{script} failed: {run.stderr[-1500:]}")

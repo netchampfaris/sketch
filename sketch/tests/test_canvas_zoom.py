@@ -21,9 +21,6 @@ in all of them, and asks `zoomOf` for the box every tile shows:
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 """
 
-import json
-import unittest
-
 from frappe.tests import IntegrationTestCase
 
 from sketch.tests import utils

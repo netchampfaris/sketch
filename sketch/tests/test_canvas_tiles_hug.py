@@ -16,11 +16,6 @@ and `layout.ts`; no server is needed):
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 """
 
-import json
-import os
-import unittest
-
-import frappe
 from frappe.tests import IntegrationTestCase
 
 from sketch.tests import utils
