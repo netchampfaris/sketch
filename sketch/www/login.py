@@ -29,8 +29,8 @@ def get_context(context):
 
 	`signup_form_template` is a rendered email and password form
 	(`frappe/templates/signup.html`). Sketch signs people in with GitHub only,
-	so `disable_user_pass_login` is 1 (`sketch/install.py`, `disable_email_login`)
-	and that form can never be submitted. Dropping it here means no template can
+	so that form is never offered: `disable_user_pass_login` is 1 once the GitHub
+	key is enabled (`sketch/install.py`, `disable_email_login`). Dropping it here means no template can
 	print it by accident.
 
 	The other one is `disable_signup`. It is 1, and core's template answers the

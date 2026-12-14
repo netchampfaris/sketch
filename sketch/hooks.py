@@ -251,6 +251,9 @@ doc_events = {
 		"after_delete": "sketch.user_hooks.after_delete",
 		"after_rename": "sketch.user_hooks.after_rename",
 	},
+	"Social Login Key": {
+		"on_update": "sketch.install.github_key_changed",
+	},
 }
 
 after_install = "sketch.install.after_install"
