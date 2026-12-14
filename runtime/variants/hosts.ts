@@ -100,12 +100,12 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 }
 
 // Where a set no page drew shows, the first place that works: its page as it opens (a route with params, which nothing
-// drew yet), that page with every dialog around the set open, then its page under another demo value (a guest-only view,
-// under Role: Guest), there or on another page that reaches its file, then its tag on its own. `now`: the value each demo
-// state has as the canvas draws. Returns all it found, for the canvas to keep under its lens (snapshot.ts Settled): what
-// its render takes, the id and box that render gave it, the demo value and page when they are not the canvas's, and what
-// is left of its budget for the demo values tried on its options.
-// Nothing works: `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches again.
+// drew yet), that page with every dialog around the set open, each other page that reaches its file, then its page under
+// another demo value (a guest-only view, under Role: Guest), there or on those other pages, then its tag on its own.
+// `now`: the value each demo state has as the canvas draws. Returns all it found, for the canvas to keep under its lens
+// (snapshot.ts Settled): what its render takes, the id and box that render gave it, the demo value and page when they
+// are not the canvas's, and what is left of its budget for the demo values tried on its options. Nothing works:
+// `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches again.
 export async function drawHidden(path: string, set: PageSet, render: Render, now: Now): Promise<Settled | 'closed'> {
   const left = budget()
   const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now, left)
@@ -212,6 +212,14 @@ async function ladder(
     const r = await draw(path, how)
     if (done(r)) return r
     if (!r.error) states = r.reg.states
+  }
+  // On each other page that reaches its file, as the canvas draws: under this lens it may draw there and not on its own
+  // page (a value another lens found it under, now this lens's own).
+  for (const at of now ? hidden.others : []) {
+    if (budget.left <= 0) break
+    budget.left--
+    const r = await draw(at, {})
+    if (done(r)) return r
   }
   // In its page under another demo value, one at a time, on its page and then each other page that reaches its file, at
   // most what is left of `budget`: a page drawn for a guest, or for a person with data, beats the tag drawn on its own.
