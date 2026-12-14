@@ -5,8 +5,8 @@
 import type { Component } from 'vue'
 import type { Router } from 'vue-router'
 import type { PageModel, PageSet } from './layout'
-import type { RegInfo, Settled, Snap } from './snapshot'
-import { candidates, TRIES, type Demo, type Now } from './demo'
+import { errorSnap, type RegInfo, type Settled, type Snap } from './snapshot'
+import { budget, candidates, type Budget, type Demo, type Now } from './demo'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
@@ -92,7 +92,7 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
       continue
     }
     // Listed once for every lens, so it is not looked for under other demo values (`now` null).
-    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name), null)
+    const found = await ladder(page.path, hidden, render, (s) => s.file === tag.file && !written(tag.file).has(s.name), null, budget())
     if (found === 'closed') return out
     for (const s of found?.sets ?? []) listOn(page.sets, { ...drawnSet(s, found!.snap, scope), hidden: { ...hidden, how: found!.how } })
   }
@@ -106,7 +106,7 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 // its render takes, the id and box that render gave it, and the demo value and page when they are not the canvas's.
 // Nothing works: `how.stuck`, and its tiles say so. Closed mid-search: the next canvas searches again.
 export async function drawHidden(path: string, set: PageSet, render: Render, now: Now): Promise<Settled | 'closed'> {
-  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now)
+  const found = await ladder(path, set.hidden!, render, (s) => rowOf(s) === set.tag, now, budget())
   if (found === 'closed') return found
   if (!found) return { how: { stuck: true } }
   const s = found.sets[0]
@@ -155,12 +155,37 @@ export async function zoomOn(at: string, values: string[], snaps: (Snap | undefi
   return zoomOf(d.paints, again.paint) ?? ('same' as const)
 }
 
+// An option of a set drawn on a page under one demo value, or null once the canvas has closed or moved on.
+type DrawUnder = (path: string, value: string, demo: Demo) => Promise<Snap | null>
+
+// A set whose options look the same everywhere under the canvas's demo values: two of its options (`first`, `other`)
+// drawn on page `at` under each other demo value in turn (demo.ts candidates of `states`), within `budget`, and the
+// first value under which they differ, in their own box or anywhere on the page (zoomOn), with those two drawings. Null
+// when none does, 'closed' when the canvas closed or moved on.
+export async function searchDemos(at: string, first: string, other: string, states: RegInfo['states'], now: Now, budget: Budget, draw: DrawUnder) {
+  for (const demo of candidates(states, now)) {
+    if (budget.left < 2) break
+    budget.left -= 2
+    const a = await draw(at, first, demo)
+    const b = await draw(at, other, demo)
+    if (!a || !b) return 'closed' as const
+    if (!a.paint || !b.paint || a.error || b.error) continue
+    // Out of renders, the first drawn again paints nothing, and tells nothing.
+    const again = (path: string, value: string) => (budget.left-- > 0 ? draw(path, value, demo) : Promise.resolve(errorSnap('No renders left')))
+    const zoom = await zoomOn(at, [first, other], [a, b], again)
+    if (zoom === 'closed') return zoom
+    if (zoom && zoom !== 'same') return { demo, snaps: [a, b] }
+  }
+  return null
+}
+
 async function ladder(
   path: string,
   hidden: NonNullable<PageSet['hidden']>,
   render: Render,
   match: (s: RegInfo['sets'][number]) => boolean,
   now: Now | null,
+  budget: Budget,
 ) {
   type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string; demo?: Demo }
   const draw = async (at: string, how: How, demo?: Demo): Promise<Found | 'closed' | Snap> => {
@@ -180,11 +205,10 @@ async function ladder(
     if (!r.error) states = r.reg.states
   }
   // In its page under another demo value, one at a time, on its page and then each other page that reaches its file, at
-  // most TRIES renders: a page drawn for a guest, or for a person with data, beats the tag drawn on its own.
-  let left = TRIES
+  // most what is left of `budget`: a page drawn for a guest, or for a person with data, beats the tag drawn on its own.
   search: for (const demo of now ? candidates(states, now) : []) {
     for (const at of [path, ...hidden.others]) {
-      if (left-- <= 0) break search
+      if (budget.left-- <= 0) break search
       const r = await draw(at, {}, demo)
       if (done(r)) return r
     }

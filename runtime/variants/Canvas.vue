@@ -16,12 +16,12 @@ import type { TileHit, TileSpot } from './bridge'
 import { asDrawn, fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
-import { drawElsewhere, drawHidden, zoomOn, drawnSet, listOn, listUndrawn, type How } from './hosts'
+import { drawElsewhere, drawHidden, searchDemos, zoomOn, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Settled, Snap } from './snapshot'
-import { candidates, demoText, TRIES, type Demo, type Now } from './demo'
+import { budget, demoText, type Demo, type Now } from './demo'
 import {
   belongsTo,
   closeCanvas,
@@ -206,11 +206,9 @@ async function settleZoom() {
   // Nothing differs on its page, nor on any other: under another demo value, perhaps.
   return tryDemo(set, k, was, live)
 }
-// A set whose options look the same everywhere, under the canvas's demo values: draw two of its options under each other
-// demo value in turn (demo.ts candidates), at most TRIES renders, and keep the first under which they differ, in their own
-// box or anywhere on the page (the first drawn once more, to leave out what moves by itself). The set's tiles then draw
-// under it (`settled` demo), and it settles its crop again. True when it drew.
-// `live`: false once the canvas closed or moved to another view or lens.
+// A set whose options look the same everywhere, under the canvas's demo values: the first other demo value under which
+// they differ (hosts.ts searchDemos). The set's tiles then draw under it (`settled` demo), and it settles its crop again.
+// True when it drew. `live`: false once the canvas closed or moved to another view or lens.
 async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: () => boolean) {
   const p = pick.value
   if (p?.kind !== 'set') return false
@@ -226,34 +224,25 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: 
   }
   const snap = cache[id(first)]
   settled[k] = { ...was, searching: true }
+  const draw = (path: string, value: string, demo: Demo) => {
+    const sb = makeSandbox({ path: p.page.path, setKey: set.key, kind: 'set', option: value }, false, undefined, demo)
+    return live() ? runJob(path, sb, refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
+  }
+  const found = await searchDemos(at ?? p.page.path, first, other, snap.reg.states, now, budget(), draw)
   // Closed or moved on mid-search: as it was, and the next look starts again.
-  const stop = () => {
+  if (found === 'closed') {
     if (was) settled[k] = was
     else delete settled[k]
     return true
   }
-  let left = TRIES
-  const draw = (demo: Demo, value: string) => {
-    left--
-    return runJob(at ?? p.page.path, makeSandbox({ path: p.page.path, setKey: set.key, kind: 'set', option: value }, false, undefined, demo), refOf(set))
-  }
-  for (const demo of candidates(snap.reg.states, now)) {
-    if (left < 2) break
-    const a = await draw(demo, first)
-    const b = await draw(demo, other)
-    if (!live()) return stop()
-    if (!a.paint || !b.paint || a.error || b.error) continue
-    // They differ in their own box, or somewhere on the page once what moves by itself is left out (hosts.ts zoomOn).
-    const zoom = await zoomOn(at ?? p.page.path, [first, other], [a, b], (_path, value) => (left < 1 ? Promise.resolve(errorSnap('No renders left')) : draw(demo, value)))
-    if (!live() || zoom === 'closed') return stop()
-    if (!zoom || zoom === 'same') continue
-    // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
-    cache[id(first, demo)] = a
-    cache[id(other, demo)] = b
-    settled[k] = { ...was, demo }
+  if (!found) {
+    settled[k] = { ...was, zoom: null }
     return true
   }
-  settled[k] = { ...was, zoom: null }
+  // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
+  cache[id(first, found.demo)] = found.snaps[0]
+  cache[id(other, found.demo)] = found.snaps[1]
+  settled[k] = { ...was, demo: found.demo }
   return true
 }
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid
