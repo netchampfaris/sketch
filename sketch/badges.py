@@ -164,16 +164,15 @@ def _adopted(name: str, who: Standing, seen: dict, owner: dict | None) -> dict |
 		return None
 
 	looked = seen.get(OPENED)
-	# An adoption older than this account was of someone who held the username before.
-	joined = sharing.holders({who.username}).get(who.username)
+	since = sharing.holders({who.username})
 	found = []
 	for path, row in editor_variants.read_registry(name).items():
-		at = row.get("at") if isinstance(row, dict) else None
-		if not at or row.get("author") != who.username or not row.get("default"):
+		if not isinstance(row, dict) or row.get("author") != who.username or not row.get("default"):
 			continue
 
-		when = frappe.utils.get_datetime(at)
-		if joined and when < joined:
+		# One with no time, or older than this account, was of someone who held the username before.
+		when = sharing.parse_time(row.get("at"))
+		if not sharing.belongs(who.username, when, since):
 			continue
 
 		if not looked or when > looked:

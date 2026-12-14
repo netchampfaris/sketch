@@ -36,6 +36,7 @@ folder nor the file, so it cannot forge or erase an attribution.
 import json
 import posixpath
 import re
+from datetime import datetime
 
 import frappe
 
@@ -531,8 +532,7 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 	shown = {}
 	for path, entry in registry.items():
 		if isinstance(entry, dict) and entry.get("author") and entry["author"] != DELETED_AUTHOR:
-			who, at = entry["author"], _when(entry.get("at"))
-			if who not in since or (at and at < since[who]):
+			if not belongs(entry["author"], entry.get("at"), since):
 				entry = {**entry, "author": DELETED_AUTHOR}
 		shown[path] = entry
 
@@ -543,13 +543,6 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 	return found, shown
 
 
-def _when(value):
-	try:
-		return frappe.utils.get_datetime(value) if value else None
-	except Exception:
-		return None
-
-
 def holders(usernames) -> dict:
 	"""{username: when that account was made} for every account that holds one of these names, enabled or not."""
 	usernames = {u for u in usernames if u}
@@ -558,6 +551,36 @@ def holders(usernames) -> dict:
 
 	rows = frappe.get_all("User", filters={"username": ["in", list(usernames)]}, fields=["username", "creation"])
 	return {row.username: row.creation for row in rows}
+
+
+def belongs(username: str, when, since: dict) -> bool:
+	"""Is a row made at `when` that names `username` the work of the account that holds the name now?
+
+	A username is free again once its person is deleted, and the account that takes it
+	is that name's from the moment it was made. A row older than that account was a
+	deleted person's. `since` is `holders(...)` for the names asked about. A row whose
+	time is missing or unreadable cannot show it is the holder's, so it is not.
+
+	`sketch.user_hooks.forget_username(before=...)` is this rule as a query.
+	"""
+	if username not in since:
+		return False
+
+	at = parse_time(when)
+	return at is not None and at >= since[username]
+
+
+def parse_time(value):
+	"""A stored time as a naive datetime, as Frappe keeps them, or None when there is none or it does not parse."""
+	if not value:
+		return None
+
+	try:
+		at = frappe.utils.get_datetime(value)
+	except (ValueError, TypeError, OverflowError):
+		return None
+
+	return at if isinstance(at, datetime) and at.tzinfo is None else None
 
 
 def stale(name: str, usernames) -> set:
@@ -589,4 +612,4 @@ def stale(name: str, usernames) -> set:
 			as_list=True,
 		)
 	)
-	return {who for who, sequence in first.items() if made.get(sequence) and made[sequence] < since[who]}
+	return {who for who, sequence in first.items() if made.get(sequence) and not belongs(who, made[sequence], since)}

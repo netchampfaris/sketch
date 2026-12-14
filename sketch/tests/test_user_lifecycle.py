@@ -272,6 +272,14 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], "d2tlcgone")
 		self.assertNotIn(sharing.DELETED_AUTHOR, frame["authors"])
 
+	def test_an_adoption_with_no_readable_time_is_nobodys(self):
+		"""Nothing shows it is the holder's, so it is not: the one rule for a missing time (`sharing.belongs`)."""
+		for at in (None, "", "not a time", "2026-01-01T00:00:00+05:30", 12):
+			with self.subTest(at=at):
+				registry = {"src/variants/adopted/compact.vue": {"author": "d2tlcgone", "default": True, "at": at}}
+				shown = sharing.credited(self.doc.name, [], registry)[1]
+				self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], sharing.DELETED_AUTHOR)
+
 	def test_undo_of_an_old_delete_does_not_hand_their_rows_to_the_new_holder(self):
 		say(self.doc.name, "d2tlcgone", self.gone, "first")
 		thread = say(self.doc.name, "d2tlcgone", self.gone, "@[d2tlchost] mine")

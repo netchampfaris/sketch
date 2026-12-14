@@ -590,8 +590,7 @@ def unmention(text: str, gone) -> str:
 def _forget_the_gone(rows: list[dict]) -> None:
 	"""Undo puts back rows as they were, so a person deleted since, or a username taken since, is forgotten here too.
 
-	A username belongs to the row's author or the mentioned person only when the account
-	that holds it now is older than the row.
+	A username names the row's author or the mentioned person only while it `sharing.belongs` to them.
 	"""
 	named = {r.get("author") for r in rows}
 	for r in rows:
@@ -600,7 +599,7 @@ def _forget_the_gone(rows: list[dict]) -> None:
 	since = sharing.holders(named - {sharing.DELETED_AUTHOR})
 
 	def gone(username, row) -> bool:
-		return username not in since or since[username] > frappe.utils.get_datetime(row["creation"])
+		return not sharing.belongs(username, row.get("creation"), since)
 
 	for r in rows:
 		if r.get("author") != sharing.DELETED_AUTHOR and gone(r.get("author"), r):
