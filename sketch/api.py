@@ -24,6 +24,7 @@ from sketch import (
 	checkd,
 	comments,
 	feed,
+	profile,
 	prototype,
 	prototype_files,
 	prototype_theme,
@@ -340,13 +341,44 @@ def sign_in_url() -> str | None:
 	return get_oauth2_authorize_url(providers[0], "")
 
 
-@frappe.whitelist()
-def get_session() -> dict:
-	"""The signed-in user, plus what the Settings screen needs to render."""
+def _signed_in_user() -> str:
+	"""The session user. A Guest has no profile to read or change."""
 	user = frappe.session.user
 	if user == "Guest":
 		frappe.throw(frappe._("Sign in to use Sketch"), frappe.PermissionError)
+	return user
 
+
+@frappe.whitelist(methods=["GET"])
+def get_profile() -> dict:
+	"""The signed-in person's photo and name, for the Settings Profile section."""
+	return profile.get(_signed_in_user())
+
+
+@frappe.whitelist(methods=["POST"])
+def update_profile_name(full_name: str) -> dict:
+	"""Rename the signed-in person. Only ever their own User: no user argument."""
+	return profile.set_name(_signed_in_user(), full_name)
+
+
+@frappe.whitelist(methods=["POST"])
+def upload_profile_photo() -> dict:
+	"""Make the uploaded file (multipart field `file`) the signed-in person's photo."""
+	user = _signed_in_user()
+	upload = frappe.request.files.get("file") if frappe.request else None
+	return profile.upload_photo(user, upload.stream.read(profile.PHOTO_MAX_BYTES + 1) if upload else None)
+
+
+@frappe.whitelist(methods=["POST"])
+def use_github_photo() -> dict:
+	"""Switch the signed-in person back to their GitHub picture."""
+	return profile.use_github_photo(_signed_in_user())
+
+
+@frappe.whitelist()
+def get_session() -> dict:
+	"""The signed-in user, plus what the Settings screen needs to render."""
+	user = _signed_in_user()
 	full_name, username, user_image = frappe.db.get_value(
 		"User", user, ["full_name", "username", "user_image"]
 	)

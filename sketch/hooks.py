@@ -129,6 +129,9 @@ page_renderer = [
 # GitHub account can sign up.
 auth_hooks = ["sketch.auth.validate_sketch_token"]
 
+# Keeps a GitHub photo fresh on each sign-in, and leaves an uploaded one alone.
+on_login = ["sketch.profile.refresh_github_photo"]
+
 # Generators
 # ----------
 
