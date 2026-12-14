@@ -13,6 +13,7 @@ is set in hooks.py.
 
 import os
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.rate_limiter import rate_limit
@@ -582,6 +583,8 @@ def list_versions(slug: str) -> list[dict]:
 
 	Each row carries both time fields the card uses: `creation` is the absolute
 	timestamp for the hover title, `created` is the relative line the UI shows.
+	`creation` is ISO 8601 with the site's offset, so a browser in another time
+	zone reads the same moment (`_with_offset`).
 	"""
 	doc = prototype.resolve_owned(slug)
 	rows = []
@@ -601,12 +604,22 @@ def list_versions(slug: str) -> list[dict]:
 				"source": row.get("source") or None,
 				"restorable": bool(row.get("restorable")),
 				"author": _author(row.get("author")),
-				"creation": str(row.get("creation") or ""),
+				"creation": _with_offset(row.get("creation")),
 				"created": pretty_date(row.get("creation")) if row.get("creation") else "",
 			}
 		)
 
 	return rows
+
+
+def _with_offset(when) -> str:
+	"""A stored time as ISO 8601 with its offset. Frappe stores a naive time in the system time zone."""
+	if not when:
+		return ""
+
+	zone = ZoneInfo(frappe.utils.get_system_timezone())
+	# Milliseconds: every browser parses three digits, not every one parses six.
+	return get_datetime(when).replace(tzinfo=zone).isoformat(timespec="milliseconds")
 
 
 def _author(username: str | None) -> dict | None:

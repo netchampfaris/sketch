@@ -288,9 +288,9 @@ function menuOptions(version: PrototypeVersion) {
 
 // ------------------------------------------------------------------- dates
 
-/** The server sends `YYYY-MM-DD HH:mm:ss[.ffffff]`, read as local time. */
+/** The server sends ISO 8601 with the site's offset, so this is the same moment in the viewer's time zone. */
 function versionDate(version: PrototypeVersion): Date {
-  return new Date(version.creation.replace(' ', 'T'))
+  return new Date(version.creation)
 }
 
 function dayKey(date: Date): string {

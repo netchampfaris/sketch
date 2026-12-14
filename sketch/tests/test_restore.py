@@ -527,6 +527,20 @@ class TestRestore(IntegrationTestCase):
 		self.assertIn("sequence", reply["content"][0]["text"])
 
 
+	def test_history_times_carry_the_site_offset(self):
+		"""A browser in another time zone reads the same moment, not the site's wall clock as its own."""
+		from datetime import datetime
+		from zoneinfo import ZoneInfo
+
+		self.save("first", write={"src/new.txt": "new\n"})
+		row = api.list_versions(SLUG)[0]
+		when = datetime.fromisoformat(row["creation"])
+		stored = frappe.db.get_value(versions.VERSION, row["name"], "creation")
+		self.assertIsNotNone(when.tzinfo)
+		zone = ZoneInfo(frappe.utils.get_system_timezone())
+		self.assertEqual(when, stored.replace(microsecond=stored.microsecond // 1000 * 1000, tzinfo=zone))
+
+
 class TestCreatedVersions(IntegrationTestCase):
 	"""Create and fork each record version 1, so a Prototype can go back to its start."""
 
