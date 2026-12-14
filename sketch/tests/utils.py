@@ -15,6 +15,7 @@ config, so a run reaches its own site only. Those tests skip with a readable
 reason when the server is not up.
 """
 
+import functools
 import json
 import os
 import shutil
@@ -135,14 +136,13 @@ def run_check(url: str, screenshot: bool = False) -> dict:
 
 def node_reason() -> str | None:
 	"""Why the node cases cannot run, or None when they can."""
-	if not shutil.which("node"):
-		return "node is not on PATH"
-
-	if not playwright_root():
-		return (
-			"playwright is not installed; expected it under "
-			"checkd/node_modules or /tmp/pw-runner/node_modules"
-		)
+	reason = _playwright_reason(
+		playwright_root(),
+		"playwright is not installed: run `npm ci` in checkd, or point SKETCH_PLAYWRIGHT_ROOT "
+		"at a node_modules folder that holds it",
+	)
+	if reason:
+		return reason
 
 	if newest_runtime() is None:
 		return "no Runtime is built under sketch/public/runtimes; run runtime/build-all.sh"
@@ -151,16 +151,106 @@ def node_reason() -> str | None:
 
 
 def playwright_root() -> str | None:
-	"""A node_modules folder that holds playwright, or None."""
+	"""A node_modules folder with a whole playwright install in it, or None.
+
+	A folder named playwright is not enough: a half-removed install keeps one with no
+	entry file, and every browser case then fails on import instead of skipping.
+	"""
 	candidates = (
-		os.path.join(frappe.get_app_path("sketch"), "..", "checkd", "node_modules"),
+		os.environ.get("SKETCH_PLAYWRIGHT_ROOT") or "",
+		checkd_modules(),
 		"/tmp/pw-runner/node_modules",
 	)
 	for root in candidates:
-		if os.path.isdir(os.path.join(root, "playwright")):
+		if root and _has_playwright(root):
 			return os.path.abspath(root)
 
 	return None
+
+
+def checkd_modules() -> str:
+	"""checkd's own node_modules. `checkd.mjs` imports playwright from here and nowhere else."""
+	return os.path.join(frappe.get_app_path("sketch"), "..", "checkd", "node_modules")
+
+
+def checkd_install_reason() -> str | None:
+	"""Why checkd itself cannot be started from this checkout, or None when it can."""
+	return _playwright_reason(checkd_modules(), "checkd's packages are not installed: run `npm ci` in checkd")
+
+
+def require_checkd_install() -> None:
+	"""Skip the test when checkd cannot be started from this checkout."""
+	reason = checkd_install_reason()
+	if reason:
+		raise unittest.SkipTest(reason)
+
+
+def playwright_entry(root: str) -> str:
+	"""The file a node case imports playwright from, under one node_modules folder."""
+	return os.path.join(root, "playwright", "index.mjs")
+
+
+def _has_playwright(root: str) -> bool:
+	return os.path.isfile(os.path.join(root, "playwright", "package.json")) and os.path.isfile(playwright_entry(root))
+
+
+def _playwright_reason(root: str | None, missing: str) -> str | None:
+	"""Why playwright under `root` cannot open a browser, or None when it can. `missing` is the reason when it is absent."""
+	if not shutil.which("node"):
+		return "node is not on PATH"
+	if not root or not _has_playwright(root):
+		return missing
+	return browser_reason(root)
+
+
+#: The probe's exit code when playwright loads but Chromium does not launch.
+_NO_LAUNCH = 3
+
+#: Launches Chromium the way every case does (headless, so playwright's headless shell build), then closes it. Each
+#: failure leaves one line saying why as the last line of stderr; a launch failure exits _NO_LAUNCH, passed in as
+#: argv[2].
+_BROWSER_PROBE = r"""
+const first = (e) => String(e?.message ?? e).trim().split('\n')[0]
+let chromium
+try {
+	({ chromium } = await import(process.argv[1]))
+} catch (e) {
+	console.error(`cannot import playwright: ${first(e)}`)
+	process.exit(1)
+}
+try {
+	const browser = await chromium.launch()
+	await browser.close()
+} catch (e) {
+	console.error(first(e))
+	process.exit(Number(process.argv[2]))
+}
+"""
+
+
+@functools.cache
+def browser_reason(root: str) -> str | None:
+	"""Why playwright under `root` cannot launch Chromium, or None when it can. Launched once per root per run."""
+	try:
+		run = subprocess.run(
+			["node", "--input-type=module", "-e", _BROWSER_PROBE, playwright_entry(root), str(_NO_LAUNCH)],
+			capture_output=True,
+			text=True,
+			timeout=60,
+		)
+	except subprocess.TimeoutExpired:
+		return f"playwright under {root} did not launch Chromium within 60 s"
+
+	if run.returncode == 0:
+		return None
+
+	# An error the probe cannot catch (a node too old to parse it) ends with a `Node.js v…` footer that says nothing.
+	lines = [line.strip() for line in run.stderr.splitlines() if line.strip() and not line.startswith("Node.js v")]
+	last = lines[-1] if lines else f"exit code {run.returncode}"
+	if run.returncode == _NO_LAUNCH:
+		return f"playwright under {root} cannot launch Chromium ({last}): run `npx playwright install chromium` there"
+
+	return f"the Chromium probe under {root} failed: {last}"
 
 
 def run_node(script: str, *args, timeout: int = 600) -> subprocess.CompletedProcess:

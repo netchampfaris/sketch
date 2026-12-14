@@ -57,3 +57,10 @@ The tests read the port from the site config, so they never call port 8007.
 Without a server on 8017 the web tests skip and give the reason. `sketch-checkd`
 on port 8010 is shared by both sites. It takes the target URL and the `Host`
 header from the test, so it needs no change.
+
+A plain run reports no failures and no errors: what a case needs and cannot
+find, it skips and names. The browser cases need playwright and its Chromium,
+from `npm ci` in `checkd` (or `SKETCH_PLAYWRIGHT_ROOT` pointing at another
+`node_modules` that holds them, then `npx playwright install chromium`). The
+capture cases need `sketch-checkd` on 8010, and every case needs a built
+Runtime (`runtime/build-all.sh`).
