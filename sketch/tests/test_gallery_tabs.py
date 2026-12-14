@@ -76,7 +76,7 @@ class TestGalleryTabs(IntegrationTestCase):
 
 		run = utils.run_node(
 			SCRIPT,
-			f"{utils.playwright_root()}/playwright/index.mjs",
+			utils.playwright_entry(utils.playwright_root()),
 			utils.site_host(),
 			str(utils.webserver_port()),
 			*sids,

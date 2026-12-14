@@ -135,16 +135,11 @@ def run_check(url: str, screenshot: bool = False) -> dict:
 
 def node_reason() -> str | None:
 	"""Why the node cases cannot run, or None when they can."""
-	if not shutil.which("node"):
-		return "node is not on PATH"
-
-	if not playwright_root():
-		return (
-			"playwright is not installed: run `npm ci` in checkd, or point SKETCH_PLAYWRIGHT_ROOT "
-			"at a node_modules folder that holds it"
-		)
-
-	reason = browser_reason()
+	reason = _playwright_reason(
+		playwright_root(),
+		"playwright is not installed: run `npm ci` in checkd, or point SKETCH_PLAYWRIGHT_ROOT "
+		"at a node_modules folder that holds it",
+	)
 	if reason:
 		return reason
 
@@ -179,15 +174,32 @@ def checkd_modules() -> str:
 
 def checkd_install_reason() -> str | None:
 	"""Why checkd itself cannot be started from this checkout, or None when it can."""
-	if not shutil.which("node"):
-		return "node is not on PATH"
-	if not _has_playwright(checkd_modules()):
-		return "checkd's packages are not installed: run `npm ci` in checkd"
-	return browser_reason(checkd_modules())
+	return _playwright_reason(checkd_modules(), "checkd's packages are not installed: run `npm ci` in checkd")
+
+
+def require_checkd_install() -> None:
+	"""Skip the test when checkd cannot be started from this checkout."""
+	reason = checkd_install_reason()
+	if reason:
+		raise unittest.SkipTest(reason)
+
+
+def playwright_entry(root: str) -> str:
+	"""The file a node case imports playwright from, under one node_modules folder."""
+	return os.path.join(root, "playwright", "index.mjs")
 
 
 def _has_playwright(root: str) -> bool:
-	return all(os.path.isfile(os.path.join(root, "playwright", f)) for f in ("package.json", "index.mjs"))
+	return os.path.isfile(os.path.join(root, "playwright", "package.json")) and os.path.isfile(playwright_entry(root))
+
+
+def _playwright_reason(root: str | None, missing: str) -> str | None:
+	"""Why playwright under `root` cannot open a browser, or None when it can. `missing` is the reason when it is absent."""
+	if not shutil.which("node"):
+		return "node is not on PATH"
+	if not root or not _has_playwright(root):
+		return missing
+	return browser_reason(root)
 
 
 _browser_reasons: dict[str, str | None] = {}
@@ -216,9 +228,8 @@ try {
 """
 
 
-def browser_reason(root: str | None = None) -> str | None:
+def browser_reason(root: str) -> str | None:
 	"""Why playwright under `root` cannot launch Chromium, or None when it can. Launched once per root per run."""
-	root = root or playwright_root()
 	if root not in _browser_reasons:
 		_browser_reasons[root] = _probe_browser(root)
 
@@ -228,7 +239,7 @@ def browser_reason(root: str | None = None) -> str | None:
 def _probe_browser(root: str) -> str | None:
 	try:
 		run = subprocess.run(
-			["node", "--input-type=module", "-e", _BROWSER_PROBE, os.path.join(root, "playwright", "index.mjs")],
+			["node", "--input-type=module", "-e", _BROWSER_PROBE, playwright_entry(root)],
 			capture_output=True,
 			text=True,
 			timeout=60,
