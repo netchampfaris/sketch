@@ -20,4 +20,14 @@ from sketch import variant_folders
 
 def execute():
 	for name in frappe.get_all("Sketch Prototype", pluck="name", order_by="creation asc"):
-		variant_folders.move_left_behind(name)
+		# One Prototype the quotas refuse keeps its files where they were and is logged; the rest still move.
+		frappe.db.savepoint("move_left_behind")
+		try:
+			variant_folders.move_left_behind(name)
+		except Exception:
+			frappe.db.rollback(save_point="move_left_behind")
+			frappe.log_error(
+				title="Could not move a deleted person's variants",
+				reference_doctype="Sketch Prototype",
+				reference_name=name,
+			)

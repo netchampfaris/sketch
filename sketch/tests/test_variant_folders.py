@@ -14,7 +14,7 @@ The rules this file holds:
 - A later account with the username starts clean: its own variants are its own, and it
   cannot write or delete the old ones.
 - A restore or an undo of a version from before the delete never puts a file back under
-  the username.
+  the username. A restore puts it back where the move put it.
 - A merge moves the folder to the person merged into.
 - People deleted before this have their left-behind files moved by a patch.
 """
@@ -245,6 +245,51 @@ class TestDeletedPersonsFolder(FolderCase):
 		self.assertEqual(files[GONE + "compact.vue"], variant("Compact"))
 		self.assertEqual(files["src/variants/@-deleted-2/compact.vue"], variant("Compact too"))
 
+	def test_a_folder_number_is_never_used_twice(self):
+		other = utils.make_user("vfother", "d2tvfother")
+		self.addCleanup(utils.drop_user, other)
+		seat(self.doc, other)
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
+		self.delete()
+		with set_user(self.host):
+			editor_variants.delete(self.doc, "d2tvfhost", True, "@-deleted-1/compact")
+		add(self.doc, "d2tvfother", {"compact.vue": variant("Compact too")})
+
+		self.delete(other)
+
+		self.assertEqual(tree(self.doc)["src/variants/@-deleted-2/compact.vue"], variant("Compact too"))
+
+	def test_a_refused_write_puts_the_files_back(self):
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
+		write = prototype_files.write_files
+		calls = []
+
+		def refuse_first(name, files):
+			calls.append(files)
+			if len(calls) == 1:
+				frappe.throw("over a quota", frappe.ValidationError)
+			return write(name, files)
+
+		with mock.patch("sketch.prototype_files.write_files", side_effect=refuse_first):
+			with self.assertRaises(frappe.ValidationError):
+				variant_folders.move_out("d2tvfgone")
+
+		self.assertEqual(tree(self.doc)["src/variants/@d2tvfgone/compact.vue"], variant("Compact"))
+
+	def test_the_move_keeps_the_prototypes_updated_time(self):
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
+		frappe.db.set_value(
+			"Sketch Prototype", self.doc.name, "tree_modified", "2026-01-02 03:04:05", update_modified=False
+		)
+
+		self.delete()
+
+		self.assertIn(GONE + "compact.vue", tree(self.doc))
+		self.assertEqual(
+			str(frappe.db.get_value("Sketch Prototype", self.doc.name, "tree_modified")),
+			"2026-01-02 03:04:05",
+		)
+
 	def test_owner_deleting_their_own_account_takes_their_prototype(self):
 		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
 		self.delete(self.host)
@@ -293,12 +338,35 @@ class TestTheNextHolder(FolderCase):
 			["src/variants/@d2tvfgone/compact.vue"],
 		)
 		self.assertEqual(files[GONE + "compact.vue"], variant("Compact"))
-		# The one the owner deleted since comes back, in a folder of its own.
-		self.assertEqual(files["src/variants/@-deleted-2/roomy.vue"], variant("Roomy"))
+		# The one the owner deleted since comes back where the move put it.
+		self.assertEqual(files[GONE + "roomy.vue"], variant("Roomy"))
 		self.assertEqual(
 			sorted(c["path"] for c in dry["changes"] if c["path"].startswith("src/variants/")),
-			["src/variants/@-deleted-2/roomy.vue"],
+			[GONE + "roomy.vue"],
 		)
+		self.assertFalse([p for p in files if p.startswith("src/variants/@-deleted-2/")])
+
+	def test_a_variant_changed_since_comes_back_in_place(self):
+		before = add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact, later")}, "later")
+		self.take_the_name()
+
+		versions.restore(self.doc, before.sequence)
+
+		files = tree(self.doc)
+		self.assertEqual(files[GONE + "compact.vue"], variant("Compact"))
+		self.assertEqual([p for p in files if p.startswith("src/variants/@")], [GONE + "compact.vue"])
+
+	def test_a_new_holder_starts_clean_when_the_old_folder_was_adopted_or_dismissed(self):
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact"), "roomy.vue": variant("Roomy")})
+		with set_user(self.host):
+			editor_variants.delete(self.doc, "d2tvfhost", True, "@d2tvfgone/compact")
+			editor_variants.delete(self.doc, "d2tvfhost", True, "@d2tvfgone/roomy")
+		self.take_the_name()
+		add(self.doc, "d2tvfgone", {"fresh.vue": variant("Fresh")}, "mine")
+
+		self.assertNotIn("d2tvfgone", sharing.stale(self.doc.name, {"d2tvfgone"}))
+		self.assertIn("d2tvfgone", sharing.credited(self.doc.name, tree(self.doc), {})[0])
 
 	def test_undo_of_an_older_delete_into_their_folder_is_refused(self):
 		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact"), "roomy.vue": variant("Roomy")})
@@ -342,6 +410,19 @@ class TestMergedPersonsFolder(FolderCase):
 		self.assertEqual(files["src/variants/@d2tvfinto/compact.vue"], variant("Theirs"))
 		self.assertEqual(files["src/variants/@d2tvfinto/merged/compact.vue"], variant("Compact"))
 
+	def test_restoring_a_version_from_before_the_merge_puts_theirs_with_the_person_merged_into(self):
+		before = add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact, later")}, "later")
+		self.merge()
+
+		versions.restore(self.doc, before.sequence)
+
+		files = tree(self.doc)
+		self.assertEqual(files["src/variants/@d2tvfinto/compact.vue"], variant("Compact"))
+		self.assertFalse(
+			[p for p in files if p.startswith(("src/variants/@d2tvfgone/", "src/variants/@-deleted-"))]
+		)
+
 
 class TestLeftBehindPatch(FolderCase):
 	def test_only_the_files_older_than_the_new_holder_move(self):
@@ -351,7 +432,7 @@ class TestLeftBehindPatch(FolderCase):
 		heir = utils.make_user("vfheir", "d2tvfgone")
 		self.addCleanup(utils.drop_user, heir)
 		seat(self.doc, heir)
-		add(self.doc, "d2tvfgone", {"fresh.vue": variant("Fresh")}, "mine")
+		latest_before_patch = add(self.doc, "d2tvfgone", {"fresh.vue": variant("Fresh")}, "mine")
 
 		move_deleted_peoples_variants.execute()
 
@@ -361,6 +442,13 @@ class TestLeftBehindPatch(FolderCase):
 		self.assertNotIn("src/variants/@d2tvfgone/compact.vue", files)
 		self.assertNotIn("d2tvfgone", sharing.stale(self.doc.name, {"d2tvfgone"}))
 
+		# A version from before the patch held both people's files under the name. Restored, the old one goes where the patch put it.
+		versions.restore(self.doc, latest_before_patch.sequence)
+		files = tree(self.doc)
+		self.assertNotIn("src/variants/@d2tvfgone/compact.vue", files)
+		self.assertEqual(files[GONE + "compact.vue"], variant("Compact"))
+		self.assertEqual(files["src/variants/@d2tvfgone/fresh.vue"], variant("Fresh"))
+
 	def test_a_folder_nobody_holds_moves_whole(self):
 		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
 		with mock.patch("sketch.variant_folders.move_out"):
@@ -368,4 +456,4 @@ class TestLeftBehindPatch(FolderCase):
 
 		self.assertTrue(variant_folders.move_left_behind(self.doc.name))
 		self.assertIn(GONE + "compact.vue", tree(self.doc))
-		self.assertIsNone(variant_folders.move_left_behind(self.doc.name))
+		self.assertEqual(variant_folders.move_left_behind(self.doc.name), [])

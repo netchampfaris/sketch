@@ -16,7 +16,9 @@ gets its places from the versions it already has. The result is kept in the
 snapshot store (`first-seen.json`), beside the blobs it was read from, and only
 versions newer than the last one read are read again. A place, once known, is
 never forgotten: a prune or a restore cannot move an option. A prune reads the
-versions it deletes first (`versions.prune`).
+versions it deletes first (`versions.prune`). Only a person who is deleted or
+merged has their files forgotten (`forget`), so the next holder of the username
+starts clean.
 
 Each file also keeps when its first version was made (`first_held`), which says
 whose a teammate's folder is (`sharing.stale`) after a prune has deleted that version.
@@ -68,6 +70,38 @@ def moved(name: str, moves: dict) -> None:
 			if place is not None:
 				state["extras"][editor_variants.option_of(new)] = place
 	_write(name, state)
+
+
+def forget(name: str, paths) -> None:
+	"""Forget these files: a deleted or merged person's, so a later holder of the username starts clean (`sharing.stale`).
+
+	The versions not read yet are folded in first, so none of them brings a path back.
+	"""
+	state = catch_up(name)
+	known = [path for path in paths if path in state["files"] or path in state["files_at"]]
+	for path in known:
+		state["files"].pop(path, None)
+		state["files_at"].pop(path, None)
+	if known:
+		_write(name, state)
+
+
+def naming(root: str) -> list[str]:
+	"""The Prototypes whose history names a file under `root`: a version holds one, or `first-seen.json` kept one.
+
+	`first-seen.json` keeps the files of versions a prune deleted, so it is read too.
+	"""
+	held = f"%{root}%"
+	names = set(
+		frappe.get_all(
+			versions.VERSION, filters={"manifest": ["like", held]}, pluck="prototype", distinct=True
+		)
+	)
+	for name in frappe.get_all(versions.PROTOTYPE, pluck="name"):
+		if name not in names and any(path.startswith(root) for path in _read(name)["files"]):
+			names.add(name)
+
+	return sorted(names)
 
 
 def catch_up(name: str) -> dict:

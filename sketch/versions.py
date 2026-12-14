@@ -337,9 +337,9 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 
 	Every file the version held comes back, invited editors' folders
 	(`src/variants/@name/`) included: an option Keep only this removed, or an
-	editor's file changed since, goes back as it was. A file of a person deleted
-	since comes back in a folder of its own, not under their old username
-	(`variant_folders.rehome`). The owner is the one
+	editor's file changed since, goes back as it was. A file whose folder moved
+	since (its person was deleted or merged) comes back where the move put it,
+	not under the old username (`variant_folders.rehome`). The owner is the one
 	restoring, so writing there is allowed. An editor's file the version never
 	held, one added after it, stays: a restore never deletes an editor's work.
 	The new version's tree is the target plus those files, so restoring the
@@ -354,12 +354,11 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	from sketch import editor_variants, variant_folders
 
 	target = _manifest_of(doc.name, sequence)
-	made = frappe.db.get_value(VERSION, {"prototype": doc.name, "sequence": sequence}, "creation")
 	if dry_run:
 		current = snapshots.manifest(doc.name)
 		kept = count_newer_editor_files(current, target)
 		restored, _moved = variant_folders.rehome(
-			doc.name, keep_newer_editor_files(current, target), current, made
+			doc.name, keep_newer_editor_files(current, target), current, sequence
 		)
 		changes = diff(current, restored)
 		return {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
@@ -372,7 +371,7 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	current = snapshots.capture(doc.name)
 	kept = count_newer_editor_files(current, target)
 	# A deleted person's variants come back in a folder of their own, never under a username that is free.
-	target, moved = variant_folders.rehome(doc.name, keep_newer_editor_files(current, target), current, made)
+	target, moved = variant_folders.rehome(doc.name, keep_newer_editor_files(current, target), current, sequence)
 	if kept or moved:
 		_check_restored_tree(doc.name, target, current, kept)
 	changes = diff(current, target)
@@ -462,8 +461,7 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 	back = {path: snapshots.read_blob(doc.name, before[path]).decode("utf-8") for path in paths if path in before}
 	from sketch import variant_folders
 
-	made = frappe.db.get_value(VERSION, {"prototype": doc.name, "sequence": sequence - 1}, "creation")
-	if variant_folders.departed_paths(back, made):
+	if variant_folders.cannot_come_back(doc.name, list(back), sequence - 1):
 		# The file's folder moved when its person was deleted, and the username may be someone else's now.
 		frappe.throw(frappe._("its author's account was deleted since, so it can't come back here."), frappe.ValidationError)
 	_check_editor_folders(doc.name, back, [path for path in paths if path not in before and path in current])
