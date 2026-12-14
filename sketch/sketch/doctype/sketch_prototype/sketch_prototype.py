@@ -73,7 +73,7 @@ class SketchPrototype(Document):
 		self._keep_fixed_fields()
 
 	def _keep_fixed_fields(self):
-		"""Refuse a save that moves the slug, which is in every shared link. Keep what Sketch alone writes.
+		"""Keep what Sketch alone writes. The slug, in every shared link, is `set_only_once`.
 
 		A save writes every field, so one from a doc loaded before an agent's
 		commit would put back the pending list as it was then. The stored value
@@ -83,9 +83,6 @@ class SketchPrototype(Document):
 		before = self.get_doc_before_save()
 		if not before:
 			return
-
-		if before.slug != self.slug:
-			frappe.throw(frappe._("The slug can't be changed: it is in every shared link"), frappe.ValidationError)
 
 		for field in (*SERVER_FIELDS, "tree_modified"):
 			self.set(field, before.get(field))
