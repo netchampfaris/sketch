@@ -20,6 +20,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 
 from sketch import (
+	agents,
 	badges,
 	build_state,
 	checkd,
@@ -392,6 +393,8 @@ def get_session() -> dict:
 		"has_token": bool(row),
 		"last_used": last_used,
 		"last_used_pretty": pretty_date(last_used) if last_used else None,
+		# The sidebar counts these before the Agents panel ever loads.
+		"agents": agents.rows(user, last_used),
 		"mcp_endpoint": _public_base() + MCP_PATH,
 		"logout_url": "/api/method/logout",
 	}
@@ -1151,6 +1154,7 @@ def get_agent_token() -> dict:
 		"endpoint": _public_base() + MCP_PATH,
 		"last_used": last_used,
 		"last_used_pretty": pretty_date(last_used) if last_used else None,
+		"agents": agents.rows(frappe.session.user, last_used),
 	}
 
 

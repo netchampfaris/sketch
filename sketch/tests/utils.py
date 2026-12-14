@@ -325,6 +325,7 @@ def drop_user(email: str) -> None:
 
 	for name in frappe.get_all("Sketch Token", filters={"user": email}, pluck="name"):
 		frappe.delete_doc("Sketch Token", name, force=True, ignore_permissions=True)
+	frappe.db.delete("Sketch Agent", {"user": email})
 
 	if frappe.db.exists("User", email):
 		frappe.delete_doc("User", email, force=True, ignore_permissions=True, delete_permanently=True)
