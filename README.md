@@ -8,6 +8,13 @@
 
 **The open-source design tool for the agent era**
 
+<a href="https://sketch.frappe.io">
+    <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/images/open-sketch-white.png">
+        <img src=".github/images/open-sketch-black.png" alt="Open Sketch" height="28" />
+    </picture>
+</a>
+
 <div>
     <picture>
         <source media="(prefers-color-scheme: dark)" srcset=".github/images/hero-dark.webp">
@@ -15,7 +22,7 @@
     </picture>
 </div>
 
-[Open Sketch](https://sketch.frappe.io) - [About](https://sketch.frappe.io/about) - [Connect an agent](#connect-your-agent)
+[About](https://sketch.frappe.io/about) - [Connect an agent](#connect-your-agent)
 </div>
 
 ## Frappe Sketch
@@ -26,8 +33,9 @@ Sketch has no editor and no agent panel of its own. It gives your agent somewher
 
 ### Key Features
 
-**Live prototypes**
+<br>
 
+**Live prototypes**<br>
 Real frappe-ui components and tokens, rendered in the browser and reloaded on every write your agent makes.
 
 <div align="center">
@@ -37,8 +45,9 @@ Real frappe-ui components and tokens, rendered in the browser and reloaded on ev
 </picture>
 </div>
 
-**Variants and canvas**
+<br>
 
+**Variants and canvas**<br>
 Ask for several options of one component and see them side by side on a canvas, then keep the one you like.
 
 <div align="center">
@@ -48,8 +57,9 @@ Ask for several options of one component and see them side by side on a canvas, 
 </picture>
 </div>
 
-**States**
+<br>
 
+**States**<br>
 Your agent draws a component's Loading, Empty and Error states side by side on the canvas, and a page-wide state switches from the Demo pill, without asking again.
 
 <div align="center">
@@ -59,8 +69,9 @@ Your agent draws a component's Loading, Empty and Error states side by side on t
 </picture>
 </div>
 
-**Comments and notes**
+<br>
 
+**Comments and notes**<br>
 Pin a comment anywhere on the live page, reply, @mention and resolve. Leave notes and tweaks on the page and hand them to your agent in one prompt.
 
 <div align="center">
@@ -70,8 +81,9 @@ Pin a comment anywhere on the live page, reply, @mention and resolve. Leave note
 </picture>
 </div>
 
-**Sharing**
+<br>
 
+**Sharing**<br>
 Invite editors by GitHub username, or turn on a public link that anyone can open read-only, without Sketch chrome.
 
 <div align="center">
@@ -81,8 +93,9 @@ Invite editors by GitHub username, or turn on a public link that anyone can open
 </picture>
 </div>
 
-**Version history**
+<br>
 
+**Version history**<br>
 Every commit keeps the prompt that produced it. Restore any earlier version; a restore is recorded as a new version.
 
 <div align="center">
@@ -92,8 +105,9 @@ Every commit keeps the prompt that produced it. Restore any earlier version; a r
 </picture>
 </div>
 
-**Guided start**
+<br>
 
+**Guided start**<br>
 Start a prototype by answering four short questions, or just describe it. Sketch writes the brief and you paste it into your agent.
 
 <div align="center">
@@ -103,9 +117,15 @@ Start a prototype by answering four short questions, or just describe it. Sketch
 </picture>
 </div>
 
-**Public feed**: Browse every public prototype on the site, newest first, each with a preview picture, as in the screenshot at the top.
+<br>
 
-**Hosted Check**: When your agent has no access to your browser, a hosted check returns compile errors, console errors and screenshots of the routes it asks for.
+**Public feed**<br>
+Browse every public prototype on the site, newest first, each with a preview picture, as in the screenshot at the top.
+
+<br>
+
+**Hosted Check**<br>
+When your agent has no access to your browser, a hosted check returns compile errors, console errors and screenshots of the routes it asks for.
 
 There is no backend inside a prototype. Data lives in plain `ref`s in the files, so a prototype is a self-contained tree that renders anywhere.
 
@@ -128,6 +148,13 @@ There is no backend inside a prototype. Data lives in plain `ref`s in the files,
 ### Hosted
 
 Sign in with GitHub at [sketch.frappe.io](https://sketch.frappe.io), then connect your agent.
+
+<a href="https://sketch.frappe.io">
+    <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/images/open-sketch-white.png">
+        <img src=".github/images/open-sketch-black.png" alt="Open Sketch" height="28" />
+    </picture>
+</a>
 
 ### Connect your agent
 
