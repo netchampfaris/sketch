@@ -589,7 +589,10 @@ def version_by(author: str) -> str:
 	if not author:
 		return ""
 
-	return " (by Deleted user)" if author == comments.DELETED_AUTHOR else f" (by @{author})"
+	if author == sharing.DELETED_AUTHOR:
+		return f" (by {sharing.deleted_person()['name']})"
+
+	return f" (by @{author})"
 
 
 def version_line(row: dict) -> str:

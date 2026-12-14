@@ -30,7 +30,7 @@ import re
 import frappe
 from frappe.query_builder import Order
 
-from sketch import badges, snapshots, thumbnails
+from sketch import badges, sharing, snapshots, thumbnails
 
 ADDED = "added"
 MODIFIED = "modified"
@@ -69,15 +69,13 @@ def lock(name: str) -> None:
 
 
 def forget_author(username: str, before=None) -> int:
-	"""Hand a deleted editor's versions to `comments.DELETED_AUTHOR`. Returns how many.
+	"""Hand a deleted editor's versions to `sharing.DELETED_AUTHOR`. Returns how many.
 
 	An editor reads, and undoes, their own versions by username (`sketch.mcp.tools`,
 	`sketch.editor_variants.undo_delete`), so a later account that takes the same
 	username would otherwise read the first person's prompts and be shown as theirs.
 	With `before`, only the versions made before then.
 	"""
-	from sketch.comments import DELETED_AUTHOR
-
 	if not username:
 		return 0
 
@@ -86,7 +84,7 @@ def forget_author(username: str, before=None) -> int:
 		filters["creation"] = ["<", before]
 	count = frappe.db.count(VERSION, filters)
 	if count:
-		frappe.db.set_value(VERSION, filters, "author", DELETED_AUTHOR, update_modified=False)
+		frappe.db.set_value(VERSION, filters, "author", sharing.DELETED_AUTHOR, update_modified=False)
 
 	return count
 

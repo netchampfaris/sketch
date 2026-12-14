@@ -330,7 +330,8 @@ def card(name: str, user: str, files: list | None = None) -> dict | None:
 		[(v["at"], v["author"]) for v in variants] + [(r.creation, r.author) for r in fresh], reverse=True
 	)
 	order = list(dict.fromkeys(author for _at, author in activity))
-	known = sharing.people(order)
+	# A deleted person's old comments are nobody's news.
+	known = sharing.people(set(order) - {sharing.DELETED_AUTHOR})
 	people = [known[u] for u in order if u in known]
 	mentions = [s["mention"] for s in state.values() if s["mention"]]
 	mention = None

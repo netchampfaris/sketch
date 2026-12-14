@@ -76,6 +76,12 @@ MAX_NAME = 60
 #: An option's value: a slot's name, or a variant file under src/variants/ without .vue.
 OPTION_VALUE = re.compile(r"(?:@[a-z0-9-]+/|adopted/)?[A-Za-z0-9_][A-Za-z0-9._/-]*")
 
+#: The username a deleted person's rows name instead of theirs (`sketch.user_hooks.after_delete`): their
+#: comments, their versions as an editor, a variant the owner adopted from them. Core strips a leading
+#: "@" from every username (`User.validate_username`), so no account can ever hold it.
+#: runtime/variants/extras.ts reads the `deleted` flag of its entry in `people`, not this value.
+DELETED_AUTHOR = "@deleted"
+
 
 # ---------------------------------------------------------------------- access
 
@@ -475,24 +481,32 @@ def people(usernames, disabled: bool = False) -> dict:
 	"""{username: {"username", "name", "image"}} for the people who exist. The name falls back to the username.
 
 	A disabled person is left out, unless `disabled`: an old comment's author still shows by name.
+	`DELETED_AUTHOR`, when asked for, is the one entry every deleted person shares (`deleted_person`).
 	"""
 	usernames = {u for u in usernames if u}
+	found = {DELETED_AUTHOR: deleted_person()} if DELETED_AUTHOR in usernames else {}
+	usernames.discard(DELETED_AUTHOR)
 	if not usernames:
-		return {}
+		return found
 
 	filters = {"username": ["in", list(usernames)]}
 	if not disabled:
 		filters["enabled"] = 1
 
 	rows = frappe.get_all("User", filters=filters, fields=["username", "full_name", "user_image"])
-	return {
-		row.username: {
+	for row in rows:
+		found[row.username] = {
 			"username": row.username,
 			"name": (row.full_name or "").strip() or row.username,
 			"image": row.user_image or "",
 		}
-		for row in rows
-	}
+
+	return found
+
+
+def deleted_person() -> dict:
+	"""How a deleted person shows: "Deleted user", no picture. `deleted` tells a page not to shorten the name."""
+	return {"username": DELETED_AUTHOR, "name": frappe._("Deleted user"), "image": "", "deleted": True}
 
 
 def adopted_authors(registry: dict) -> dict:
@@ -507,13 +521,11 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 
 	- A variant the owner adopted is the owner's to keep. One adopted from someone
 	  deleted since, or from a username another account holds now, reads as by
-	  `DELETED_AUTHOR` in the registry returned, which `authors` names "Deleted user".
+	  `DELETED_AUTHOR` in the registry returned, which `authors` names "Deleted user" (`people`).
 	  The file on disk is not changed.
 	- A deleted person's own folder stays hidden, as it is once nobody holds the
 	  username, and a later holder is never shown as its author (`stale`).
 	"""
-	from sketch.comments import DELETED_AUTHOR
-
 	adopted_by = {e.get("author") for e in registry.values() if isinstance(e, dict)}
 	since = holders(adopted_by - {DELETED_AUTHOR})
 	shown = {}
@@ -527,9 +539,6 @@ def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
 	found = {**authors(tree_paths), **adopted_authors(shown)}
 	for username in stale(name, found):
 		found.pop(username, None)
-
-	if any(isinstance(e, dict) and e.get("author") == DELETED_AUTHOR for e in shown.values()):
-		found[DELETED_AUTHOR] = {"username": DELETED_AUTHOR, "name": frappe._("Deleted user"), "image": ""}
 
 	return found, shown
 

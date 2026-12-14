@@ -34,7 +34,7 @@ def execute():
 	):
 		named.update(badges.mentions(row))
 
-	named -= {"", None, comments.DELETED_AUTHOR}
+	named -= {"", None, sharing.DELETED_AUTHOR}
 	held = sharing.holders(named)
 	for username in sorted(named):
 		forget_username(username, before=held.get(username))

@@ -24,7 +24,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import badges, comments, prototype, prototype_files, sharing, snapshots, user_hooks, versions
+from sketch import api, badges, comments, prototype, prototype_files, sharing, snapshots, user_hooks, versions
 from sketch.mcp import tools
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
@@ -82,10 +82,13 @@ class TestDeleteUser(IntegrationTestCase):
 		thread = say(self.doc.name, "d2tlcgone", self.gone, "on the host's")
 		self.delete_gone()
 
-		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), comments.DELETED_AUTHOR)
+		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), sharing.DELETED_AUTHOR)
 		listed = next(t for t in comments.list_threads(self.doc.name) if t["id"] == thread)
 		self.assertEqual(listed["name"], "Deleted user")
-		self.assertEqual(comments.people_in([listed])[comments.DELETED_AUTHOR]["name"], "Deleted user")
+		self.assertEqual(comments.people_in([listed])[sharing.DELETED_AUTHOR]["name"], "Deleted user")
+		self.assertNotIn(sharing.DELETED_AUTHOR, [p["username"] for p in comments.mentionable(self.doc.name)])
+		card = badges.card(self.doc.name, self.host)
+		self.assertNotIn(sharing.DELETED_AUTHOR, [p["username"] for p in (card or {}).get("by", [])])
 
 	def test_a_new_holder_of_the_username_cannot_touch_the_old_comments(self):
 		thread = say(self.doc.name, "d2tlcgone", self.gone)
@@ -165,10 +168,11 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		heir = self.take_the_name()
 
 		self.assertEqual(
-			frappe.db.get_value(versions.VERSION, version.name, "author"), comments.DELETED_AUTHOR
+			frappe.db.get_value(versions.VERSION, version.name, "author"), sharing.DELETED_AUTHOR
 		)
 		row = next(r for r in versions.history(self.doc.name) if r.get("sequence") == version.sequence)
 		self.assertIn("(by Deleted user)", tools.version_line(tools.version_row(row)))
+		self.assertEqual(api._author(row["author"]), {"username": "", "full_name": "Deleted user"})
 		frappe.get_doc(
 			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": heir}
 		).insert(ignore_permissions=True)
@@ -193,7 +197,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, tree, {})[0])
 		authors, shown = sharing.credited(self.doc.name, [], adopted)
 		self.assertNotIn("d2tlcgone", authors)
-		self.assertEqual(shown["src/variants/adopted/old.vue"]["author"], comments.DELETED_AUTHOR)
+		self.assertEqual(shown["src/variants/adopted/old.vue"]["author"], sharing.DELETED_AUTHOR)
 
 	def test_a_new_holders_own_variants_are_still_theirs(self):
 		"""Only work older than the account is held back: the heir's own folder, made after, is credited."""
@@ -240,8 +244,8 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 
 		frame = self.frame()
 		shown = json.loads(frame["files"][sharing.ADOPTED_FILE])
-		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], comments.DELETED_AUTHOR)
-		self.assertEqual(frame["authors"][comments.DELETED_AUTHOR]["name"], "Deleted user")
+		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], sharing.DELETED_AUTHOR)
+		self.assertEqual(frame["authors"][sharing.DELETED_AUTHOR]["name"], "Deleted user")
 		self.assertIn("src/variants/adopted/compact.vue", frame["files"])
 		self.assertEqual(json.loads(prototype_files.read_tree(self.doc.name)[sharing.ADOPTED_FILE]), registry)
 
@@ -251,7 +255,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 
 		frame = self.frame()
 		shown = json.loads(frame["files"][sharing.ADOPTED_FILE])
-		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], comments.DELETED_AUTHOR)
+		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], sharing.DELETED_AUTHOR)
 		self.assertNotIn("d2tlcgone", frame["authors"])
 		frappe.get_doc(
 			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": heir}
@@ -266,7 +270,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		frame = self.frame()
 		shown = json.loads(frame["files"][sharing.ADOPTED_FILE])
 		self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], "d2tlcgone")
-		self.assertNotIn(comments.DELETED_AUTHOR, frame["authors"])
+		self.assertNotIn(sharing.DELETED_AUTHOR, frame["authors"])
 
 	def test_undo_of_an_old_delete_does_not_hand_their_rows_to_the_new_holder(self):
 		say(self.doc.name, "d2tlcgone", self.gone, "first")
@@ -278,7 +282,7 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 
 		with set_user(self.host):
 			comments.restore(self.doc.name, actor, thread)
-		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), comments.DELETED_AUTHOR)
+		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), sharing.DELETED_AUTHOR)
 
 	def test_undo_does_not_bring_back_a_mention_of_them(self):
 		thread = self.mention_gone()
@@ -372,7 +376,7 @@ class TestMergeUser(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), "d2tlcmerga")
 		self.assertEqual(frappe.db.get_value(versions.VERSION, version.name, "author"), "d2tlcmerga")
 		self.assertEqual(
-			frappe.db.count("Sketch Comment", {"author": comments.DELETED_AUTHOR}), 0
+			frappe.db.count("Sketch Comment", {"author": sharing.DELETED_AUTHOR}), 0
 		)
 
 		sweep = next(j for j in jobs if str(j["method"]).endswith("rewrite_owner_fields"))
@@ -432,7 +436,7 @@ class TestForgetPatch(IntegrationTestCase):
 		forget_deleted_people.execute()
 
 		author = lambda c: frappe.db.get_value("Sketch Comment", c, "author")
-		self.assertEqual(author(old), comments.DELETED_AUTHOR)
+		self.assertEqual(author(old), sharing.DELETED_AUTHOR)
 		self.assertEqual(author(mine), "d2tlcgone")
 		row = frappe.db.get_value("Sketch Comment", mention, ["text", "mentions"], as_dict=True)
 		self.assertEqual((row.text, badges.mentions(row)), ("@Deleted user look", []))

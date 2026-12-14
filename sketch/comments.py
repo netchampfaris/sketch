@@ -58,10 +58,6 @@ UNDO_TTL_SECONDS = 10 * 60
 #: How many threads one "Delete resolved" may name besides the resolved ones (threads on tiles that have gone).
 MAX_DELETE_ALSO = 200
 
-#: The author of a comment whose person was deleted (`sketch.user_hooks.after_delete`). Core strips a
-#: leading "@" from every username (`User.validate_username`), so no account can ever hold it.
-DELETED_AUTHOR = "@deleted"
-
 #: Strings in an anchor, and how long each may be.
 ANCHOR_TEXT = {
 	"route": 512,
@@ -165,7 +161,6 @@ def full_names(usernames) -> dict:
 		return {}
 
 	found = sharing.people(names, disabled=True)
-	found |= _deleted_person(names)
 	return {u: found[u]["name"] if u in found else u for u in names}
 
 
@@ -200,7 +195,7 @@ def outsiders(name: str) -> list[dict]:
 	return [
 		{"username": u, "full_name": names[u]}
 		for u in authors
-		if u != owner and u not in editors and u != DELETED_AUTHOR
+		if u != owner and u not in editors and u != sharing.DELETED_AUTHOR
 	]
 
 
@@ -282,15 +277,7 @@ def people_in(threads: list[dict]) -> dict:
 	"""Name and picture of everyone who spoke in these threads, by username."""
 	names = {c["author"] for t in threads for c in (t, *t["replies"])}
 	names |= {u for t in threads for c in (t, *t["replies"]) for u in MENTION.findall(c["text"])}
-	return sharing.people(names, disabled=True) | _deleted_person(names)
-
-
-def _deleted_person(usernames) -> dict:
-	"""The one person a deleted account's comments name, when `usernames` holds it."""
-	if DELETED_AUTHOR not in usernames:
-		return {}
-
-	return {DELETED_AUTHOR: {"username": DELETED_AUTHOR, "name": frappe._("Deleted user"), "image": ""}}
+	return sharing.people(names, disabled=True)
 
 
 def one_thread(name: str, thread: str, user: str = "") -> dict | None:
@@ -320,7 +307,8 @@ def mentionable(name: str) -> list[dict]:
 	if row.is_public:
 		order += frappe.get_all(COMMENT, filters={"prototype": name}, pluck="author", order_by="creation asc", limit_page_length=0)
 
-	known = sharing.people(order)
+	# A deleted person is nobody to mention.
+	known = sharing.people(set(order) - {sharing.DELETED_AUTHOR})
 	return [known[u] for u in dict.fromkeys(order) if u in known]
 
 
@@ -541,7 +529,7 @@ def move_tile_option(name: str, old: str, new: str) -> int:
 
 
 def forget_author(username: str, before=None) -> int:
-	"""Hand the comments of a deleted person to `DELETED_AUTHOR`. Returns how many.
+	"""Hand the comments of a deleted person to `sharing.DELETED_AUTHOR`. Returns how many.
 
 	Comments authorise by username, so a later account that takes the same username would
 	otherwise be shown as their author and could edit, delete and resolve them. What a
@@ -556,7 +544,7 @@ def forget_author(username: str, before=None) -> int:
 		filters["creation"] = ["<", before]
 	count = frappe.db.count(COMMENT, filters)
 	if count:
-		frappe.db.set_value(COMMENT, filters, "author", DELETED_AUTHOR, update_modified=False)
+		frappe.db.set_value(COMMENT, filters, "author", sharing.DELETED_AUTHOR, update_modified=False)
 
 	return count
 
@@ -595,7 +583,7 @@ def forget_mentions(username: str, before=None) -> int:
 
 def unmention(text: str, gone) -> str:
 	"""Each `@[username]` of `gone` as the plain words "@Deleted user", which name nobody."""
-	said = "@" + frappe._("Deleted user")
+	said = "@" + sharing.deleted_person()["name"]
 	return MENTION.sub(lambda m: said if m.group(1) in gone else m.group(0), text or "")
 
 
@@ -609,14 +597,14 @@ def _forget_the_gone(rows: list[dict]) -> None:
 	for r in rows:
 		named.update(badges.mentions(frappe._dict(r)))
 
-	since = sharing.holders(named - {DELETED_AUTHOR})
+	since = sharing.holders(named - {sharing.DELETED_AUTHOR})
 
 	def gone(username, row) -> bool:
 		return username not in since or since[username] > frappe.utils.get_datetime(row["creation"])
 
 	for r in rows:
-		if r.get("author") != DELETED_AUTHOR and gone(r.get("author"), r):
-			r["author"] = DELETED_AUTHOR
+		if r.get("author") != sharing.DELETED_AUTHOR and gone(r.get("author"), r):
+			r["author"] = sharing.DELETED_AUTHOR
 
 		said = badges.mentions(frappe._dict(r))
 		lost = {u for u in said if gone(u, r)} | {u for u in MENTION.findall(r.get("text") or "") if gone(u, r)}

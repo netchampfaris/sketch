@@ -582,11 +582,12 @@ def _author(username: str | None) -> dict | None:
 	if not username:
 		return None
 
-	if username == comments.DELETED_AUTHOR:
-		return {"username": "", "full_name": frappe._("Deleted user")}
-
 	who = sharing.people({username}).get(username)
-	return {"username": username, "full_name": who["name"] if who else username}
+	if not who:
+		return {"username": username, "full_name": username}
+
+	# "Deleted user" has no username to show.
+	return {"username": "" if who.get("deleted") else username, "full_name": who["name"]}
 
 
 @frappe.whitelist(methods=["POST"])

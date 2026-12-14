@@ -20,7 +20,8 @@ export type Extra = {
   // Evaluates the module (once) and returns the Vue component. Throws when the file's own code fails.
   load: () => unknown
 }
-export type Person = { name: string; image: string }
+// `deleted`: the one entry every deleted person shares, "Deleted user" (sketch/sharing.py `deleted_person`).
+export type Person = { name: string; image: string; deleted?: boolean }
 
 export const extras = shallowReactive<Extra[]>([])
 export const people = reactive<Record<string, Person>>({})
@@ -87,6 +88,5 @@ export const extraOf = (value: string) => extras.find((e) => e.value === value)
 
 // "Arohi", from "Arohi Sharma": the label has little room, the full name rides in the tooltip.
 // A variant adopted from someone deleted since reads "Deleted user" whole (sketch/sharing.py `credited`).
-const DELETED = '@deleted'
 export const shortName = (username: string) =>
-  username === DELETED ? personName(username) : personName(username).split(/\s+/)[0] || username
+  people[username]?.deleted ? personName(username) : personName(username).split(/\s+/)[0] || username
