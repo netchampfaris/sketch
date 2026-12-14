@@ -159,8 +159,7 @@ class TestProfile(IntegrationTestCase):
 
 	def test_a_name_is_trimmed_and_saved(self):
 		with set_user(self.user):
-			answer = api.update_profile_name("  Maya Iyer  ")
-		self.assertEqual(answer["full_name"], "Maya Iyer")
+			api.update_profile_name("  Maya Iyer  ")
 		self.assertEqual(self.row().full_name, "Maya Iyer")
 
 	def test_an_empty_name_is_refused(self):
@@ -182,8 +181,9 @@ class TestProfile(IntegrationTestCase):
 	def test_a_png_and_a_jpg_become_the_photo(self):
 		for image_format, extension in (("PNG", "png"), ("JPEG", "jpg")):
 			with self.subTest(image_format=image_format):
-				answer = profile.upload_photo(self.user, picture(image_format))
-				self.assertEqual(answer["photo_source"], profile.UPLOAD)
+				profile.upload_photo(self.user, picture(image_format))
+				answer = self.row()
+				self.assertEqual(answer[profile.PHOTO_SOURCE_FIELD], profile.UPLOAD)
 				self.assertTrue(answer["user_image"].startswith("/files/"), answer["user_image"])
 				self.assertTrue(answer["user_image"].endswith("." + extension))
 				# Public, so a Guest on a public prototype can load it.
@@ -194,20 +194,23 @@ class TestProfile(IntegrationTestCase):
 	def test_a_big_photo_is_shrunk_to_512(self):
 		for image_format in ("PNG", "JPEG"):
 			with self.subTest(image_format=image_format):
-				answer = profile.upload_photo(self.user, picture(image_format, (2000, 1000)))
+				profile.upload_photo(self.user, picture(image_format, (2000, 1000)))
+				answer = self.row()
 				with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
 					self.assertEqual(image.size, (512, 256))
 					self.assertEqual(image.format, image_format)
 
 	def test_a_small_photo_keeps_its_size(self):
-		answer = profile.upload_photo(self.user, picture("PNG", (40, 30)))
+		profile.upload_photo(self.user, picture("PNG", (40, 30)))
+		answer = self.row()
 		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
 			self.assertEqual(image.size, (40, 30))
 
 	def test_metadata_like_gps_is_stripped(self):
 		for image_format in ("JPEG", "PNG"):
 			with self.subTest(image_format=image_format):
-				answer = profile.upload_photo(self.user, picture_with_gps(image_format))
+				profile.upload_photo(self.user, picture_with_gps(image_format))
+				answer = self.row()
 				content = stored(answer["user_image"])
 				with Image.open(io.BytesIO(content)) as image:
 					self.assertEqual(dict(image.getexif()), {})
@@ -216,14 +219,16 @@ class TestProfile(IntegrationTestCase):
 				self.assertNotIn(b"Sketch Test Camera", content)
 
 	def test_a_transparent_background_stays_transparent(self):
-		answer = profile.upload_photo(self.user, transparent_palette_png())
+		profile.upload_photo(self.user, transparent_palette_png())
+		answer = self.row()
 		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
 			rgba = image.convert("RGBA")
 			self.assertEqual(rgba.getpixel((0, 0))[3], 0)
 			self.assertEqual(rgba.getpixel((4, 4)), (200, 80, 40, 255))
 
 	def test_a_colour_profile_is_kept(self):
-		answer = profile.upload_photo(self.user, jpeg_with_profile())
+		profile.upload_photo(self.user, jpeg_with_profile())
+		answer = self.row()
 		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
 			self.assertEqual(image.info.get("icc_profile"), ICC_PROFILE)
 
@@ -238,14 +243,15 @@ class TestProfile(IntegrationTestCase):
 
 	def test_a_sideways_phone_photo_is_turned_upright(self):
 		# EXIF orientation 6: stored 20x10, shown rotated to 10x20.
-		answer = profile.upload_photo(self.user, picture_with_gps("JPEG", (20, 10), orientation=6))
+		profile.upload_photo(self.user, picture_with_gps("JPEG", (20, 10), orientation=6))
+		answer = self.row()
 		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
 			self.assertEqual(image.size, (10, 20))
 
 	def test_a_new_upload_replaces_the_old_file(self):
 		profile.upload_photo(self.user, picture("PNG"))
-		second = profile.upload_photo(self.user, picture("PNG", (9, 9)))
-		self.assertEqual(self.uploads(), [second["user_image"]])
+		profile.upload_photo(self.user, picture("PNG", (9, 9)))
+		self.assertEqual(self.uploads(), [self.row().user_image])
 
 	def test_other_files_are_refused_with_one_message(self):
 		refused = {
@@ -268,7 +274,8 @@ class TestProfile(IntegrationTestCase):
 	def test_remove_goes_back_to_github_and_drops_the_upload(self):
 		profile.upload_photo(self.user, picture("PNG"))
 		with set_user(self.user):
-			answer = api.remove_profile_photo()
+			api.remove_profile_photo()
+			answer = api.get_session()
 		self.assertEqual(answer["photo_source"], profile.GITHUB)
 		self.assertEqual(answer["user_image"], GITHUB_URL)
 		self.assertEqual(self.uploads(), [])
@@ -276,8 +283,8 @@ class TestProfile(IntegrationTestCase):
 	def test_remove_without_a_github_login_clears_the_photo(self):
 		frappe.db.delete("User Social Login", {"parent": self.user})
 		profile.upload_photo(self.user, picture("PNG"))
-		answer = profile.remove_photo(self.user)
-		self.assertEqual(answer["user_image"], "")
+		profile.remove_photo(self.user)
+		self.assertFalse(self.row().user_image)
 
 	# --------------------------------------------- signing in with GitHub
 
@@ -285,7 +292,8 @@ class TestProfile(IntegrationTestCase):
 		self.assertIn("sketch.profile.refresh_github_photo", frappe.get_hooks("on_login"))
 
 	def test_a_sign_in_keeps_an_uploaded_photo_and_an_edited_name(self):
-		uploaded = profile.upload_photo(self.user, picture("PNG"))["user_image"]
+		profile.upload_photo(self.user, picture("PNG"))
+		uploaded = self.row().user_image
 		profile.set_name(self.user, "Edited Name")
 
 		sign_in_with_github(self.user)
@@ -297,7 +305,8 @@ class TestProfile(IntegrationTestCase):
 
 	def test_a_first_github_link_keeps_them_too(self):
 		"""With no GitHub row yet, core saves the User on sign-in. Nothing may change."""
-		uploaded = profile.upload_photo(self.user, picture("PNG"))["user_image"]
+		profile.upload_photo(self.user, picture("PNG"))
+		uploaded = self.row().user_image
 		profile.set_name(self.user, "Edited Name")
 		frappe.db.delete("User Social Login", {"parent": self.user})
 
@@ -354,7 +363,8 @@ class TestProfileOverHttp(IntegrationTestCase):
 	def test_an_upload_is_public_to_a_guest(self):
 		response = self.upload(picture("PNG"), self.auth)
 		self.assertEqual(response.status_code, 200, response.text)
-		url = response.json()["message"]["user_image"]
+		url = frappe.db.get_value("User", self.user, "user_image")
+		self.assertTrue(url.startswith("/files/"), url)
 
 		photo = utils.request("GET", url)
 		self.assertEqual(photo.status_code, 200)

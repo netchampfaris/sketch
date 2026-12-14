@@ -54,20 +54,7 @@ PHOTO_MAX_PIXELS = 40_000_000
 GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/u/{}?v=4"
 
 
-def get(user: str) -> dict:
-	"""What the Settings Profile section shows."""
-	row = frappe.db.get_value(
-		"User", user, ["username", "full_name", "user_image", PHOTO_SOURCE_FIELD], as_dict=True
-	)
-	return {
-		"username": row.username or "",
-		"full_name": row.full_name or "",
-		"user_image": row.user_image or "",
-		"photo_source": row.get(PHOTO_SOURCE_FIELD) or GITHUB,
-	}
-
-
-def set_name(user: str, name: str | None) -> dict:
+def set_name(user: str, name: str | None) -> None:
 	"""Trim and store the display name. Refuses an empty or too long one."""
 	value = (name or "").strip()
 	if not value:
@@ -79,10 +66,9 @@ def set_name(user: str, name: str | None) -> dict:
 
 	# `User.validate` builds `full_name` from these three.
 	_save_user(user, first_name=value, middle_name=None, last_name=None)
-	return get(user)
 
 
-def upload_photo(user: str, content: bytes | None) -> dict:
+def upload_photo(user: str, content: bytes | None) -> None:
 	"""Store an uploaded JPG or PNG as a public File and make it the photo."""
 	content, extension = _clean_photo(content)
 	username = frappe.db.get_value("User", user, "username") or "user"
@@ -105,17 +91,15 @@ def upload_photo(user: str, content: bytes | None) -> dict:
 
 	_save_user(user, user_image=file.file_url, **{PHOTO_SOURCE_FIELD: UPLOAD})
 	_delete_uploads(user, keep=file.name)
-	return get(user)
 
 
-def remove_photo(user: str) -> dict:
+def remove_photo(user: str) -> None:
 	"""Drop the uploaded photo and go back to the GitHub picture.
 
 	Empty for an account with no GitHub login, and the avatar shows initials.
 	"""
 	_save_user(user, user_image=github_photo_url(user) or None, **{PHOTO_SOURCE_FIELD: GITHUB})
 	_delete_uploads(user)
-	return get(user)
 
 
 def refresh_github_photo(login_manager) -> None:

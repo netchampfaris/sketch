@@ -350,23 +350,23 @@ def _signed_in_user() -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def update_profile_name(full_name: str) -> dict:
+def update_profile_name(full_name: str) -> None:
 	"""Rename the signed-in person. Only ever their own User: no user argument."""
-	return profile.set_name(_signed_in_user(), full_name)
+	profile.set_name(_signed_in_user(), full_name)
 
 
 @frappe.whitelist(methods=["POST"])
-def upload_profile_photo() -> dict:
+def upload_profile_photo() -> None:
 	"""Make the uploaded file (multipart field `file`) the signed-in person's photo."""
 	user = _signed_in_user()
 	upload = frappe.request.files.get("file") if frappe.request else None
-	return profile.upload_photo(user, upload.stream.read(profile.PHOTO_MAX_BYTES + 1) if upload else None)
+	profile.upload_photo(user, upload.stream.read(profile.PHOTO_MAX_BYTES + 1) if upload else None)
 
 
 @frappe.whitelist(methods=["POST"])
-def remove_profile_photo() -> dict:
+def remove_profile_photo() -> None:
 	"""Drop the signed-in person's uploaded photo, back to their GitHub picture."""
-	return profile.remove_photo(_signed_in_user())
+	profile.remove_photo(_signed_in_user())
 
 
 @frappe.whitelist()
