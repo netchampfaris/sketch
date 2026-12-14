@@ -192,29 +192,60 @@ def _has_playwright(root: str) -> bool:
 
 _browser_reasons: dict[str, str | None] = {}
 
+#: The probe's exit code when playwright loads but Chromium does not launch.
+_NO_LAUNCH = 3
+
+#: Launches Chromium the way every case does (headless, so playwright's headless shell build), then closes it. Each
+#: failure leaves one line saying why as the last line of stderr; a launch failure exits _NO_LAUNCH.
+_BROWSER_PROBE = r"""
+const first = (e) => String(e?.message ?? e).trim().split('\n')[0]
+let chromium
+try {
+	({ chromium } = await import(process.argv[1]))
+} catch (e) {
+	console.error(`cannot import playwright: ${first(e)}`)
+	process.exit(1)
+}
+try {
+	const browser = await chromium.launch()
+	await browser.close()
+} catch (e) {
+	console.error(first(e))
+	process.exit(3)
+}
+"""
+
 
 def browser_reason(root: str | None = None) -> str | None:
-	"""Why playwright under `root` cannot open Chromium, or None when it can. Asked once per run."""
+	"""Why playwright under `root` cannot launch Chromium, or None when it can. Launched once per root per run."""
 	root = root or playwright_root()
 	if root not in _browser_reasons:
-		probe = (
-			"const { chromium } = await import(process.argv[1]);"
-			"const fs = await import('node:fs');"
-			"process.exit(fs.existsSync(chromium.executablePath()) ? 0 : 3)"
-		)
+		_browser_reasons[root] = _probe_browser(root)
+
+	return _browser_reasons[root]
+
+
+def _probe_browser(root: str) -> str | None:
+	try:
 		run = subprocess.run(
-			["node", "--input-type=module", "-e", probe, os.path.join(root, "playwright", "index.mjs")],
+			["node", "--input-type=module", "-e", _BROWSER_PROBE, os.path.join(root, "playwright", "index.mjs")],
 			capture_output=True,
 			text=True,
 			timeout=60,
 		)
-		_browser_reasons[root] = (
-			None
-			if run.returncode == 0
-			else f"playwright under {root} has no Chromium: run `npx playwright install chromium` there"
-		)
+	except subprocess.TimeoutExpired:
+		return f"playwright under {root} did not launch Chromium within 60 s"
 
-	return _browser_reasons[root]
+	if run.returncode == 0:
+		return None
+
+	# An error the probe cannot catch (a node too old to parse it) ends with a `Node.js v…` footer that says nothing.
+	lines = [line.strip() for line in run.stderr.splitlines() if line.strip() and not line.startswith("Node.js v")]
+	last = lines[-1] if lines else f"exit code {run.returncode}"
+	if run.returncode == _NO_LAUNCH:
+		return f"playwright under {root} cannot launch Chromium ({last}): run `npx playwright install chromium` there"
+
+	return f"the Chromium probe under {root} failed: {last}"
 
 
 def run_node(script: str, *args, timeout: int = 600) -> subprocess.CompletedProcess:
