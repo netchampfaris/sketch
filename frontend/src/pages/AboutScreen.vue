@@ -37,7 +37,7 @@ const steps = [
 
 const action = computed(() =>
   signedIn.value
-    ? { label: 'Open settings', icon: 'lucide-settings', route: '/settings' }
+    ? { label: 'Open settings', icon: 'lucide-settings', route: '/settings?tab=agents' }
     : { label: 'Sign in', icon: 'lucide-log-in', route: '' },
 )
 </script>
