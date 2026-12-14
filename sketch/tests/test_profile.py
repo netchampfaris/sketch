@@ -10,12 +10,14 @@ data GitHub sends.
 """
 
 import io
+import struct
+import zlib
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 from frappe.utils.oauth import update_oauth_user
-from PIL import Image
+from PIL import Image, ImageCms
 
 from sketch import api, profile
 from sketch.tests import utils
@@ -23,6 +25,7 @@ from sketch.tests import utils
 GITHUB_ID = "987654321"
 GITHUB_URL = profile.GITHUB_AVATAR_URL.format(GITHUB_ID)
 UPLOAD_ERROR = "That file didn't upload. Use a JPG or PNG under 5 MB."
+ICC_PROFILE = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
 def picture(image_format: str, size: tuple[int, int] = (8, 8)) -> bytes:
@@ -43,6 +46,36 @@ def picture_with_gps(
 	buffer = io.BytesIO()
 	Image.new("RGB", size, (200, 80, 40)).save(buffer, format=image_format, exif=exif.tobytes())
 	return buffer.getvalue()
+
+
+def transparent_palette_png() -> bytes:
+	"""A logo-style PNG: a palette picture whose background colour is transparent (a tRNS chunk)."""
+	image = Image.new("P", (8, 8), 0)
+	image.putpalette([0, 0, 0, 200, 80, 40])
+	image.putpixel((4, 4), 1)
+	buffer = io.BytesIO()
+	image.save(buffer, format="PNG", transparency=0)
+	return buffer.getvalue()
+
+
+def jpeg_with_profile() -> bytes:
+	"""A JPEG with a colour profile embedded, as a Display P3 phone photo has."""
+	buffer = io.BytesIO()
+	Image.new("RGB", (8, 8), (200, 80, 40)).save(buffer, format="JPEG", icc_profile=ICC_PROFILE)
+	return buffer.getvalue()
+
+
+def huge_flat_png(width: int, height: int) -> bytes:
+	"""A valid one-bit PNG of this size, built a row at a time so neither the test nor the bytes get big."""
+
+	def chunk(kind: bytes, data: bytes) -> bytes:
+		return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+	row = b"\0" * (1 + (width + 7) // 8)  # filter byte, then the packed pixels
+	compressor = zlib.compressobj(9)
+	pixels = b"".join(compressor.compress(row) for _ in range(height)) + compressor.flush()
+	header = struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0)  # 1-bit greyscale
+	return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
 def stored(file_url: str) -> bytes:
@@ -181,6 +214,27 @@ class TestProfile(IntegrationTestCase):
 					self.assertNotIn("exif", image.info)
 					self.assertNotIn("Comment", image.info)
 				self.assertNotIn(b"Sketch Test Camera", content)
+
+	def test_a_transparent_background_stays_transparent(self):
+		answer = profile.upload_photo(self.user, transparent_palette_png())
+		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
+			rgba = image.convert("RGBA")
+			self.assertEqual(rgba.getpixel((0, 0))[3], 0)
+			self.assertEqual(rgba.getpixel((4, 4)), (200, 80, 40, 255))
+
+	def test_a_colour_profile_is_kept(self):
+		answer = profile.upload_photo(self.user, jpeg_with_profile())
+		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
+			self.assertEqual(image.info.get("icc_profile"), ICC_PROFILE)
+
+	def test_a_photo_with_too_many_pixels_is_refused(self):
+		# 8000 x 8000 is 64 million pixels in a few KB, which a size check in bytes lets through.
+		content = huge_flat_png(8000, 8000)
+		self.assertLess(len(content), profile.PHOTO_MAX_BYTES)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			profile.upload_photo(self.user, content)
+		self.assertEqual(str(caught.exception), UPLOAD_ERROR)
+		self.assertEqual(self.uploads(), [])
 
 	def test_a_sideways_phone_photo_is_turned_upright(self):
 		# EXIF orientation 6: stored 20x10, shown rotated to 10x20.
