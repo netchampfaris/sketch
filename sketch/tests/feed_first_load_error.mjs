@@ -127,7 +127,7 @@ async function retryAndLoad(page, gate) {
 }
 
 async function pickerDisabled(page) {
-	const trigger = page.locator('button', { hasText: 'Anyone' }).first()
+	const trigger = page.locator('button', { hasText: 'Created by' }).first()
 	return (await trigger.count()) ? await trigger.isDisabled() : null
 }
 

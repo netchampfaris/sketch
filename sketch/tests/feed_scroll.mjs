@@ -83,14 +83,14 @@ try {
 	answer.failedAfterRetry = await failed.isVisible()
 
 	// To the end: every batch read once, and nothing more asked for.
+	// A scroll that asked for nothing, with no placeholders left, is the end. A read that came and went inside the
+	// wait still counts: the new cards push the end further down, so another scroll is owed.
 	for (let i = 0; i < 40; i++) {
+		const before = reads.length
 		await bottom()
-		await sleep(400)
-		if (!(await page.evaluate(() => document.body.innerText.includes("Couldn't load more")))) {
-			const before = reads.length
-			await sleep(600)
-			if (reads.length === before && (await placeholders()) === 0) break
-		}
+		await sleep(1000)
+		const stuck = await page.evaluate(() => document.body.innerText.includes("Couldn't load more"))
+		if (!stuck && reads.length === before && (await placeholders()) === 0) break
 	}
 	answer.endCards = await cards()
 	const readsAtEnd = reads.length

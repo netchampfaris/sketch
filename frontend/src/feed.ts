@@ -48,6 +48,8 @@ export const feedOwnersFailed = ref(false)
 
 let next: string | null = null
 let generation = 0
+/** The first batch in flight, so a second ask for the same filters joins it. */
+let restarting: { filters: FeedFilters; done: Promise<void> } | null = null
 /** The first batch that failed, for the error empty state's "Try again". */
 let failedFilters: FeedFilters = { search: '', owner: null }
 
@@ -62,7 +64,22 @@ export function hasMore(): boolean {
  * and sets `feedLoadFailed`: the old cards answer other filters, and an empty
  * list must not read as "nothing is public".
  */
-export async function restartFeed(filters: FeedFilters): Promise<void> {
+export function restartFeed(filters: FeedFilters): Promise<void> {
+  // The same filters already on their way: one read answers both callers, so a screen that asks twice while it starts
+  // up (the address names an owner, then the list that confirms them lands) does not read the first batch twice.
+  if (restarting && sameFilters(restarting.filters, filters)) return restarting.done
+  const done = startFeed(filters).finally(() => {
+    if (restarting?.done === done) restarting = null
+  })
+  restarting = { filters, done }
+  return done
+}
+
+function sameFilters(one: FeedFilters, other: FeedFilters): boolean {
+  return one.search === other.search && one.owner === other.owner
+}
+
+async function startFeed(filters: FeedFilters): Promise<void> {
   const mine = ++generation
   feedRestarting.value = true
   feedLoadingMore.value = false
