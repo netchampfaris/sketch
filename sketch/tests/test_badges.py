@@ -212,8 +212,12 @@ class TestTwoTabsAtOnce(BadgeCase):
 		from unittest import mock
 
 		badges.record(self.name, self.owner, "Thread", "t-race", "2026-01-01 00:00:00")
+		said = list(frappe.local.message_log)
 		with mock.patch.object(badges.frappe.db, "get_value", return_value=None):
 			badges.record(self.name, self.owner, "Thread", "t-race", "2026-01-02 00:00:00")
+
+		# The clash is handled, so the reply carries no "must be unique".
+		self.assertEqual(frappe.local.message_log, said)
 
 		rows = frappe.get_all("Sketch Seen", filters={"prototype": self.name, "item": "t-race"}, pluck="seen_at")
 		self.assertEqual([str(r) for r in rows], ["2026-01-02 00:00:00"])

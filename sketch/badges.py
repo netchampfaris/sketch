@@ -440,7 +440,10 @@ def record(name: str, user: str, kind: str, item: str, when) -> None:
 
 	try:
 		frappe.get_doc({"doctype": SEEN, **filters, "seen_at": when}).insert(ignore_permissions=True)
-	except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError) as e:
 		# Two tabs marked the same thing at once. The row is hash-named, so the
-		# clash is on `unique_sketch_seen`, which Frappe raises as UniqueValidationError.
+		# clash is on `unique_sketch_seen`, which Frappe raises as UniqueValidationError
+		# after it queues "must be unique" for the reply.
+		if isinstance(e, frappe.UniqueValidationError):
+			frappe.clear_last_message()
 		frappe.db.set_value(SEEN, filters, "seen_at", when, update_modified=False)
