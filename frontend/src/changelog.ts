@@ -120,6 +120,8 @@ export const changes: Change[] = [
       { text: 'A pin inside a closed popover, section or tab finds its way back', area: 'Comments' },
       { text: 'A page that redirects as it mounts no longer closes the canvas', area: 'Canvas' },
       { text: 'Canvas tiles and the Demo pill show a set whose options are dialogs', area: 'Canvas' },
+      { text: 'Escape closes the annotate toolbar once nothing else is open', area: 'Annotations' },
+      { text: 'Public prototypes load more as you scroll, instead of all at once', area: 'Feed' },
     ],
   },
   {
