@@ -359,7 +359,14 @@ const idle = () =>
 // hosts.ts read each page and its file from there.
 async function loadLazyPages() {
   const records = router.getRoutes()
-  await Promise.all(records.map((r) => Promise.resolve({ matched: [r] } as any).then(loadRouteLocation).catch(() => {})))
+  // A loader that fails, even by throwing at once, leaves only its own route as it was.
+  await Promise.all(
+    records.map(async (r) => {
+      try {
+        await loadRouteLocation({ matched: [r] } as any)
+      } catch {}
+    }),
+  )
   // By full path: a page the live router visited before the canvas opened was loaded then, in its record only.
   const byPath = new Map(records.map((r) => [r.path, r.components?.default]))
   const walk = (routes: any[], parent: string) =>
