@@ -317,7 +317,7 @@ def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = F
 	On a merge, core deletes the old User row next; `after_delete` is told so. Their
 	variants move into the folder of the person merged into (`variant_folders.move_to`).
 	"""
-	from sketch import variant_folders
+	from sketch import agents, variant_folders
 
 	if merge:
 		frappe.flags.sketch_merged_users = (frappe.flags.sketch_merged_users or set()) | {old}
@@ -328,10 +328,14 @@ def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = F
 
 	if frappe.db.exists("Sketch Token", old):
 		# On a merge into someone with a token of their own, `before_rename` has dropped this one.
+		agents.move(old, new)
 		frappe.rename_doc("Sketch Token", old, new, force=True, show_alert=False)
 		# `owner` is what the read rule and `SketchToken.validate` check. Core rewrites
 		# owner fields later, in a background job (`User.after_rename`).
 		frappe.db.set_value("Sketch Token", new, "owner", new, update_modified=False)
+	else:
+		# No token moves with them, so no agent of theirs can connect any more.
+		agents.clear(old)
 
 	_move_seen(old, new)
 

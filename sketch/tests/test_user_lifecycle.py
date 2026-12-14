@@ -25,6 +25,7 @@ import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
 from sketch import (
+	agents,
 	api,
 	badges,
 	comments,
@@ -494,6 +495,19 @@ class TestRenameUser(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.old}), 0)
 		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.new}), 1)
 
+	def test_their_agents_move_with_the_token(self):
+		sketch_token.get_or_create(self.old)
+		agents.observe(self.old, _initialize("claude-code"), None)
+		self.rename()
+
+		self.assertEqual([row["client"] for row in agents.rows(self.new)], ["claude-code"])
+		self.assertEqual(agents.rows(self.old), [])
+
+
+def _initialize(client: str) -> bytes:
+	params = {"clientInfo": {"name": client, "version": "1"}}
+	return json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": params}).encode()
+
 
 class TestMergeUser(IntegrationTestCase):
 	"""An admin renames one person onto another with "Merge with existing". The person lives on as the other."""
@@ -521,6 +535,18 @@ class TestMergeUser(IntegrationTestCase):
 			{"method": c.args[0] if c.args else c.kwargs.get("method"), **c.kwargs}
 			for c in enqueue.call_args_list
 		]
+
+	def test_a_merge_into_someone_with_a_token_drops_the_old_agents(self):
+		"""The old token is dropped, so its agents can no longer connect."""
+		sketch_token.get_or_create(self.old)
+		sketch_token.get_or_create(self.new)
+		agents.observe(self.old, _initialize("codex-mcp-client"), None)
+		agents.observe(self.new, _initialize("claude-code"), None)
+
+		self.merge()
+
+		self.assertEqual([row["client"] for row in agents.rows(self.new)], ["claude-code"])
+		self.assertEqual(frappe.db.count("Sketch Agent", {"user": self.old}), 0)
 
 	def test_their_prototypes_stay_and_reach_the_person_merged_into(self):
 		thread = say(self.doc.name, "d2tlcmerga", self.old, "@[d2tlchost] on the host's")

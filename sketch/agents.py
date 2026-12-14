@@ -113,6 +113,20 @@ def clear(user: str) -> None:
 	frappe.cache.delete_keys(_hint_prefix(user))
 
 
+def move(old: str, new: str) -> None:
+	"""Give `old`'s agents to `new`, on a user rename. A client `new` already has keeps its own row."""
+	held = set(frappe.get_all(DOCTYPE, filters={"user": new}, pluck="client"))
+	clash = [
+		row.name
+		for row in frappe.get_all(DOCTYPE, filters={"user": old}, fields=["name", "client"])
+		if row.client in held
+	]
+	if clash:
+		frappe.db.delete(DOCTYPE, {"name": ["in", clash]})
+	frappe.db.set_value(DOCTYPE, {"user": old}, "user", new, update_modified=False)
+	frappe.cache.delete_keys(_hint_prefix(old))
+
+
 def on_user_trash(doc, method=None) -> None:
 	"""A deleted user's agents go with them, so an account made later on the same email starts empty."""
 	clear(doc.name)
