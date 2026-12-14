@@ -85,8 +85,8 @@ def _version_key(version: str):
 def create(title: str) -> "frappe.model.document.Document":
 	"""Create a Sketch Prototype for the session user. Does not create the directory.
 
-	The controller (`SketchPrototype.before_insert`) applies the rules: the
-	account cap, the slug and the Pin. It holds them for REST and Desk too.
+	The controller (`SketchPrototype.before_insert` and `after_insert`)
+	applies the rules: the account cap, the slug and the Pin. It holds them for REST and Desk too.
 	"""
 	doc = frappe.new_doc("Sketch Prototype")
 	doc.title = (title or "").strip()
@@ -96,15 +96,22 @@ def create(title: str) -> "frappe.model.document.Document":
 
 
 def hold_room(owner: str) -> None:
-	"""Refuse a new Prototype once `owner` holds MAX_PROTOTYPES_PER_USER of them.
+	"""Hold the owner's User row before the insert, so two creates by one owner run one after the other.
 
-	The owner's User row is held first, so two creates at once count one after
-	the other, and the second counts the first one's row.
+	The second one's `check_room` then counts the first one's row.
+	"""
+	frappe.db.get_value("User", owner, "name", for_update=True)
+
+
+def check_room(owner: str) -> None:
+	"""Refuse the Prototype just inserted when it takes `owner` past MAX_PROTOTYPES_PER_USER.
+
+	Counted after the insert, not before (`versions.count_fresh`), so two
+	owners creating at once never deadlock.
 	"""
 	from sketch import versions
 
-	frappe.db.get_value("User", owner, "name", for_update=True)
-	if versions.count_fresh("Sketch Prototype", owner=owner) >= MAX_PROTOTYPES_PER_USER:
+	if versions.count_fresh("Sketch Prototype", owner=owner) > MAX_PROTOTYPES_PER_USER:
 		frappe.throw(
 			frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
 			frappe.ValidationError,
