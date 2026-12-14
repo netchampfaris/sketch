@@ -349,12 +349,6 @@ def _signed_in_user() -> str:
 	return user
 
 
-@frappe.whitelist(methods=["GET"])
-def get_profile() -> dict:
-	"""The signed-in person's photo and name, for the Settings Profile section."""
-	return profile.get(_signed_in_user())
-
-
 @frappe.whitelist(methods=["POST"])
 def update_profile_name(full_name: str) -> dict:
 	"""Rename the signed-in person. Only ever their own User: no user argument."""
@@ -370,17 +364,17 @@ def upload_profile_photo() -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def use_github_photo() -> dict:
-	"""Switch the signed-in person back to their GitHub picture."""
-	return profile.use_github_photo(_signed_in_user())
+def remove_profile_photo() -> dict:
+	"""Drop the signed-in person's uploaded photo, back to their GitHub picture."""
+	return profile.remove_photo(_signed_in_user())
 
 
 @frappe.whitelist()
 def get_session() -> dict:
 	"""The signed-in user, plus what the Settings screen needs to render."""
 	user = _signed_in_user()
-	full_name, username, user_image = frappe.db.get_value(
-		"User", user, ["full_name", "username", "user_image"]
+	full_name, username, user_image, photo_source = frappe.db.get_value(
+		"User", user, ["full_name", "username", "user_image", profile.PHOTO_SOURCE_FIELD]
 	)
 	# One read for both answers. The shell shows the connection state on the
 	# first screen, and it must not call get_agent_token to learn it:
@@ -392,6 +386,8 @@ def get_session() -> dict:
 		"username": username or "",
 		"full_name": full_name or user,
 		"user_image": user_image or "",
+		# Settings offers Remove only while an uploaded photo is active.
+		"photo_source": photo_source or profile.GITHUB,
 		"has_token": bool(row),
 		"last_used": last_used,
 		"last_used_pretty": pretty_date(last_used) if last_used else None,

@@ -31,6 +31,25 @@ def picture(image_format: str, size: tuple[int, int] = (8, 8)) -> bytes:
 	return buffer.getvalue()
 
 
+def picture_with_gps(
+	image_format: str, size: tuple[int, int] = (8, 8), orientation: int | None = None
+) -> bytes:
+	"""A phone photo: a camera name, a GPS position, and maybe an orientation."""
+	exif = Image.Exif()
+	exif[0x0110] = "Sketch Test Camera"  # Model
+	exif[0x8825] = {1: "N", 2: (12.0, 58.0, 0.0), 3: "E", 4: (77.0, 35.0, 0.0)}  # GPSInfo
+	if orientation:
+		exif[0x0112] = orientation
+	buffer = io.BytesIO()
+	Image.new("RGB", size, (200, 80, 40)).save(buffer, format=image_format, exif=exif.tobytes())
+	return buffer.getvalue()
+
+
+def stored(file_url: str) -> bytes:
+	"""The bytes Sketch kept for an uploaded photo."""
+	return frappe.get_doc("File", {"file_url": file_url}).get_content()
+
+
 def github_data(email: str) -> dict:
 	"""What `get_info_via_oauth` returns for a GitHub account."""
 	return {
@@ -98,7 +117,7 @@ class TestProfile(IntegrationTestCase):
 
 	def test_a_new_user_uses_the_github_photo(self):
 		with set_user(self.user):
-			answer = api.get_profile()
+			answer = api.get_session()
 		self.assertEqual(answer["photo_source"], profile.GITHUB)
 		self.assertEqual(answer["user_image"], GITHUB_URL)
 		self.assertEqual(answer["username"], "d2tprofile")
@@ -139,6 +158,36 @@ class TestProfile(IntegrationTestCase):
 					frappe.db.get_value("File", {"file_url": answer["user_image"]}, "is_private")
 				)
 
+	def test_a_big_photo_is_shrunk_to_512(self):
+		for image_format in ("PNG", "JPEG"):
+			with self.subTest(image_format=image_format):
+				answer = profile.upload_photo(self.user, picture(image_format, (2000, 1000)))
+				with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
+					self.assertEqual(image.size, (512, 256))
+					self.assertEqual(image.format, image_format)
+
+	def test_a_small_photo_keeps_its_size(self):
+		answer = profile.upload_photo(self.user, picture("PNG", (40, 30)))
+		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
+			self.assertEqual(image.size, (40, 30))
+
+	def test_metadata_like_gps_is_stripped(self):
+		for image_format in ("JPEG", "PNG"):
+			with self.subTest(image_format=image_format):
+				answer = profile.upload_photo(self.user, picture_with_gps(image_format))
+				content = stored(answer["user_image"])
+				with Image.open(io.BytesIO(content)) as image:
+					self.assertEqual(dict(image.getexif()), {})
+					self.assertNotIn("exif", image.info)
+					self.assertNotIn("Comment", image.info)
+				self.assertNotIn(b"Sketch Test Camera", content)
+
+	def test_a_sideways_phone_photo_is_turned_upright(self):
+		# EXIF orientation 6: stored 20x10, shown rotated to 10x20.
+		answer = profile.upload_photo(self.user, picture_with_gps("JPEG", (20, 10), orientation=6))
+		with Image.open(io.BytesIO(stored(answer["user_image"]))) as image:
+			self.assertEqual(image.size, (10, 20))
+
 	def test_a_new_upload_replaces_the_old_file(self):
 		profile.upload_photo(self.user, picture("PNG"))
 		second = profile.upload_photo(self.user, picture("PNG", (9, 9)))
@@ -162,18 +211,18 @@ class TestProfile(IntegrationTestCase):
 		self.assertEqual(self.row().user_image, GITHUB_URL)
 		self.assertEqual(self.uploads(), [])
 
-	def test_use_github_photo_goes_back_and_drops_the_upload(self):
+	def test_remove_goes_back_to_github_and_drops_the_upload(self):
 		profile.upload_photo(self.user, picture("PNG"))
 		with set_user(self.user):
-			answer = api.use_github_photo()
+			answer = api.remove_profile_photo()
 		self.assertEqual(answer["photo_source"], profile.GITHUB)
 		self.assertEqual(answer["user_image"], GITHUB_URL)
 		self.assertEqual(self.uploads(), [])
 
-	def test_use_github_photo_without_a_github_login_clears_the_photo(self):
+	def test_remove_without_a_github_login_clears_the_photo(self):
 		frappe.db.delete("User Social Login", {"parent": self.user})
 		profile.upload_photo(self.user, picture("PNG"))
-		answer = profile.use_github_photo(self.user)
+		answer = profile.remove_photo(self.user)
 		self.assertEqual(answer["user_image"], "")
 
 	# --------------------------------------------- signing in with GitHub
@@ -220,10 +269,10 @@ class TestProfile(IntegrationTestCase):
 
 	def test_a_guest_can_do_nothing(self):
 		calls = (
-			api.get_profile,
+			api.get_session,
 			lambda: api.update_profile_name("Guest Name"),
 			api.upload_profile_photo,
-			api.use_github_photo,
+			api.remove_profile_photo,
 		)
 		with set_user("Guest"):
 			for call in calls:

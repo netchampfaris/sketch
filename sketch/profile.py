@@ -13,7 +13,8 @@ this module writes those two fields and nothing else reads a new place.
   points it at the picture GitHub serves for the account
   (`refresh_github_photo`), so it stays fresh.
 - `Upload`: `user_image` is a public File the person uploaded. A sign-in
-  leaves it alone.
+  leaves it alone. The stored file is re-encoded at most 512px across with
+  no metadata, so a phone photo's GPS position never goes public.
 
 The display name needs no flag. Core writes the name only when it creates the
 User (`frappe/utils/oauth.py:get_user_record`), and never on a later sign-in.
@@ -38,6 +39,10 @@ PHOTO_MAX_BYTES = 5 * 1024 * 1024
 #: Pillow's format name, and the extension the stored file gets. The
 #: extension comes from the bytes, never from the name the browser sent.
 PHOTO_FORMATS = {"JPEG": "jpg", "PNG": "png"}
+
+#: The longest side of a stored photo. The largest avatar Sketch draws is
+#: 46px, so 512 leaves room for any screen density and still stays small.
+PHOTO_MAX_SIDE = 512
 
 #: The picture GitHub serves for an account id. GitHub's own `avatar_url` has
 #: this shape, and it always answers with the account's current picture.
@@ -74,7 +79,7 @@ def set_name(user: str, name: str | None) -> dict:
 
 def upload_photo(user: str, content: bytes | None) -> dict:
 	"""Store an uploaded JPG or PNG as a public File and make it the photo."""
-	extension = _photo_extension(content)
+	content, extension = _clean_photo(content)
 	username = frappe.db.get_value("User", user, "username") or "user"
 
 	file = frappe.get_doc(
@@ -98,8 +103,11 @@ def upload_photo(user: str, content: bytes | None) -> dict:
 	return get(user)
 
 
-def use_github_photo(user: str) -> dict:
-	"""Go back to the GitHub picture. Empty for an account with no GitHub login."""
+def remove_photo(user: str) -> dict:
+	"""Drop the uploaded photo and go back to the GitHub picture.
+
+	Empty for an account with no GitHub login, and the avatar shows initials.
+	"""
 	_save_user(user, user_image=github_photo_url(user) or None, **{PHOTO_SOURCE_FIELD: GITHUB})
 	_delete_uploads(user)
 	return get(user)
@@ -134,9 +142,14 @@ def github_photo_url(user: str) -> str:
 	return GITHUB_AVATAR_URL.format(userid) if userid else ""
 
 
-def _photo_extension(content: bytes | None) -> str:
-	"""The stored extension for an accepted photo. Refuses anything else with one message."""
-	from PIL import Image
+def _clean_photo(content: bytes | None) -> tuple[bytes, str]:
+	"""Re-encode an accepted photo, and return its bytes and stored extension.
+
+	Refuses anything that is not a JPG or PNG under the size limit with one
+	message. The new bytes are turned upright, shrunk to `PHOTO_MAX_SIDE`, and
+	carry no metadata (EXIF, GPS, comments): the file is public to anyone.
+	"""
+	from PIL import Image, ImageOps
 
 	if not content or len(content) > PHOTO_MAX_BYTES:
 		_refuse_upload()
@@ -144,14 +157,27 @@ def _photo_extension(content: bytes | None) -> str:
 	try:
 		with Image.open(io.BytesIO(content)) as image:
 			image_format = image.format
-			image.verify()
+			if image_format not in PHOTO_FORMATS:
+				_refuse_upload()
+			image.load()
+			picture = ImageOps.exif_transpose(image)
+	except frappe.ValidationError:
+		raise
 	except Exception:
+		# A broken file, a header with no picture, or a decompression bomb.
 		_refuse_upload()
 
-	if image_format not in PHOTO_FORMATS:
-		_refuse_upload()
-
-	return PHOTO_FORMATS[image_format]
+	picture.thumbnail((PHOTO_MAX_SIDE, PHOTO_MAX_SIDE))
+	# Pillow writes some of `info` (EXIF, text chunks) back out on save.
+	picture.info = {}
+	out = io.BytesIO()
+	if image_format == "JPEG":
+		picture.convert("RGB").save(out, "JPEG", quality=85, optimize=True)
+	else:
+		if picture.mode not in ("1", "L", "LA", "P", "RGB", "RGBA"):
+			picture = picture.convert("RGBA")
+		picture.save(out, "PNG", optimize=True)
+	return out.getvalue(), PHOTO_FORMATS[image_format]
 
 
 def _refuse_upload():
