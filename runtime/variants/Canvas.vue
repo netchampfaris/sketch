@@ -182,7 +182,7 @@ async function settleZoom() {
     settled[k] = { zoom }
     return true
   }
-  settled[k] = { zoom: null, searching: true }
+  settled[k] = { zoom: null }
   const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
   const found = await drawElsewhere(paths, values, draw)
   if (found === 'closed') {
