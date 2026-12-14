@@ -153,7 +153,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Canvas',
     line: 'See every option of a component side by side, and comment on any of them.',
-    ...clip('canvas', '470 / 285'),
+    ...clip('canvas', '650 / 308'),
   },
   {
     id: 'states',
