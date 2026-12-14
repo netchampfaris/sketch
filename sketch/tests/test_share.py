@@ -920,6 +920,25 @@ class TestDeleteAndDefault(ShareCase):
 
 		self.assertEqual(self.tile_option(thread), "@d2tshoth/compact")
 
+	def test_a_restore_to_before_the_adopt_moves_the_threads_back_to_the_editors_variant(self):
+		self.add_variant()
+		thread = self.tile_thread()
+		before = versions.history(self.doc.name)[0]["sequence"]
+		with set_user(self.owner):
+			done = api.set_variant_default(self.doc.slug, "src/pages/Home.vue", "KPI strip", "@d2tshed/compact")
+			self.assertEqual(
+				editor_variants.read_registry(self.doc.name)["src/variants/adopted/compact.vue"]["from"],
+				"src/variants/@d2tshed/compact.vue",
+			)
+			api.restore_version(self.doc.slug, before)
+			self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+			# Forward again: the editor's file stays (a restore never deletes an editor's work),
+			# so its tile is still there and the threads stay on it.
+			api.restore_version(self.doc.slug, done["sequence"])
+		self.assertTrue(frappe.db.exists("Sketch Comment", thread))
+		self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
 	def test_threads_follow_an_adopted_variant_both_ways_between_trees(self):
 		"""`follow` itself: a tree that swaps the editor's file for the adopted one moves threads forward, and back."""
 		self.add_variant()

@@ -355,6 +355,10 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 		source=source,
 	)
 	snapshots.apply(doc.name, target, current)
+	# A variant the restore moves between an editor's folder and `adopted/` takes its threads along.
+	from sketch import editor_variants
+
+	editor_variants.follow(doc.name, current, target)
 	thumbnails.request_refresh(doc.name)
 	return {
 		**result,
