@@ -25,8 +25,8 @@ def execute():
 		try:
 			variant_folders.move_left_behind(name)
 		except Exception:
-			frappe.db.rollback(save_point="move_left_behind")
 			variant_folders.put_back(name)
+			frappe.db.rollback(save_point="move_left_behind")
 			frappe.log_error(
 				title="Could not move a deleted person's variants",
 				reference_doctype="Sketch Prototype",

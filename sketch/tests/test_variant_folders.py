@@ -291,6 +291,12 @@ class TestDeletedPersonsFolder(FolderCase):
 		self.assertIn(GONE + "compact.vue", tree(self.doc))
 		self.assertNotIn("src/variants/@d2tvfgone/compact.vue", variant_order.first_held(self.doc.name))
 
+		# Someone else's write after the move is not the move's to undo.
+		prototype_files.write_files(
+			self.doc.name, [{"path": "src/pages/Other.vue", "content": "<template/>\n"}]
+		)
+		before["src/pages/Other.vue"] = "<template/>\n"
+
 		# What `frappe.db.rollback` runs: the transaction that made the move's version is gone.
 		variant_folders._put_back_all()
 
@@ -411,6 +417,26 @@ class TestTheNextHolder(FolderCase):
 		self.assertIn("d2tvfgone", sharing.credited(self.doc.name, tree(self.doc), {})[0])
 		extras = variant_order.first_seen(self.doc.name)["extras"]
 		self.assertNotIn("@d2tvfgone/roomy", extras)
+
+	def test_the_new_holders_own_file_of_the_same_name_is_theirs_on_undo_and_restore(self):
+		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
+		with set_user(self.host):
+			editor_variants.delete(self.doc, "d2tvfhost", True, "@d2tvfgone/compact")
+		self.take_the_name()
+		mine = add(self.doc, "d2tvfgone", {"compact.vue": variant("Mine")}, "mine")
+		with set_user(self.host):
+			dismissed = editor_variants.delete(self.doc, "d2tvfhost", True, "@d2tvfgone/compact")
+			editor_variants.undo_delete(
+				self.doc, "d2tvfhost", True, dismissed["sequence"], "@d2tvfgone/compact"
+			)
+		self.assertEqual(tree(self.doc)["src/variants/@d2tvfgone/compact.vue"], variant("Mine"))
+
+		with set_user(self.host):
+			editor_variants.delete(self.doc, "d2tvfhost", True, "@d2tvfgone/compact")
+		versions.restore(self.doc, mine.sequence)
+		files = tree(self.doc)
+		self.assertEqual(files["src/variants/@d2tvfgone/compact.vue"], variant("Mine"))
+		self.assertFalse([p for p in files if p.startswith("src/variants/@-deleted-")])
 
 	def test_undo_of_an_older_delete_into_their_folder_is_refused(self):
 		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact"), "roomy.vue": variant("Roomy")})
