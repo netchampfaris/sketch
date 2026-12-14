@@ -244,11 +244,11 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: 
     if (!live()) return stop()
     if (!a.paint || !b.paint || a.error || b.error) continue
     if (sameOwn([a.paint, b.paint])) {
-      // Nothing differs between the two at all, or only what moves by itself.
+      // Nothing differs between the two at all, or only what moves by itself (hosts.ts zoomOn).
       if (!zoomOf([a.paint, b.paint], a.paint) || left < 1) continue
-      const again = await draw(demo, first)
-      if (!live()) return stop()
-      if (!again.paint || !zoomOf([a.paint, b.paint], again.paint)) continue
+      const zoom = await zoomOn(at ?? p.page.path, [first, other], [a, b], (_path, value) => draw(demo, value))
+      if (!live() || zoom === 'closed') return stop()
+      if (!zoom || zoom === 'same') continue
     }
     // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
     cache[id(first, demo)] = a
