@@ -20,12 +20,13 @@ owns the JSON-RPC bodies. Neither is repeated here.
 
 import json
 import unittest
+from unittest import mock
 
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
 from sketch import api
-from sketch.mcp import http, rpc
+from sketch.mcp import http, rpc, tools
 from sketch.sketch.doctype.sketch_token.sketch_token import get_or_create
 from sketch.tests import utils
 
@@ -367,3 +368,34 @@ class TestMcpErrorContract(IntegrationTestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestToolFailuresAreKept(IntegrationTestCase):
+	"""A refusal is the agent's to fix, so it is logged only; a fault also leaves an Error Log row."""
+
+	def run_failing(self, error: Exception) -> tuple[dict, int]:
+		def handler(args):
+			raise error
+
+		fake = tools.Tool("d2t_fails", "", {"type": "object"}, handler)
+		before = frappe.db.count("Error Log")
+		with mock.patch.dict(tools.TOOLS, {"d2t_fails": fake}), mock.patch("frappe.logger") as logger:
+			reply = tools.call_tool("d2t_fails", {})
+		self.addCleanup(frappe.db.delete, "Error Log", {"method": "Sketch MCP tool d2t_fails failed"})
+		logger.assert_called_with("sketch.mcp")
+		logger.return_value.error.assert_called_once()
+		return reply, frappe.db.count("Error Log") - before
+
+	def test_a_refusal_is_logged_without_an_error_log_row(self):
+		reply, rows = self.run_failing(frappe.ValidationError("No such file"))
+		self.assertTrue(reply["isError"])
+		self.assertEqual(rows, 0)
+
+	def test_a_fault_leaves_an_error_log_row(self):
+		reply, rows = self.run_failing(KeyError("boom"))
+		self.assertTrue(reply["isError"])
+		self.assertEqual(rows, 1)
+
+	def test_no_logger_is_bound_at_import(self):
+		"""A module-level logger keeps the first site's name for every later request in the worker."""
+		self.assertFalse(hasattr(tools, "logger"))

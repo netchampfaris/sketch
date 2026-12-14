@@ -39,8 +39,6 @@ from sketch import (
 	versions,
 )
 
-logger = frappe.logger("sketch.mcp")
-
 # get_app_path() scrubs a hyphen to an underscore, so join by hand.
 SKILL_FILE = ("skill", "frappe-ui.md")
 
@@ -103,7 +101,7 @@ def call_tool(name: str, arguments: dict) -> dict:
 		out = tool.handler(dict(arguments))
 	except Exception as e:
 		frappe.db.rollback(save_point="mcp_tool")
-		logger.warning(f"mcp tool {name} raised: {e}", exc_info=True)
+		log_failure(name, e)
 		# The rollback above does not reach this: `events.record` only buffers,
 		# and the write happens after the request ends (`sketch/events.py`).
 		# A failed tool call is the row most worth keeping.
@@ -143,6 +141,21 @@ def validate_arguments(schema: dict, arguments: dict) -> None:
 def _elapsed_ms(started: float) -> int:
 	"""Milliseconds since a `time.monotonic()` reading. Never a wall clock."""
 	return int((time.monotonic() - started) * 1000)
+
+
+def log_failure(name: str, e: Exception) -> None:
+	"""Keep what a failed tool call leaves out of its answer.
+
+	A refusal (`frappe.throw`, a missing Prototype, no permission) is the agent's
+	to fix and its answer says why, so it goes to the log only. Anything else is
+	a fault, and it gets an Error Log row with the traceback: Frappe's log level
+	outside the dev server is ERROR, so a warning was never written.
+
+	The logger is fetched per call: it is bound to the site that asks for it.
+	"""
+	frappe.logger("sketch.mcp").error(f"mcp tool {name} raised: {e}", exc_info=True)
+	if not isinstance(e, frappe.ValidationError | frappe.PermissionError):
+		frappe.log_error(title=f"Sketch MCP tool {name} failed")
 
 
 def failure_text(name: str, e: Exception) -> str:
