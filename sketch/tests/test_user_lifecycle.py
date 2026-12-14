@@ -266,16 +266,70 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		tree = prototype_files.read_tree(self.doc.name)
 		self.assertIn("d2tlcmate", sharing.credited(self.doc.name, tree, {})[0])
 
-	def test_a_folder_pruned_before_times_were_kept_is_the_holders_only_when_certain(self):
-		mate = utils.make_user("lcmate", "d2tlcmate")
-		self.addCleanup(utils.drop_user, mate)
-		sequence = self.commit_variant("d2tlcmate")
+	def pruned_before_upgrade(self, sequence: int) -> None:
+		"""`sequence` and every version before it went in a prune from before first-seen kept times."""
 		variant_order.first_seen(self.doc.name)
 		self.forget_times()
 		frappe.db.delete(versions.VERSION, {"prototype": self.doc.name, "sequence": ["<=", sequence]})
 
+	def add_variant(self, username: str, name: str = "compact") -> int:
+		"""A variant `username`'s agent adds to their folder, as the write tool does, committed. Returns the sequence."""
+		path = f"src/variants/@{username}/{name}.vue"
+		prototype_files.write_files(self.doc.name, [{"path": path, "content": VARIANT}])
+		versions.note_write(self.doc.name, [path], set(), username)
+		return versions.commit(self.doc, "a variant", by=username).sequence
+
+	def removed_mate(self) -> str:
+		"""An editor who joined after the Prototype was made, and whom the owner took off."""
+		mate = utils.make_user("lcmate", "d2tlcmate")
+		self.addCleanup(utils.drop_user, mate)
+		frappe.get_doc({"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}).insert(
+			ignore_permissions=True
+		)
+		return mate
+
+	def test_a_removed_teammates_folder_stays_theirs_when_a_version_of_theirs_is_left(self):
+		self.removed_mate()
+		sequence = self.commit_variant("d2tlcmate")
+		self.commit_variant("d2tlcmate", "a second pass")
+		sharing.remove(self.doc, "d2tlcmate")
+		self.pruned_before_upgrade(sequence)
+
+		self.assertNotIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}))
+		tree = prototype_files.read_tree(self.doc.name)
+		self.assertIn("d2tlcmate", sharing.credited(self.doc.name, tree, {})[0])
+
+	def test_a_removed_teammates_folder_stays_theirs_when_every_version_of_theirs_is_pruned(self):
+		self.removed_mate()
+		sequence = self.add_variant("d2tlcmate")
+		sharing.remove(self.doc, "d2tlcmate")
+		self.pruned_before_upgrade(sequence)
+
+		self.assertFalse(frappe.db.exists(versions.VERSION, {"prototype": self.doc.name, "author": "d2tlcmate"}))
+		self.assertNotIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "the file their agent added")
+
+	def test_a_deleted_persons_folder_pruned_before_upgrade_is_not_the_new_holders(self):
+		sequence = self.add_variant("d2tlcgone")
+		self.add_variant("d2tlcgone", "roomy")
+		self.take_the_name()
+		self.pruned_before_upgrade(sequence)
+
+		self.assertIn("d2tlcgone", sharing.stale(self.doc.name, {"d2tlcgone"}))
+		tree = prototype_files.read_tree(self.doc.name)
+		self.assertNotIn("d2tlcgone", sharing.credited(self.doc.name, tree, {})[0])
+
+	def test_a_folder_pruned_before_times_were_kept_is_the_holders_only_when_certain(self):
+		mate = utils.make_user("lcmate", "d2tlcmate")
+		self.addCleanup(utils.drop_user, mate)
+		sequence = self.commit_variant("d2tlcmate")
+		self.pruned_before_upgrade(sequence)
+
 		self.assertIsNone(variant_order.first_held(self.doc.name)["src/variants/@d2tlcmate/compact.vue"])
-		self.assertIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "no seat, newer than the Prototype")
+		self.assertIn(
+			"d2tlcmate",
+			sharing.stale(self.doc.name, {"d2tlcmate"}),
+			"no seat, no version left, no file added, newer than the Prototype",
+		)
 		frappe.get_doc({"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}).insert(
 			ignore_permissions=True
 		)

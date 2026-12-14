@@ -636,10 +636,25 @@ def _surely_theirs(name: str, username: str, joined) -> bool:
 
 	It is when that account is older than the Prototype, which no folder in it can be,
 	or when that account holds a seat on it now: a deleted person's seat goes with them.
+	A teammate the owner took off keeps their folder but not their seat, so it also is
+	when the account worked here: a version that names it, or a file its agent added to
+	the folder (`badges.stamp`), no older than the account. A deleted person's versions
+	name nobody (`versions.forget_author`), and everything they added is older than
+	whoever took the name after them (`belongs`).
 	"""
+	from sketch import badges, versions
+
 	made = frappe.db.get_value(PROTOTYPE, name, "creation")
 	if made and joined <= made:
 		return True
 
 	user = frappe.db.get_value("User", {"username": username}, "name")
-	return is_editor(name, user)
+	if is_editor(name, user):
+		return True
+
+	since = ["creation", ">=", joined]
+	if frappe.get_all(versions.VERSION, filters=[["prototype", "=", name], ["author", "=", username], since], limit=1):
+		return True
+
+	added = [["prototype", "=", name], ["path", "like", f"{folder(username)}%"], since]
+	return bool(frappe.get_all(badges.STAMP, filters=added, limit=1))
