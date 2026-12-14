@@ -54,6 +54,10 @@ GITHUB = "github"
 TITLE = re.compile(r"<title>(.*?)</title>", re.DOTALL)
 
 
+#: What enabling the GitHub key changes in System Settings.
+LOGIN_SETTINGS = ("disable_user_pass_login", "login_with_email_link")
+
+
 def github_credentials() -> tuple:
 	"""The GitHub key's live credentials, as core reads them."""
 	if not frappe.db.exists("Social Login Key", GITHUB):
@@ -296,14 +300,23 @@ class TestLoginPage(IntegrationTestCase):
 
 		The write is committed, because the web server holds its own database
 		connection. The restore is registered before the write, so it runs even
-		when the request that follows fails.
+		when the request that follows fails. Enabling the key turns password
+		login off for good (`sketch.install.github_key_changed`), so the restore
+		puts the site's login settings back too.
 		"""
 		if not frappe.db.exists("Social Login Key", GITHUB):
 			self.skipTest("this site has no GitHub Social Login Key; run sketch's install")
 
 		before = github_credentials()
+		logins = {f: frappe.db.get_single_value("System Settings", f) for f in LOGIN_SETTINGS}
+		self.addCleanup(self.restore_login_settings, logins)
 		self.addCleanup(self.restore_github_credentials, before)
 		self.write_github_credentials(1, "d2t-client-id", "d2t-client-secret")
+
+	def restore_login_settings(self, logins: dict) -> None:
+		for field, value in logins.items():
+			frappe.db.set_single_value("System Settings", field, value)
+		frappe.db.commit()
 
 	def restore_github_credentials(self, before: tuple) -> None:
 		self.write_github_credentials(*before)
