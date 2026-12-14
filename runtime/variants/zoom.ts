@@ -9,7 +9,7 @@
 //   thing found again at the same place shifted by such a slide is the same thing.
 // - A box that grew or shrank (a card, a panel): only the strips it newly covers, or no longer covers, change.
 // - What sits under an opaque overlay (a popover, a dialog): it does not show, so it does not count.
-import type { Crop } from './snapshot'
+import type { Crop, Snap } from './snapshot'
 
 // The grid the change is measured on, in px.
 export const CELL = 8
@@ -123,6 +123,15 @@ export function paintOf(root: HTMLElement, own: Element[]): Paint {
   for (const { item, el } of found)
     if (item.c && covers.some((o) => !o.el.contains(el) && !el.contains(o.el) && inside(item.c!, o.box))) item.c = null
   return { w, h, items: found.map((f) => f.item), own: ownHash }
+}
+
+// The paint lists of a set's drawings once every one has drawn, and `first`, the index of the first drawing that has one:
+// the option to draw again. Null until then, or when none has one.
+export function drawnOf(snaps: (Snap | undefined)[]) {
+  if (!snaps.every(Boolean)) return null
+  const has = (s: Snap | undefined) => !!s?.paint && !s.error
+  const first = snaps.findIndex(has)
+  return first < 0 ? null : { paints: snaps.filter(has).map((s) => s!.paint!), first }
 }
 
 // Every option paints the same in its own box, and they can be compared: what the set changes is elsewhere, if anywhere.

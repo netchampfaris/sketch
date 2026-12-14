@@ -21,7 +21,7 @@ import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pi
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, zoomPages } from './snapshot'
 import type { Snap } from './snapshot'
-import { sameOwn, zoomOf } from './zoom'
+import { drawnOf, sameOwn, zoomOf } from './zoom'
 import {
   belongsTo,
   closeCanvas,
@@ -150,21 +150,13 @@ const layout = computed(() =>
     // Once every option has drawn, and the first a second time: a set whose options look the same in their own box shows
     // where the page differs.
     zoomOf: (ids) => {
-      const d = drawnOf(ids)
-      const again = d && cache[keyOf(againId(d.first))]?.paint
+      const d = drawnOf(ids.map((id) => cache[keyOf(id)]))
+      const again = d && cache[keyOf(againId(ids[d.first]))]?.paint
       return d && again ? zoomOf(d.paints, again) : null
     },
     zoomAt: (path, key) => zoomPages[zoomKey(path, key)] || undefined,
   }),
 )
-// The paint maps of a set's drawings (zoom.ts) once every one has drawn, and the first drawing that has one.
-function drawnOf(ids: string[]) {
-  const snaps = ids.map((id) => cache[keyOf(id)])
-  if (!snaps.every(Boolean)) return null
-  const has = (s: Snap) => !!s.paint && !s.error
-  const at = snaps.findIndex(has)
-  return at < 0 ? null : { paints: snaps.filter(has).map((s) => s.paint!), first: ids[at] }
-}
 // The same option drawn once more: what differs between the two moves by itself (an animation, a chart drawing in), so
 // it never counts as what the set changes.
 const againId = (id: string) => `${id}|again`
@@ -183,16 +175,18 @@ async function settleZoom() {
   const k = zoomKey(p.page.path, p.key)
   const at = zoomPages[k] || undefined
   const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
-  const d = drawnOf(set.options.map((o) => setOptionId(p.page.path, set.key, o.value, at)))
+  const ids = set.options.map((o) => setOptionId(p.page.path, set.key, o.value, at))
+  const d = drawnOf(ids.map((id) => cache[keyOf(id)]))
   if (!d || !sameOwn(d.paints)) return false
-  const firstValue = d.first.split('|')[3]
-  if (!cache[keyOf(againId(d.first))]) {
+  const firstValue = set.options[d.first].value
+  const againKey = keyOf(againId(ids[d.first]))
+  if (!cache[againKey]) {
     const snap = await runJob(at ?? p.page.path, makeSandbox(tileOf(firstValue)), refOf(set))
-    if (alive) cache[keyOf(againId(d.first))] = snap
+    if (alive) cache[againKey] = snap
     return true
   }
   // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
-  const again = cache[keyOf(againId(d.first))].paint
+  const again = cache[againKey].paint
   if (set.drawn.at !== '' || set.hidden || k in zoomPages || (again && zoomOf(d.paints, again))) return false
   zoomPages[k] = ''
   const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
