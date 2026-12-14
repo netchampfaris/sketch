@@ -15,6 +15,7 @@ config, so a run reaches its own site only. Those tests skip with a readable
 reason when the server is not up.
 """
 
+import functools
 import json
 import os
 import shutil
@@ -202,13 +203,12 @@ def _playwright_reason(root: str | None, missing: str) -> str | None:
 	return browser_reason(root)
 
 
-_browser_reasons: dict[str, str | None] = {}
-
 #: The probe's exit code when playwright loads but Chromium does not launch.
 _NO_LAUNCH = 3
 
 #: Launches Chromium the way every case does (headless, so playwright's headless shell build), then closes it. Each
-#: failure leaves one line saying why as the last line of stderr; a launch failure exits _NO_LAUNCH.
+#: failure leaves one line saying why as the last line of stderr; a launch failure exits _NO_LAUNCH, passed in as
+#: argv[2].
 _BROWSER_PROBE = r"""
 const first = (e) => String(e?.message ?? e).trim().split('\n')[0]
 let chromium
@@ -223,23 +223,17 @@ try {
 	await browser.close()
 } catch (e) {
 	console.error(first(e))
-	process.exit(3)
+	process.exit(Number(process.argv[2]))
 }
 """
 
 
+@functools.cache
 def browser_reason(root: str) -> str | None:
 	"""Why playwright under `root` cannot launch Chromium, or None when it can. Launched once per root per run."""
-	if root not in _browser_reasons:
-		_browser_reasons[root] = _probe_browser(root)
-
-	return _browser_reasons[root]
-
-
-def _probe_browser(root: str) -> str | None:
 	try:
 		run = subprocess.run(
-			["node", "--input-type=module", "-e", _BROWSER_PROBE, playwright_entry(root)],
+			["node", "--input-type=module", "-e", _BROWSER_PROBE, playwright_entry(root), str(_NO_LAUNCH)],
 			capture_output=True,
 			text=True,
 			timeout=60,
