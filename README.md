@@ -200,6 +200,8 @@ bench install-app sketch
 
 Sketch needs Frappe 17 (`>=17.0.0-dev,<18.0.0`) and Python 3.14 or later.
 
+People sign in with GitHub. Install creates a disabled GitHub Social Login Key: put your GitHub OAuth App's client id and secret in it and enable it. Until then Administrator signs in with a password; once the key is enabled, password and email-link login turn off.
+
 The check step needs a browser. `checkd` is a small Node service that drives it; `checkd/sketch-checkd.service` is the systemd unit.
 
 ## The tool surface
