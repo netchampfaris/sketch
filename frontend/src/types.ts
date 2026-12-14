@@ -1,19 +1,12 @@
 /** The shapes `sketch.api` returns. One place, so screens agree on them. */
 
-/** `sketch.api.get_profile`: the signed-in person's own photo and name. */
-export interface Profile {
-  username: string
-  full_name: string
-  user_image: string
-  /** `Upload` once they upload a photo. `GitHub` before that, and after "Use GitHub photo". */
-  photo_source: 'GitHub' | 'Upload'
-}
-
 export interface SketchSession {
   user: string
   username: string
   full_name: string
   user_image: string
+  /** `Upload` while an uploaded photo is the Avatar. `GitHub` before that, and after Remove (`sketch/profile.py`). */
+  photo_source: 'GitHub' | 'Upload'
   has_token: boolean
   /**
    * When the agent last called /mcp with a good token. Null until it does.

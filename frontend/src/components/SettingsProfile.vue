@@ -1,16 +1,16 @@
 <script setup lang="ts">
 /**
- * The Profile section of Settings: the person's photo and display name.
+ * Settings > Profile: the person's photo and display name, which every Sketch surface shows.
  *
- * A photo applies the moment it uploads, with no Save. Only the name waits for
- * Save. Every change reloads `session`, because the top bar Avatar reads it.
+ * It reads `session`, the same answer the top bar's Avatar reads, and every change reloads it, so the two never
+ * disagree. A photo applies the moment it uploads. The name waits for Save, which appears only once it has changed.
  *
- * The username is shown and never editable: it is in every public link.
+ * The GitHub picture is the default. An uploaded photo replaces it until Remove, which goes back to GitHub. The
+ * username is shown, never edited: it is in every public link.
  */
-import { computed, onMounted, ref, watch } from 'vue'
-import { Avatar, Button, FileUploadHandler, FormControl, Spinner, toast, useCall } from 'frappe-ui'
-import { errorText, method, session } from '../store'
-import type { Profile } from '../types'
+import { computed, ref, watch } from 'vue'
+import { Avatar, Button, FileUploadHandler, Spinner, TextInput, Tooltip, call, toast } from 'frappe-ui'
+import { errorText, session } from '../store'
 
 /** The same limits and words as `sketch/profile.py`. */
 const NAME_MAX_LENGTH = 80
@@ -18,174 +18,165 @@ const PHOTO_MAX_BYTES = 5 * 1024 * 1024
 const PHOTO_TYPES = ['image/jpeg', 'image/png']
 const UPLOAD_ERROR = "That file didn't upload. Use a JPG or PNG under 5 MB."
 
-const profile = ref<Profile | null>(null)
+const me = computed(() => session.data)
+const fullName = computed(() => me.value?.full_name ?? '')
+const username = computed(() => me.value?.username ?? '')
+const uploaded = computed(() => me.value?.photo_source === 'Upload')
+
 const draft = ref('')
-const uploading = ref(false)
-const uploadError = ref('')
-const picker = ref<HTMLInputElement>()
-
-/** Every write answers with the whole profile. The top bar reads `session`, so that reloads too. */
-function apply(next: Profile): void {
-  profile.value = next
-  void session.reload()
-}
-
-const load = useCall<Profile>({
-  url: method('get_profile'),
-  immediate: false,
-  onSuccess: (data: Profile) => (profile.value = data),
-  onError: (error) => toast.error(errorText(error)),
-})
-
-const saveName = useCall<Profile>({
-  url: method('update_profile_name'),
-  method: 'POST',
-  immediate: false,
-  onSuccess: (data: Profile) => {
-    apply(data)
-    toast.success('Profile saved')
-  },
-  onError: (error) => toast.error(errorText(error)),
-})
-
-const resetPhoto = useCall<Profile>({
-  url: method('use_github_photo'),
-  method: 'POST',
-  immediate: false,
-  onSuccess: (data: Profile) => {
-    uploadError.value = ''
-    apply(data)
-  },
-  onError: (error) => toast.error(errorText(error)),
-})
-
-onMounted(() => load.reload())
-
 // The field follows the stored name, so it is prefilled and resets after a save.
-watch(
-  () => profile.value?.full_name,
-  (name) => (draft.value = name ?? ''),
-)
+watch(fullName, (name) => (draft.value = name), { immediate: true })
+
+const savingName = ref(false)
+const changingPhoto = ref(false)
+const photoError = ref('')
+
+/** Loading: nothing to show yet. The Avatar spins and the buttons wait. */
+const busy = computed(() => !me.value || changingPhoto.value)
 
 const canSave = computed(() => {
   const name = draft.value.trim()
-  return Boolean(profile.value) && name !== '' && name !== profile.value?.full_name && name.length <= NAME_MAX_LENGTH
+  return Boolean(me.value) && name !== '' && name !== fullName.value && name.length <= NAME_MAX_LENGTH
 })
 
-const busy = computed(() => !profile.value || uploading.value || resetPhoto.loading)
-
-function save(): void {
-  if (canSave.value) void saveName.submit({ full_name: draft.value.trim() })
+async function save(): Promise<void> {
+  if (!canSave.value || savingName.value) return
+  savingName.value = true
+  try {
+    await call('sketch.api.update_profile_name', { full_name: draft.value.trim() })
+    await session.reload()
+    toast.success('Profile saved')
+  } catch (error) {
+    toast.error(errorText(error))
+  } finally {
+    savingName.value = false
+  }
 }
 
-async function onPick(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  // Cleared, so picking the same file again still fires `change`.
-  input.value = ''
-  if (!file) return
+/** One file picker, made when it is asked for, so the template holds no hidden input. */
+function openPicker(): void {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = PHOTO_TYPES.join(',')
+  input.onchange = () => {
+    const file = input.files?.[0]
+    if (file) void upload(file)
+  }
+  input.click()
+}
+
+async function upload(file: File): Promise<void> {
+  // Checked here first, so a wrong file says so at once. The server checks again and re-encodes what it keeps.
   if (!PHOTO_TYPES.includes(file.type) || file.size > PHOTO_MAX_BYTES) {
-    uploadError.value = UPLOAD_ERROR
+    photoError.value = UPLOAD_ERROR
     return
   }
-
-  uploadError.value = ''
-  uploading.value = true
+  photoError.value = ''
+  changingPhoto.value = true
   try {
-    const next = await new FileUploadHandler().upload(file, {
-      upload_endpoint: `/api/method/sketch.api.upload_profile_photo`,
+    await new FileUploadHandler().upload(file, {
+      upload_endpoint: '/api/method/sketch.api.upload_profile_photo',
     })
-    apply(next as Profile)
+    await session.reload()
     toast.success('Photo updated')
   } catch (error) {
     // The server's own words when it refused the file, the shared message otherwise.
     const messages = (error as { messages?: string[] })?.messages
-    uploadError.value = messages?.[0] || UPLOAD_ERROR
+    photoError.value = messages?.[0] || UPLOAD_ERROR
   } finally {
-    uploading.value = false
+    changingPhoto.value = false
+  }
+}
+
+/** Back to the GitHub picture. The uploaded file is deleted on the server. */
+async function removePhoto(): Promise<void> {
+  photoError.value = ''
+  changingPhoto.value = true
+  try {
+    await call('sketch.api.remove_profile_photo')
+    await session.reload()
+  } catch (error) {
+    photoError.value = errorText(error)
+  } finally {
+    changingPhoto.value = false
   }
 }
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center gap-4">
-      <div class="relative shrink-0">
-        <Avatar class="size-16" :image="profile?.user_image" :label="profile?.full_name" />
-        <div
-          v-if="uploading"
-          class="absolute inset-0 flex items-center justify-center rounded-full bg-surface-base/70"
-        >
-          <Spinner class="size-5 text-ink-gray-7" />
+  <div class="pt-3">
+    <section class="space-y-6">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div class="relative shrink-0">
+          <Avatar :image="me?.user_image" :label="fullName" size="3xl" />
+          <div
+            v-if="busy"
+            class="absolute inset-0 flex items-center justify-center rounded-full bg-surface-base/70"
+          >
+            <Spinner class="size-5 text-ink-gray-7" />
+          </div>
         </div>
-      </div>
-      <div class="min-w-0">
-        <div class="flex flex-wrap gap-2">
+
+        <div class="min-w-0 flex-1 basis-20">
+          <div class="truncate text-base-medium text-ink-gray-8" :title="fullName">{{ fullName }}</div>
+          <p v-if="username" class="flex items-center gap-1 text-p-sm text-ink-gray-5">
+            <span class="truncate">@{{ username }}</span>
+            <Tooltip text="View your page">
+              <a
+                aria-label="View your page"
+                class="flex shrink-0 text-ink-gray-5 transition-colors hover:text-ink-gray-8"
+                :href="`/u/${username}`"
+                rel="noopener"
+                target="_blank"
+              >
+                <span aria-hidden="true" class="lucide-arrow-up-right size-3.5" />
+              </a>
+            </Tooltip>
+          </p>
+          <p v-if="photoError" class="mt-2 text-p-sm text-ink-red-5" role="alert">{{ photoError }}</p>
+        </div>
+
+        <div class="flex shrink-0 flex-wrap gap-2">
           <Button
+            v-if="uploaded"
+            :disabled="busy"
+            icon-left="lucide-trash-2"
+            label="Remove"
+            theme="gray"
+            variant="subtle"
+            @click="removePhoto"
+          />
+          <Button
+            v-else
             :disabled="busy"
             icon-left="lucide-upload"
             label="Upload photo"
             theme="gray"
             variant="subtle"
-            @click="picker?.click()"
-          />
-          <Button
-            v-if="profile?.photo_source === 'Upload'"
-            :disabled="busy"
-            :loading="resetPhoto.loading"
-            label="Use GitHub photo"
-            theme="gray"
-            variant="ghost"
-            @click="resetPhoto.submit()"
+            @click="openPicker"
           />
         </div>
-        <p class="mt-2 text-p-sm text-ink-gray-5">Your GitHub picture is used until you upload your own.</p>
       </div>
-      <input
-        ref="picker"
-        accept="image/png,image/jpeg"
-        class="sr-only"
-        tabindex="-1"
-        type="file"
-        @change="onPick"
-      />
-    </div>
-    <p v-if="uploadError" class="mt-3 text-p-sm text-ink-red-5" role="alert">{{ uploadError }}</p>
 
-    <form class="mt-4 max-w-sm space-y-4" @submit.prevent="save">
-      <FormControl
-        v-model="draft"
-        :disabled="!profile"
-        label="Name"
-        :maxlength="NAME_MAX_LENGTH"
-        type="text"
-      />
-      <div>
-        <FormControl
-          disabled
-          label="Username"
-          :model-value="profile ? `@${profile.username}` : ''"
-          type="text"
+      <div class="space-y-3">
+        <TextInput
+          v-model="draft"
+          class="w-full"
+          description="Shown on your prototypes and comments."
+          :disabled="!me"
+          label="Name"
+          :maxlength="NAME_MAX_LENGTH"
+          @keydown.enter="save"
         />
-        <p class="mt-1.5 text-p-sm text-ink-gray-5">Comes from GitHub and can't be changed here.</p>
-        <a
-          v-if="profile?.username"
-          class="mt-1 inline-flex items-center gap-1 text-p-sm text-ink-blue-link hover:underline"
-          :href="`/u/${profile.username}`"
-          rel="noopener"
-          target="_blank"
-        >
-          View your page<span aria-hidden="true" class="lucide-arrow-up-right size-3.5" />
-        </a>
+        <Button
+          v-if="canSave"
+          label="Save"
+          :loading="savingName"
+          theme="gray"
+          variant="solid"
+          @click="save"
+        />
       </div>
-      <Button
-        :disabled="!canSave"
-        label="Save"
-        :loading="saveName.loading"
-        theme="gray"
-        type="submit"
-        variant="solid"
-      />
-    </form>
+    </section>
   </div>
 </template>

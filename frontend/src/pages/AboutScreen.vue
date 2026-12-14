@@ -12,7 +12,7 @@
  * for nothing and every step is written for somebody who has not signed in.
  *
  * The setup itself is not repeated here. Settings holds the prompt with the
- * user's own token in it (`SettingsScreen.vue`, SETUP_PROMPT), and a second
+ * user's own token in it (`SettingsAgents.vue`, SETUP_PROMPT), and a second
  * copy of it would drift from the first.
  */
 import { computed } from 'vue'
