@@ -12,6 +12,7 @@
   "pin",
   "moved_from_pin",
   "is_public",
+  "tree_modified",
   "pending_changes",
   "annotations",
   "annotations_epoch"
@@ -55,6 +56,14 @@
    "label": "Is Public"
   },
   {
+   "description": "When the files last changed: the newest mtime in the tree, or creation for an empty tree. The feed pages on it. Kept by sketch.prototype_files on every write.",
+   "fieldname": "tree_modified",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "Tree Modified",
+   "read_only": 1
+  },
+  {
    "fieldname": "pending_changes",
    "fieldtype": "Long Text",
    "hidden": 1,
@@ -79,7 +88,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-04 00:00:00.000000",
+ "modified": "2026-11-30 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Sketch",
  "name": "Sketch Prototype",

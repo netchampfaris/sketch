@@ -22,7 +22,12 @@ class SketchPrototype(Document):
 		pin: DF.Data
 		slug: DF.Data
 		title: DF.Data
+		tree_modified: DF.Datetime | None
 	# end: auto-generated types
+
+	def before_insert(self):
+		"""An empty tree sorts by its creation, the way the gallery card reads it."""
+		self.tree_modified = self.tree_modified or self.creation
 
 	def on_trash(self):
 		"""Delete the on-disk tree. Without this, orphan directories build up.
@@ -49,5 +54,13 @@ class SketchPrototype(Document):
 
 
 def on_doctype_update():
-	"""One slug per owner. Two users can both hold the slug `dashboard`."""
+	"""One slug per owner, and the two indexes the public feed pages on (`sketch/feed.py`).
+
+	Two users can both hold the slug `dashboard`. The feed reads newest first,
+	from everyone or from one owner, and its cursor is the whole sort key.
+	"""
 	frappe.db.add_unique("Sketch Prototype", ["owner", "slug"], constraint_name="unique_owner_slug")
+	frappe.db.add_index("Sketch Prototype", ["is_public", "tree_modified", "creation", "name"], "public_feed")
+	frappe.db.add_index(
+		"Sketch Prototype", ["is_public", "owner", "tree_modified", "creation", "name"], "public_feed_owner"
+	)
