@@ -19,7 +19,7 @@ import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
 import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
-import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, zoomPages } from './snapshot'
+import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Snap } from './snapshot'
 import { drawnOf, sameOwn, zoomOf } from './zoom'
 import {
@@ -147,66 +147,65 @@ const layout = computed(() =>
       return r ? { w: r.w, h: r.h, card: r.card } : null
     },
     statesOf: statesOfOption,
-    // Once every option has drawn, and the first a second time: a set whose options look the same in their own box shows
-    // where the page differs.
-    zoomOf: (ids) => {
-      const d = drawnOf(ids.map((id) => cache[keyOf(id)]))
-      const again = d && cache[keyOf(againId(ids[d.first]))]?.paint
-      return d && again ? zoomOf(d.paints, again) : null
-    },
-    zoomAt: (path, key) => zoomPages[zoomKey(path, key)] || undefined,
+    settledOf: (path, key) => settled[settledKey(path, key)],
   }),
 )
-// The same option drawn once more: what differs between the two moves by itself (an animation, a chart drawing in), so
-// it never counts as what the set changes.
-const againId = (id: string) => `${id}|again`
-const zoomKey = (path: string, key: string) => keyOf(`${path}|${key}`)
-// Once a set's tiles have drawn and look the same in their own box: draw its first option again, to tell what the set
-// changes from what moves by itself. A set outside every page (App.vue) draws on every page: when its options change
-// nothing on the page it is listed on, its tiles draw the first page where they do, the page the canvas opened over,
-// then the others in order. True when it drew. A canvas that closes, or moves to another view, stops looking, and looks
-// again next time.
+const settledKey = (path: string, key: string) => keyOf(`${path}|${key}`)
+// Once a set's tiles have drawn, it settles what they show, once per lens and window (`settled`). When they look the same
+// in their own box, its first option draws again: what differs between the two moves by itself (an animation, a chart
+// drawing in), and the rest of what differs between options is where the tiles zoom to (zoom.ts). A set outside every
+// page (App.vue) draws on every page: when its options change nothing on the page it is listed on, its tiles draw the
+// first page where they do, the page the canvas opened over, then the others in order. True when it drew. A canvas that
+// closes, or moves to another view or lens, stops looking, and looks again next time.
 async function settleZoom() {
   const p = pick.value
   const view = pickValue.value
+  const lensAt = lensStr.value
   if (p?.kind !== 'set' || !model.value) return false
   const set = p.page.sets.find((s) => s.key === p.key)
-  if (!set) return false
-  const k = zoomKey(p.page.path, p.key)
-  const at = zoomPages[k] || undefined
-  const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
-  const ids = set.options.map((o) => setOptionId(p.page.path, set.key, o.value, at))
-  const d = drawnOf(ids.map((id) => cache[keyOf(id)]))
+  const k = settledKey(p.page.path, p.key)
+  if (!set || settled[k]) return false
+  const values = set.options.map((o) => o.value)
+  const d = drawnOf(values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v))]))
   if (!d || !sameOwn(d.paints)) return false
-  const firstValue = set.options[d.first].value
-  const againKey = keyOf(againId(ids[d.first]))
-  if (!cache[againKey]) {
-    const snap = await runJob(at ?? p.page.path, makeSandbox(tileOf(firstValue)), refOf(set))
-    if (alive) cache[againKey] = snap
+  const live = () => alive && pickValue.value === view && lensStr.value === lensAt
+  const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
+  // An option's render on a page, or null once the canvas closed or moved on.
+  const draw = (path: string, value: string) =>
+    live() ? runJob(path, makeSandbox(tileOf(value)), refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
+  const again = await draw(p.page.path, values[d.first])
+  if (!again) return true
+  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
+  const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
+  if (zoom || set.drawn.at !== '' || set.hidden) {
+    settled[k] = { zoom }
     return true
   }
-  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
-  const again = cache[againKey].paint
-  if (set.drawn.at !== '' || set.hidden || k in zoomPages || (again && zoomOf(d.paints, again))) return false
-  zoomPages[k] = ''
+  settled[k] = { zoom: null, searching: true }
   const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
   for (const path of paths) {
     const snaps: Snap[] = []
-    for (const value of [...set.options.map((o) => o.value), firstValue]) {
-      snaps.push(await runJob(path, makeSandbox(tileOf(value)), refOf(set)))
-      if (!alive || pickValue.value !== view) {
-        delete zoomPages[k]
+    for (const value of values) {
+      const s = await draw(path, value)
+      if (!s) {
+        delete settled[k]
         return true
       }
+      snaps.push(s)
     }
-    const again = snaps.pop()!
-    const paints = snaps.flatMap((s) => (s.paint && !s.error ? [s.paint] : []))
-    if (!again.paint || !zoomOf(paints, again.paint)) continue
-    set.options.forEach((o, i) => (cache[keyOf(setOptionId(p.page.path, set.key, o.value, path))] = snaps[i]))
-    cache[keyOf(againId(setOptionId(p.page.path, set.key, firstValue, path)))] = again
-    zoomPages[k] = path
-    break
+    const there = drawnOf(snaps)
+    const again = there && (await draw(path, values[there.first]))
+    if (there && !again) {
+      delete settled[k]
+      return true
+    }
+    const zoom = there && again?.paint ? zoomOf(there.paints, again.paint) : null
+    if (!zoom) continue
+    snaps.forEach((s, i) => (cache[keyOf(setOptionId(p.page.path, set.key, values[i], path))] = s))
+    settled[k] = { zoom, at: path }
+    return true
   }
+  settled[k] = { zoom: null }
   return true
 }
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid

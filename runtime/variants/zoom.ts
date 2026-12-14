@@ -190,22 +190,11 @@ function cellsOf(boxes: Box[], w: number, h: number) {
   return on
 }
 
-// The last answer, per `again`: layout asks again each time it runs, with the same drawings.
-const memo = new WeakMap<Paint, { paints: Paint[]; crop: Crop | null }>()
-
 // The one box every tile of a set shows, from its options' paint lists (`again`: the first option drawn a second time;
 // what differs between the two moves by itself, and never counts): where any option differs from the first, with PAD of
 // the page around it, at least MIN each way. The whole page when the change covers most of it. Null when the set keeps
 // its own box: its own elements differ between options, fewer than two options drew, or nothing on the page differs.
 export function zoomOf(paints: Paint[], again: Paint): Crop | null {
-  const last = memo.get(again)
-  if (last && last.paints.length === paints.length && last.paints.every((p, i) => p === paints[i])) return last.crop
-  const crop = zoomFrom(paints, again)
-  memo.set(again, { paints, crop })
-  return crop
-}
-
-function zoomFrom(paints: Paint[], again: Paint): Crop | null {
   if (!sameOwn([...paints, again])) return null
   const [first, ...rest] = paints
   const { w, h } = first
