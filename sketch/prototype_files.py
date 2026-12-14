@@ -386,10 +386,16 @@ def check_tree(files: dict, directories: set, refusal=None) -> None:
 
 def _write_refusal(kind: str, count: int, cap: int) -> str:
 	if kind == "files":
-		return frappe._("This prototype holds at most {0} files. Delete one before you add another.").format(cap)
+		return frappe._("This prototype holds at most {0} files. Delete one before you add another.").format(
+			cap
+		)
 	if kind == "bytes":
-		return frappe._("This prototype holds at most {0} bytes. This write would make it {1}.").format(cap, count)
-	return frappe._("This prototype holds at most {0} folders. This write would make it {1}.").format(cap, count)
+		return frappe._("This prototype holds at most {0} bytes. This write would make it {1}.").format(
+			cap, count
+		)
+	return frappe._("This prototype holds at most {0} folders. This write would make it {1}.").format(
+		cap, count
+	)
 
 
 def folders_of(paths) -> set[str]:

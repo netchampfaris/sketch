@@ -238,7 +238,9 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		versions.note(self.doc.name, "src/later.txt", versions.ADDED)
 		versions.commit(self.doc, "later")
 		versions.prune(self.doc, sequence)
-		self.assertFalse(frappe.db.exists(versions.VERSION, {"prototype": self.doc.name, "sequence": sequence}))
+		self.assertFalse(
+			frappe.db.exists(versions.VERSION, {"prototype": self.doc.name, "sequence": sequence})
+		)
 
 	def forget_times(self) -> None:
 		"""The kept first-seen state as it was before it kept times."""
@@ -283,9 +285,9 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		"""An editor who joined after the Prototype was made, and whom the owner took off."""
 		mate = utils.make_user("lcmate", "d2tlcmate")
 		self.addCleanup(utils.drop_user, mate)
-		frappe.get_doc({"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}
+		).insert(ignore_permissions=True)
 		return mate
 
 	def test_a_removed_teammates_folder_stays_theirs_when_a_version_of_theirs_is_left(self):
@@ -305,8 +307,12 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		sharing.remove(self.doc, "d2tlcmate")
 		self.pruned_before_upgrade(sequence)
 
-		self.assertFalse(frappe.db.exists(versions.VERSION, {"prototype": self.doc.name, "author": "d2tlcmate"}))
-		self.assertNotIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "the file their agent added")
+		self.assertFalse(
+			frappe.db.exists(versions.VERSION, {"prototype": self.doc.name, "author": "d2tlcmate"})
+		)
+		self.assertNotIn(
+			"d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "the file their agent added"
+		)
 
 	def test_a_deleted_persons_folder_pruned_before_upgrade_is_not_the_new_holders(self):
 		sequence = self.add_variant("d2tlcgone")
@@ -330,9 +336,9 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 			sharing.stale(self.doc.name, {"d2tlcmate"}),
 			"no seat, no version left, no file added, newer than the Prototype",
 		)
-		frappe.get_doc({"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{"doctype": "Sketch Prototype Editor", "prototype": self.doc.name, "user": mate}
+		).insert(ignore_permissions=True)
 		self.assertNotIn("d2tlcmate", sharing.stale(self.doc.name, {"d2tlcmate"}), "a seat is theirs")
 		frappe.db.delete("Sketch Prototype Editor", {"user": mate})
 		self.assertNotIn("d2tlcgone", sharing.stale(self.doc.name, {"d2tlcgone"}), "older than the Prototype")
@@ -342,7 +348,9 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		variant_order.catch_up(self.doc.name)
 		self.forget_times()
 
-		made = frappe.db.get_value(versions.VERSION, {"prototype": self.doc.name, "sequence": sequence}, "creation")
+		made = frappe.db.get_value(
+			versions.VERSION, {"prototype": self.doc.name, "sequence": sequence}, "creation"
+		)
 		held = variant_order.first_held(self.doc.name)
 		self.assertEqual(held["src/variants/@d2tlcgone/compact.vue"], str(made))
 
@@ -408,7 +416,9 @@ class TestUsernameTakenAgain(IntegrationTestCase):
 		"""Nothing shows it is the holder's, so it is not: the one rule for a missing time (`sharing.belongs`)."""
 		for at in (None, "", "not a time", "2026-01-01T00:00:00+05:30", 12):
 			with self.subTest(at=at):
-				registry = {"src/variants/adopted/compact.vue": {"author": "d2tlcgone", "default": True, "at": at}}
+				registry = {
+					"src/variants/adopted/compact.vue": {"author": "d2tlcgone", "default": True, "at": at}
+				}
 				shown = sharing.credited(self.doc.name, [], registry)[1]
 				self.assertEqual(shown["src/variants/adopted/compact.vue"]["author"], sharing.DELETED_AUTHOR)
 
@@ -498,7 +508,10 @@ class TestMergeUser(IntegrationTestCase):
 		"""Merge, and return the jobs core queued (its owner sweep among them)."""
 		with mock.patch("frappe.enqueue") as enqueue:
 			frappe.rename_doc("User", self.old, self.new, merge=True, force=True, show_alert=False)
-		return [{"method": c.args[0] if c.args else c.kwargs.get("method"), **c.kwargs} for c in enqueue.call_args_list]
+		return [
+			{"method": c.args[0] if c.args else c.kwargs.get("method"), **c.kwargs}
+			for c in enqueue.call_args_list
+		]
 
 	def test_their_prototypes_stay_and_reach_the_person_merged_into(self):
 		thread = say(self.doc.name, "d2tlcmerga", self.old, "@[d2tlchost] on the host's")
@@ -515,9 +528,7 @@ class TestMergeUser(IntegrationTestCase):
 		self.assertTrue(os.path.isdir(tree))
 		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), "d2tlcmerga")
 		self.assertEqual(frappe.db.get_value(versions.VERSION, version.name, "author"), "d2tlcmerga")
-		self.assertEqual(
-			frappe.db.count("Sketch Comment", {"author": sharing.DELETED_AUTHOR}), 0
-		)
+		self.assertEqual(frappe.db.count("Sketch Comment", {"author": sharing.DELETED_AUTHOR}), 0)
 
 		sweep = next(j for j in jobs if str(j["method"]).endswith("rewrite_owner_fields"))
 		frappe.get_attr(sweep["method"])(old_name=sweep["old_name"], new_name=sweep["new_name"])
@@ -537,7 +548,9 @@ class TestMergeUser(IntegrationTestCase):
 
 		self.merge()
 
-		self.assertEqual(frappe.db.count("Sketch Prototype Editor", {"prototype": self.doc.name, "user": self.new}), 1)
+		self.assertEqual(
+			frappe.db.count("Sketch Prototype Editor", {"prototype": self.doc.name, "user": self.new}), 1
+		)
 		self.assertEqual(sketch_token.resolve(kept), self.new)
 		self.assertFalse(frappe.db.exists("Sketch Token", self.old))
 		self.assertEqual(frappe.db.count("Sketch Seen", {"user": self.old}), 0)
@@ -575,12 +588,17 @@ class TestForgetPatch(IntegrationTestCase):
 
 		forget_deleted_people.execute()
 
-		author = lambda c: frappe.db.get_value("Sketch Comment", c, "author")
+		def author(comment):
+			return frappe.db.get_value("Sketch Comment", comment, "author")
+
 		self.assertEqual(author(old), sharing.DELETED_AUTHOR)
 		self.assertEqual(author(mine), "d2tlcgone")
 		row = frappe.db.get_value("Sketch Comment", mention, ["text", "mentions"], as_dict=True)
 		self.assertEqual((row.text, badges.mentions(row)), ("@Deleted user look", []))
-		self.assertEqual(badges.mentions(frappe.db.get_value("Sketch Comment", again, ["mentions"], as_dict=True)), ["d2tlcgone"])
+		self.assertEqual(
+			badges.mentions(frappe.db.get_value("Sketch Comment", again, ["mentions"], as_dict=True)),
+			["d2tlcgone"],
+		)
 
 	def test_it_runs_before_owners_are_given_a_username(self):
 		"""The backfill may hand a deleted person's username to an owner; forgetting comes first."""
@@ -638,13 +656,21 @@ class TestUsernameOnCreate(IntegrationTestCase):
 		self.assertFalse(user_hooks.is_named("d2t-lcnobody"))
 		host = utils.make_user("lchost", "d2tlchost")
 		self.addCleanup(utils.drop_user, host)
-		doc = utils.make_prototype(host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True)
+		doc = utils.make_prototype(
+			host, "d2t-lc-host", files={"src/App.vue": "<template><p /></template>\n"}, is_public=True
+		)
 		say(doc.name, "d2tlchost", host, "@[d2tlchost] note to self")
 		self.assertTrue(user_hooks.is_named("d2tlchost"), "a comment's author")
-		frappe.db.set_value("Sketch Comment", {"prototype": doc.name}, {"author": "x", "mentions": '["d2t-lcmentioned"]'})
+		frappe.db.set_value(
+			"Sketch Comment", {"prototype": doc.name}, {"author": "x", "mentions": '["d2t-lcmentioned"]'}
+		)
 		self.assertTrue(user_hooks.is_named("d2t-lcmentioned"), "a mention")
-		frappe.db.set_value("Sketch Comment", {"prototype": doc.name}, {"mentions": "[]", "text": "@[d2t-lcsaid] hi"})
-		self.assertTrue(user_hooks.is_named("d2t-lcsaid"), "a mention in the words only, as forget_mentions finds it")
+		frappe.db.set_value(
+			"Sketch Comment", {"prototype": doc.name}, {"mentions": "[]", "text": "@[d2t-lcsaid] hi"}
+		)
+		self.assertTrue(
+			user_hooks.is_named("d2t-lcsaid"), "a mention in the words only, as forget_mentions finds it"
+		)
 
 	def test_a_set_username_is_never_changed(self):
 		frappe.db.set_value("User", self.user, "username", "d2tlcblank")
