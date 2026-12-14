@@ -225,16 +225,24 @@ const idle = () =>
 // hosts.ts read each page and its file from there.
 async function loadLazyPages() {
   const records = router.getRoutes()
-  const loaders = records.map((r) => ({ ...r.components }))
-  await Promise.all(records.map((r) => Promise.resolve({ matched: [r] } as any).then(loadRouteLocation).catch(() => {})))
-  const loaded = new Map<unknown, unknown>()
-  records.forEach((r, i) => Object.entries(loaders[i]).forEach(([k, c]) => c !== r.components?.[k] && loaded.set(c, r.components![k])))
-  const walk = (routes: any[]) =>
+  // A loader that fails, even by throwing at once, leaves only its own route as it was.
+  await Promise.all(
+    records.map(async (r) => {
+      try {
+        await loadRouteLocation({ matched: [r] } as any)
+      } catch {}
+    }),
+  )
+  // By full path: a page the live router visited before the canvas opened was loaded then, in its record only.
+  const byPath = new Map(records.map((r) => [r.path, r.components?.default]))
+  const walk = (routes: any[], parent: string) =>
     routes.forEach((r) => {
-      if (loaded.has(r.component)) r.component = loaded.get(r.component)
-      if (r.children) walk(r.children)
+      const full = r.path.startsWith('/') ? r.path : `${parent.replace(/\/$/, '')}/${r.path}`.replace(/\/$/, '') || '/'
+      const c = byPath.get(full)
+      if (r.component && c && typeof c !== 'function') r.component = c
+      if (r.children) walk(r.children, full)
     })
-  walk(router.options.routes as any[])
+  walk(router.options.routes as any[], '')
 }
 
 async function discover() {
