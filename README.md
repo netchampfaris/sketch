@@ -22,7 +22,7 @@
     </picture>
 </div>
 
-[About](https://sketch.frappe.io/about) - [Connect an agent](#connect-your-agent)
+[Connect an agent](#connect-your-agent)
 </div>
 
 ## Frappe Sketch
@@ -287,7 +287,6 @@ cd apps/sketch && pre-commit install
 ### Links
 
 - [Sketch](https://sketch.frappe.io)
-- [About Sketch](https://sketch.frappe.io/about)
 - [Frappe UI](https://github.com/frappe/frappe-ui)
 
 ### License

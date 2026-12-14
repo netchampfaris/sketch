@@ -59,12 +59,9 @@ export const router = createRouter({
       component: () => import('./pages/FeedScreen.vue'),
       meta: { public: true },
     },
-    {
-      path: '/about',
-      name: 'About',
-      component: () => import('./pages/AboutScreen.vue'),
-      meta: { public: true },
-    },
+    // /about was a page of its own. Its links moved into the bar, so an old link
+    // lands on the feed instead of a 404.
+    { path: '/about', redirect: '/feed' },
     {
       path: '/changelog',
       name: 'Changelog',
