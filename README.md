@@ -71,13 +71,25 @@ Your agent draws a component's Loading, Empty and Error states side by side on t
 
 <br>
 
-**Comments and notes**<br>
-Pin a comment anywhere on the live page, reply, @mention and resolve. Leave notes and tweaks on the page and hand them to your agent in one prompt.
+**Comments**<br>
+Pin a comment anywhere on the live page, reply, @mention people and resolve the thread.
 
 <div align="center">
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/images/comments-dark.webp">
     <img alt="Comment pins and an open thread on a prototype" src=".github/images/comments-light.webp">
+</picture>
+</div>
+
+<br>
+
+**Notes and tweaks**<br>
+Leave notes on elements for your agent, or select one with the Tweak tool and change its spacing, colours and radius in place, then copy it all as one prompt.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/notes-dark.webp">
+    <img alt="The Tweak tool with a deal card selected, its padding and colours changed, and the tweak listed above the toolbar" src=".github/images/notes-light.webp">
 </picture>
 </div>
 
