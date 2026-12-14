@@ -4,6 +4,9 @@
 import frappe
 from frappe.model.document import Document
 
+#: Fields Sketch alone writes, through `frappe.db.set_value`, with what a new Prototype starts with.
+SERVER_FIELDS = {"pending_changes": None, "annotations": None, "annotations_epoch": 0, "moved_from_pin": None}
+
 
 class SketchPrototype(Document):
 	# begin: auto-generated types
@@ -26,8 +29,53 @@ class SketchPrototype(Document):
 	# end: auto-generated types
 
 	def before_insert(self):
-		"""An empty tree sorts by its creation, the way the gallery card reads it."""
-		self.tree_modified = self.tree_modified or self.creation
+		"""The rules of a new Prototype, on every path that makes one: the app, MCP, REST and Desk.
+
+		The owner's row held for the account cap (`after_insert` counts it), a
+		slug made from the title (or a slug sent with it), freed per owner, and
+		an installed Pin. An empty tree sorts by its creation,
+		the way the gallery card reads it, whatever `tree_modified` was sent.
+		"""
+		from sketch import prototype
+
+		prototype.hold_room(self.owner)
+		self.slug = prototype.free_slug(prototype.slugify(self.slug or self.title), self.owner)
+		self.pin = self.pin or prototype.newest_pin()
+		for field, start in SERVER_FIELDS.items():
+			self.set(field, start)
+		self.tree_modified = self.creation
+
+	def after_insert(self):
+		"""The account cap, counted now the row is in (`prototype.check_room`) and before anything else is written.
+
+		`check_room` undoes a refused row, so it is gone whoever catches the error.
+		"""
+		from sketch import prototype
+
+		prototype.check_room(self.owner)
+
+	def validate(self):
+		from sketch import prototype
+
+		if self.has_value_changed("pin"):
+			prototype.check_pin(self.pin)
+
+		self._keep_fixed_fields()
+
+	def _keep_fixed_fields(self):
+		"""Keep what Sketch alone writes. The slug, in every shared link, is `set_only_once`.
+
+		A save writes every field, so one from a doc loaded before an agent's
+		commit would put back the pending list as it was then. The stored value
+		stays, whoever sent another. `tree_modified` too: the files set it
+		(`prototype_files.sync_tree_modified`), and the public feed sorts on it.
+		"""
+		before = self.get_doc_before_save()
+		if not before:
+			return
+
+		for field in (*SERVER_FIELDS, "tree_modified"):
+			self.set(field, before.get(field))
 
 	def on_trash(self):
 		"""Delete the on-disk tree. Without this, orphan directories build up.

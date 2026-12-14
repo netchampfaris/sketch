@@ -375,6 +375,34 @@ class TestThumbnailRefreshTrigger(IntegrationTestCase):
 
 		self.assertIn(self.doc.name, [call.args[0] for call in probe.call_args_list])
 
+	def test_one_account_queues_a_bounded_number_of_captures(self):
+		"""Each stale card of an owner's gallery read queued a capture, up to 100 per read, on the shared long queue."""
+		frappe.cache().delete_keys("sketch-throttle")
+		self.addCleanup(frappe.cache().delete_keys, "sketch-throttle")
+		with (
+			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
+			patch.object(frappe, "enqueue") as enqueue,
+		):
+			for _ in range(thumbnails.CAPTURES_PER_ACCOUNT + 5):
+				thumbnails.request_refresh(self.doc.name)
+			self.assertEqual(enqueue.call_count, thumbnails.CAPTURES_PER_ACCOUNT)
+
+	def test_asking_again_for_a_queued_capture_costs_nothing(self):
+		"""A polling gallery asks for the same stale card again and again. Only real captures count."""
+		frappe.cache().delete_keys("sketch-throttle")
+		self.addCleanup(frappe.cache().delete_keys, "sketch-throttle")
+		with (
+			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True),
+			patch.object(frappe, "enqueue") as enqueue,
+		):
+			for _ in range(thumbnails.CAPTURES_PER_ACCOUNT + 5):
+				thumbnails.request_refresh(self.doc.name)
+		self.assertEqual(enqueue.call_count, 0)
+
+		with patch.object(frappe, "enqueue") as enqueue:
+			thumbnails.request_refresh(self.doc.name)
+		self.assertEqual(enqueue.call_count, 1)
+
 	def test_a_guest_still_sees_the_card(self):
 		"""The feed must not break. A stranger reads the row and the picture
 		on disk; only the capture is the owner's."""

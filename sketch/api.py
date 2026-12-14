@@ -865,7 +865,7 @@ def fork_prototype(username: str, slug: str) -> dict:
 	The copy is the tree and the Pin, and nothing else.
 
 	- The title is the source's. Two people may hold the same title, and the
-	  new slug is freed per owner (`prototype._free_slug`), so the fork gets
+	  new slug is freed per owner (`prototype.free_slug`), so the fork gets
 	  its own address under the caller's own username.
 	- The Pin is the source's, not `newest_pin()`. The tree was written against
 	  that Runtime, and a fork that renders differently from the card it was
@@ -886,11 +886,7 @@ def fork_prototype(username: str, slug: str) -> dict:
 		if not sharing.is_editor_path(path)
 	}
 
-	doc = prototype.create(source.title)
-	if source.pin and source.pin != doc.pin and source.pin in prototype.available_pins():
-		doc.pin = source.pin
-		doc.save()
-
+	doc = prototype.create(source.title, source.pin if source.pin in prototype.available_pins() else None)
 	_copy_tree(doc.name, tree)
 	versions.record_created(doc, f"Forked from @{username}/{source.slug}")
 	return _row(doc.as_dict())

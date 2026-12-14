@@ -225,7 +225,8 @@ IMPORT = re.compile(r"""(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}(?:/[^"']*)?)
 
 def as_component(source: str, from_path: str, to_path: str) -> str:
 	"""A variant's source as the file `to_path`: its `<variant>` tag gone, its relative imports still pointing where they did."""
-	source = sharing.VARIANT_TAG.sub("", source, count=1).lstrip("\r\n")
+	tag = sharing.variant_tag(source)
+	source = (source[: tag.start()] + source[tag.end() :] if tag else source).lstrip("\r\n")
 	here = posixpath.dirname(from_path)
 	there = posixpath.dirname(to_path)
 
