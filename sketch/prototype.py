@@ -19,6 +19,9 @@ SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 #: own, so an unbounded create loop is the cheapest way to fill the disk.
 MAX_PROTOTYPES_PER_USER = 100
 
+#: Undone when the account cap refuses a row already inserted.
+ROOM = "sketch_prototype_room"
+
 
 def slugify(title: str) -> str:
 	"""Lowercase, [a-z0-9-], no doubled or trailing hyphen. Raises if empty."""
@@ -100,24 +103,28 @@ def create(title: str, pin: str | None = None) -> "frappe.model.document.Documen
 def hold_room(owner: str) -> None:
 	"""Hold the owner's User row before the insert, so two creates by one owner run one after the other.
 
-	The second one's `check_room` then counts the first one's row.
+	The second one's `check_room` then counts the first one's row. Opens the
+	savepoint `check_room` rolls back to.
 	"""
 	frappe.db.get_value("User", owner, "name", for_update=True)
+	frappe.db.savepoint(ROOM)
 
 
 def check_room(owner: str) -> None:
 	"""Refuse the Prototype just inserted when it takes `owner` past MAX_PROTOTYPES_PER_USER.
 
-	Counted after the insert, not before (`versions.count_fresh`), so two
+	Counted after the insert, not before (`versions.refuse_past`), so two
 	owners creating at once never deadlock.
 	"""
 	from sketch import versions
 
-	if versions.count_fresh("Sketch Prototype", owner=owner) > MAX_PROTOTYPES_PER_USER:
-		frappe.throw(
-			frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
-			frappe.ValidationError,
-		)
+	versions.refuse_past(
+		ROOM,
+		MAX_PROTOTYPES_PER_USER,
+		frappe._("You have reached the limit of {0} prototypes.").format(MAX_PROTOTYPES_PER_USER),
+		"Sketch Prototype",
+		owner=owner,
+	)
 
 
 def check_pin(pin: str) -> None:

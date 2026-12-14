@@ -128,6 +128,20 @@ def count_fresh(doctype: str, **filters) -> int:
 	return len(query.run())
 
 
+def refuse_past(savepoint: str, cap: int, message: str, doctype: str, **filters) -> None:
+	"""The end of a cap: the caller took a lock, opened `savepoint` and inserted the new row.
+
+	Counts with `count_fresh`. Over `cap`, rolls back to `savepoint` and throws
+	`message` as a ValidationError, so the refused row is gone whoever catches
+	it. Otherwise releases the savepoint.
+	"""
+	if count_fresh(doctype, **filters) > cap:
+		frappe.db.rollback(save_point=savepoint)
+		frappe.throw(message, frappe.ValidationError)
+
+	frappe.db.release_savepoint(savepoint)
+
+
 def note(name: str, path: str, action: str, by: str | None = None) -> None:
 	"""Fold one change into the pending list of this Prototype.
 

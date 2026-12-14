@@ -248,7 +248,7 @@ def invite(doc, username: str) -> dict:
 	The caller has checked that the session user owns `doc`. Raises
 	frappe.ValidationError with a message for the Share dialog to print.
 	Invites to one Prototype queue on its row, so the cap holds for two at once.
-	The seat is counted after it is inserted (`versions.count_fresh`).
+	The seat is counted after it is inserted (`versions.refuse_past`).
 	"""
 	from sketch import versions
 
@@ -269,14 +269,13 @@ def invite(doc, username: str) -> dict:
 	versions.lock(doc.name)
 	frappe.db.savepoint("sketch_editor_seat")
 	frappe.get_doc({"doctype": EDITOR, "prototype": doc.name, "user": user}).insert(ignore_permissions=True)
-	if versions.count_fresh(EDITOR, prototype=doc.name) > MAX_EDITORS:
-		frappe.db.rollback(save_point="sketch_editor_seat")
-		frappe.throw(
-			frappe._("A prototype can be shared with {0} people at most").format(MAX_EDITORS),
-			frappe.ValidationError,
-		)
-
-	frappe.db.release_savepoint("sketch_editor_seat")
+	versions.refuse_past(
+		"sketch_editor_seat",
+		MAX_EDITORS,
+		frappe._("A prototype can be shared with {0} people at most").format(MAX_EDITORS),
+		EDITOR,
+		prototype=doc.name,
+	)
 	return who
 
 

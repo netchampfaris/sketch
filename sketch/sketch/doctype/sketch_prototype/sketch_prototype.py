@@ -4,9 +4,6 @@
 import frappe
 from frappe.model.document import Document
 
-#: Undone when the account cap refuses a row already inserted.
-ROOM = "sketch_prototype_room"
-
 #: Fields Sketch alone writes, through `frappe.db.set_value`, with what a new Prototype starts with.
 SERVER_FIELDS = {"pending_changes": None, "annotations": None, "annotations_epoch": 0, "moved_from_pin": None}
 
@@ -43,7 +40,6 @@ class SketchPrototype(Document):
 		from sketch import prototype, user_hooks
 
 		prototype.hold_room(self.owner)
-		frappe.db.savepoint(ROOM)
 		user_hooks.ensure_username(self.owner)
 		self.slug = prototype.free_slug(prototype.slugify(self.slug or self.title), self.owner)
 		self.pin = self.pin or prototype.newest_pin()
@@ -54,17 +50,11 @@ class SketchPrototype(Document):
 	def after_insert(self):
 		"""The account cap, counted now the row is in (`prototype.check_room`) and before anything else is written.
 
-		A refused row is undone here, so it is gone whoever catches the error.
+		`check_room` undoes a refused row, so it is gone whoever catches the error.
 		"""
 		from sketch import prototype
 
-		try:
-			prototype.check_room(self.owner)
-		except frappe.ValidationError:
-			frappe.db.rollback(save_point=ROOM)
-			raise
-
-		frappe.db.release_savepoint(ROOM)
+		prototype.check_room(self.owner)
 
 	def validate(self):
 		from sketch import prototype
