@@ -89,6 +89,22 @@ def forget_author(username: str, before=None) -> int:
 	return count
 
 
+def names(username: str) -> bool:
+	"""Does a version still name `username`: as its author (`forget_author`), or by a file in their folder it holds?"""
+	if not username:
+		return False
+
+	if frappe.db.exists(VERSION, {"author": username}):
+		return True
+
+	held = f"%{sharing.folder(username)}%"
+	return bool(
+		frappe.get_all(
+			VERSION, or_filters=[["changes", "like", held], ["manifest", "like", held]], limit=1, pluck="name"
+		)
+	)
+
+
 def count_fresh(doctype: str, **filters) -> int:
 	"""How many rows match, counting every row committed before this read.
 

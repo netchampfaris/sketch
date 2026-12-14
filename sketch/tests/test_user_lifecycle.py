@@ -643,6 +643,8 @@ class TestUsernameOnCreate(IntegrationTestCase):
 		self.assertTrue(user_hooks.is_named("d2tlchost"), "a comment's author")
 		frappe.db.set_value("Sketch Comment", {"prototype": doc.name}, {"author": "x", "mentions": '["d2t-lcmentioned"]'})
 		self.assertTrue(user_hooks.is_named("d2t-lcmentioned"), "a mention")
+		frappe.db.set_value("Sketch Comment", {"prototype": doc.name}, {"mentions": "[]", "text": "@[d2t-lcsaid] hi"})
+		self.assertTrue(user_hooks.is_named("d2t-lcsaid"), "a mention in the words only, as forget_mentions finds it")
 
 	def test_a_set_username_is_never_changed(self):
 		frappe.db.set_value("User", self.user, "username", "d2tlcblank")

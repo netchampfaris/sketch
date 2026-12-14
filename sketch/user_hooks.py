@@ -210,37 +210,15 @@ def free_username(base: str) -> str:
 
 
 def is_named(value: str) -> bool:
-	"""True when a Sketch row still names this username: a comment's author or mention, an editor's
-	version, or a file in an editor's folder that a version holds.
+	"""True when a comment or a version still names this username (`comments.names`, `versions.names`).
 
-	Such a name was a deleted person's (or one a Desk user changed away from). The name
-	`ensure_username` gives may go to an account made long before those rows, and a row
-	is the work of whoever holds its name when it is no older than their account
-	(`sharing.belongs`), so the account would be credited with them. A person who picks
-	a username at signup is never asked this: their account is newer than every such row.
-	Editor seats name a User, not a username, and an adopted variant's author is named
-	in a file, which history holds as the editor's folder it came from.
+	Such a name was a deleted person's. The account `ensure_username` gives it to may be older
+	than those rows, and would be credited with them (`sharing.belongs`). A name picked at
+	signup is never asked this: that account is newer than every such row.
 	"""
 	from sketch import comments, versions
 
-	if frappe.db.exists(comments.COMMENT, {"author": value}):
-		return True
-
-	if frappe.db.exists(comments.COMMENT, {"mentions": ["like", f'%"{value}"%']}):
-		return True
-
-	if frappe.db.exists(versions.VERSION, {"author": value}):
-		return True
-
-	folder = f"%src/variants/@{value}/%"
-	return bool(
-		frappe.get_all(
-			versions.VERSION,
-			or_filters=[["changes", "like", folder], ["manifest", "like", folder]],
-			limit=1,
-			pluck="name",
-		)
-	)
+	return comments.names(value) or versions.names(value)
 
 
 # ------------------------------------------------------------------ delete and rename

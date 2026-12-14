@@ -549,6 +549,22 @@ def forget_author(username: str, before=None) -> int:
 	return count
 
 
+def names(username: str) -> bool:
+	"""Does a comment still name `username`, as its author or in a mention? The rows `forget_author` and `forget_mentions` change."""
+	if not username:
+		return False
+
+	return bool(
+		frappe.db.exists(COMMENT, {"author": username})
+		or frappe.get_all(COMMENT, or_filters=_mentioning(username), limit=1, pluck="name")
+	)
+
+
+def _mentioning(username: str) -> list:
+	"""Filters for the comments that mention `username`, in their list or in their words."""
+	return [["mentions", "like", f'%"{username}"%'], ["text", "like", f"%@[{username}]%"]]
+
+
 def forget_mentions(username: str, before=None) -> int:
 	"""Turn every mention of a deleted person into the plain words "@Deleted user". Returns how many comments changed.
 
@@ -563,7 +579,7 @@ def forget_mentions(username: str, before=None) -> int:
 	rows = frappe.get_all(
 		COMMENT,
 		filters={"creation": ["<", before]} if before else None,
-		or_filters=[["mentions", "like", f'%"{username}"%'], ["text", "like", f"%@[{username}]%"]],
+		or_filters=_mentioning(username),
 		fields=["name", "text", "mentions"],
 		limit_page_length=0,
 	)
