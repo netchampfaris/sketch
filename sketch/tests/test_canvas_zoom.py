@@ -13,6 +13,9 @@ in all of them, and asks `zoomOf` for the box every tile shows:
 - A change over more than half the page is the whole page.
 - What moves by itself (the first option drawn twice differs) never counts.
 - A wide crop gets only the columns that fit at full size; a set that is not zoomed keeps its 400px rule.
+- A set outside every page tries the other pages in order (`drawElsewhere` in hosts.ts) and takes the first where
+  something differs. A page where nothing differs, its second drawing fails, or its own box differs is passed over (the
+  last without the second drawing); a canvas that closes stops it; no page that differs gives none.
 
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 """
@@ -113,3 +116,26 @@ class TestCanvasZoom(IntegrationTestCase):
 
 	def test_a_set_that_is_not_zoomed_keeps_its_columns(self):
 		self.assertEqual(len(set(self.answer["layouts"]["unzoomed"]["xs"])), round(VIEW / 400))
+
+	def test_the_first_other_page_that_differs_is_chosen(self):
+		second = self.answer["searches"]["second"]
+		self.assertEqual(second["at"], "/changes")
+		self.assertEqual(second["zoom"], self.crops["spot"]["crop"])
+
+	def test_a_page_whose_second_drawing_failed_is_passed_over(self):
+		self.assertEqual(self.answer["searches"]["failed"]["at"], "/changes")
+
+	def test_a_page_whose_own_box_differs_is_passed_over_without_drawing_again(self):
+		own = self.answer["searches"]["own"]
+		self.assertEqual(own["at"], "/changes")
+		self.assertEqual([d for d in own["draws"] if d.startswith("/own")], ["/own:a", "/own:b"])
+
+	def test_a_canvas_that_closes_stops_the_search(self):
+		self.assertEqual(self.answer["searches"]["closed"]["at"], "closed")
+
+	def test_no_page_that_differs_gives_none(self):
+		none = self.answer["searches"]["none"]
+		self.assertIsNone(none["at"])
+		self.assertEqual(
+			none["draws"], ["/same:a", "/same:b", "/same:a"], "each option, then the first again"
+		)

@@ -3,7 +3,8 @@
 //
 //   node canvas_zoom.mjs <playwright entry> <esbuild> <node_modules for the bundle> <runtime/variants folder>
 //
-// It bundles zoom.ts (`paintOf`, what a page paints, and `zoomOf`, the crop) and layout.ts (`layoutPick`, the columns)
+// It bundles zoom.ts (`paintOf`, what a page paints, and `zoomOf`, the crop), layout.ts (`layoutPick`, the columns) and
+// hosts.ts (`drawElsewhere`, the other pages a set outside every page tries, with a draw that paints pages given here)
 // and runs them in a real page, so `paintOf` reads real boxes and computed styles. No server is needed.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -19,7 +20,8 @@ writeFileSync(
   join(work, 'entry.ts'),
   `import { paintOf, zoomOf } from ${JSON.stringify(join(variants, 'zoom.ts'))}\n` +
     `import { layoutPick } from ${JSON.stringify(join(variants, 'layout.ts'))}\n` +
-    'window.__zoom = { paintOf, zoomOf, layoutPick }\n',
+    `import { drawElsewhere } from ${JSON.stringify(join(variants, 'hosts.ts'))}\n` +
+    'window.__zoom = { paintOf, zoomOf, layoutPick, drawElsewhere }\n',
 )
 const bundle = join(work, 'bundle.js')
 execFileSync(esbuild, [join(work, 'entry.ts'), '--bundle', '--format=iife', '--platform=browser', `--outfile=${bundle}`, '--log-level=error'], {
@@ -71,6 +73,14 @@ const pages = {
 }
 // The first option drawn twice: the clock moved on between the two, by itself.
 const ticking = { options: [cards('Draft', '10:01'), cards('Live', '10:02')], again: cards('Draft', '10:03') }
+// The other pages a set outside every page may draw on, by its two options: one where nothing changes, one where
+// something does, one where its own switch differs.
+const elsewhere = {
+  '/same': { a: cards('Draft'), b: cards('Draft') },
+  '/changes': { a: cards('Draft'), b: cards('Live') },
+  '/fails': { a: cards('Draft'), b: cards('Live') },
+  '/own': { a: cards('Draft'), b: cards('Draft').replace('>Switch<', '>Toggle<') },
+}
 
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -80,8 +90,8 @@ await page.setContent(`<body style="margin:0"><div id="root" style="position:rel
 await page.addScriptTag({ path: bundle })
 
 const answer = await page.evaluate(
-  ({ pages, ticking, W, H }) => {
-    const { paintOf, zoomOf, layoutPick } = window.__zoom
+  async ({ pages, ticking, elsewhere, W, H }) => {
+    const { paintOf, zoomOf, layoutPick, drawElsewhere } = window.__zoom
     const root = document.getElementById('root')
     const boxOf = (id) => {
       const el = document.getElementById(id)
@@ -128,9 +138,30 @@ const answer = await page.evaluate(
       narrow: columns({ x: 0, y: 0, w: 300, h: 320 }, 1066),
       unzoomed: columns(null, 1066),
     }
-    return { crops, layouts, page: { w: W, h: H } }
+    // drawElsewhere over `paths`, with a draw that paints `elsewhere`'s pages and records each draw. `failAgain`: the page
+    // whose second drawing of the first option fails; `closeAfter`: the draws before the canvas closes.
+    const search = async (paths, { failAgain, closeAfter } = {}) => {
+      const draws = []
+      const draw = async (path, value) => {
+        if (closeAfter !== undefined && draws.length >= closeAfter) return null
+        draws.push(`${path}:${value}`)
+        const snap = { html: '', scrolls: [], sets: [], reg: { states: [], sets: [] } }
+        if (path === failAgain && draws.filter((d) => d.startsWith(path)).length > 2) return { ...snap, error: 'Timed out while drawing' }
+        return { ...snap, paint: paint(elsewhere[path][value]) }
+      }
+      const out = await drawElsewhere(paths, ['a', 'b'], draw)
+      return { at: out && out !== 'closed' ? out.at : out, zoom: out && out !== 'closed' ? out.zoom : null, draws }
+    }
+    const searches = {
+      second: await search(['/same', '/changes']),
+      failed: await search(['/fails', '/changes'], { failAgain: '/fails' }),
+      own: await search(['/own', '/changes']),
+      closed: await search(['/same', '/changes'], { closeAfter: 1 }),
+      none: await search(['/same']),
+    }
+    return { crops, layouts, searches, page: { w: W, h: H } }
   },
-  { pages, ticking, W, H },
+  { pages, ticking, elsewhere, W, H },
 )
 answer.errors = errors
 console.log(JSON.stringify(answer))
