@@ -32,6 +32,7 @@ import frappe
 from frappe import _
 from frappe.model.rename_doc import rename_doc
 from frappe.sessions import clear_sessions
+from frappe.utils.password import delete_all_passwords_for
 
 from sketch import comments, sharing, user_hooks, variant_folders
 
@@ -140,6 +141,8 @@ def _retire(user: str) -> None:
 	for photo in photos:
 		frappe.delete_doc("File", photo, ignore_permissions=True, delete_permanently=True)
 	frappe.db.delete("User Social Login", {"parenttype": USER, "parent": anon})
+	# Its password and API secret: a delete drops them with the row.
+	delete_all_passwords_for(USER, anon)
 
 	meta = frappe.get_meta(USER)
 	blank = {field: None for field in ANON_BLANK if meta.has_field(field)}

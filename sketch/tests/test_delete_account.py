@@ -32,6 +32,7 @@ from unittest import mock
 import frappe
 from frappe.sessions import delete_session
 from frappe.tests import IntegrationTestCase, set_user
+from frappe.utils.password import update_password
 
 from sketch import account, agents, api, comments, profile, prototype_files, sharing
 from sketch.sketch.doctype.sketch_token import sketch_token
@@ -375,6 +376,7 @@ class TestWhenLinksKeepTheRow(AccountCase):
 		user.set_social_login_userid("github", userid=GITHUB_ID, username="d2tdamia")
 		user.user_image = "/files/d2t-mia.png"
 		user.save(ignore_permissions=True)
+		update_password(self.mia, frappe.generate_hash(length=16))
 		hello = {"jsonrpc": "2.0", "id": 0, "method": "initialize"}
 		hello["params"] = {"clientInfo": {"name": "claude-code", "version": "2.1.0"}}
 		agents.observe(self.mia, json.dumps(hello), "claude-cli/2.1.0")
@@ -402,6 +404,7 @@ class TestWhenLinksKeepTheRow(AccountCase):
 		)
 		self.assertFalse(frappe.db.exists("Version", {"ref_doctype": "User", "docname": row.name}))
 		self.assertFalse(frappe.db.exists("Contact", {"user": row.name}))
+		self.assertFalse(frappe.db.count("__Auth", {"doctype": "User", "name": row.name}))
 		self.assertFalse(frappe.db.exists("User Social Login", {"userid": GITHUB_ID}))
 		self.assertFalse(frappe.db.exists("Sketch Prototype", mine.name))
 		self.assertIsNone(sketch_token.resolve(token))
