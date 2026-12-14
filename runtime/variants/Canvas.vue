@@ -218,13 +218,21 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, first:
   const p = pick.value
   if (p?.kind !== 'set') return false
   const at = was?.at
+  // An option's drawing, under the lens or under `demo`.
+  const id = (value: string, demo?: Demo) => keyOf(setOptionId(p.page.path, set.key, value, at, demo))
   const other = set.options.find((o) => o.value !== first)?.value
-  const snap = cache[keyOf(setOptionId(p.page.path, set.key, first, at))]
+  const snap = cache[id(first)]
   if (!other || !snap) {
     settled[k] = { ...was, zoom: null }
     return false
   }
   settled[k] = { ...was, searching: true }
+  // Closed or moved on mid-search: as it was, and the next look starts again.
+  const stop = () => {
+    if (was) settled[k] = was
+    else delete settled[k]
+    return true
+  }
   let left = TRIES
   const draw = (demo: Demo, value: string) => {
     left--
@@ -234,27 +242,18 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, first:
     if (left < 2) break
     const a = await draw(demo, first)
     const b = await draw(demo, other)
-    if (!live()) {
-      if (was) settled[k] = was
-      else delete settled[k]
-      return true
-    }
+    if (!live()) return stop()
     if (!a.paint || !b.paint || a.error || b.error) continue
     if (sameOwn([a.paint, b.paint])) {
       // Nothing differs between the two at all, or only what moves by itself.
       if (!zoomOf([a.paint, b.paint], a.paint) || left < 1) continue
       const again = await draw(demo, first)
-      if (!live()) {
-        if (was) settled[k] = was
-        else delete settled[k]
-        return true
-      }
+      if (!live()) return stop()
       if (!again.paint || !zoomOf([a.paint, b.paint], again.paint)) continue
     }
     // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
-    const id = (value: string) => keyOf(setOptionId(p.page.path, set.key, value, at, demo))
-    cache[id(first)] = a
-    cache[id(other)] = b
+    cache[id(first, demo)] = a
+    cache[id(other, demo)] = b
     settled[k] = { ...was, demo }
     return true
   }
