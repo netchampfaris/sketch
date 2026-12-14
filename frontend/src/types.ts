@@ -271,3 +271,16 @@ export interface HistoryUsage {
   used_bytes: number
   cap_bytes: number
 }
+
+/** `sketch.api.delete_account_preview`: what deleting the account removes, and what of theirs stays elsewhere. */
+export interface DeleteAccountPreview {
+  username: string
+  prototypes: number
+  /** Of `prototypes`, how many are shared with someone, and with how many people in all. */
+  shared_prototypes: number
+  shared_people: number
+  /** Their comments and replies on other people's prototypes. They stay, by "Deleted user". */
+  comments_elsewhere: number
+  /** Their variants on other people's prototypes, adopted ones too. They stay, by "Deleted user". */
+  variants_elsewhere: number
+}
