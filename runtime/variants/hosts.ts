@@ -9,7 +9,7 @@ import type { RegInfo, Snap } from './snapshot'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
-import { drawnOf, zoomOf } from './zoom'
+import { drawnOf, sameOwn, zoomOf } from './zoom'
 
 // What a tile's render takes beyond its page: every Dialog around the set open, or the tag drawn on its own. `stuck`:
 // nothing drew it, and its tiles say it needs its page.
@@ -126,15 +126,25 @@ export async function drawElsewhere(paths: string[], values: string[], draw: Dra
       if (!snap) return 'closed' as const
       snaps.push(snap)
     }
-    const d = drawnOf(snaps)
-    if (!d) continue
-    // Its first option drawn again: what differs between the two moves by itself, and never counts.
-    const again = await draw(at, values[d.first])
-    if (!again) return 'closed' as const
-    const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
-    if (zoom) return { at, zoom, snaps }
+    const zoom = await zoomOn(at, values, snaps, draw)
+    if (zoom === 'closed') return zoom
+    if (zoom && zoom !== 'same') return { at, zoom, snaps }
   }
   return null
+}
+
+// The part of page `at` a set's tiles show, from its options' drawings there (`snaps`, in `values` order): its first
+// option is drawn again, and what differs between the two moves by itself and never counts (zoom.ts zoomOf). 'same' when
+// nothing differs on the page, so another page may show more. Null when there is nothing to learn here: the options
+// differ in their own box, none drew, or the second drawing failed (it timed out, the page threw). 'closed' when the
+// canvas closed or moved on.
+export async function zoomOn(at: string, values: string[], snaps: (Snap | undefined)[], draw: DrawOption) {
+  const d = drawnOf(snaps)
+  if (!d || !sameOwn(d.paints)) return null
+  const again = await draw(at, values[d.first])
+  if (!again) return 'closed' as const
+  if (!again.paint) return null
+  return zoomOf(d.paints, again.paint) ?? ('same' as const)
 }
 
 async function ladder(path: string, hidden: NonNullable<PageSet['hidden']>, render: Render, match: (s: RegInfo['sets'][number]) => boolean) {

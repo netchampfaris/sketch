@@ -16,12 +16,11 @@ import type { TileHit, TileSpot } from './bridge'
 import { fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
-import { drawElsewhere, drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
+import { drawElsewhere, drawHidden, zoomOn, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Snap } from './snapshot'
-import { drawnOf, sameOwn, zoomOf } from './zoom'
 import {
   belongsTo,
   closeCanvas,
@@ -151,9 +150,8 @@ const layout = computed(() =>
   }),
 )
 const settledKey = (path: string, key: string) => keyOf(`${path}|${key}`)
-// Once a set's tiles have drawn, it settles what they show, once per lens and window (`settled`). When they look the same
-// in their own box, its first option draws again: what differs between the two moves by itself (an animation, a chart
-// drawing in), and the rest of what differs between options is where the tiles zoom to (zoom.ts). A set outside every
+// Once a set's tiles have drawn, it settles what they show, once per lens and window (`settled`): the part of the page
+// they zoom to when they look the same in their own box (hosts.ts zoomOn). A set outside every
 // page (App.vue) draws on every page: when its options change nothing on the page it is listed on, its tiles draw the
 // first page where they do (hosts.ts drawElsewhere), the page the canvas opened over, then the others in order. True
 // when it drew. A canvas that closes, or moves to another view or lens, stops looking, and looks again next time.
@@ -166,20 +164,16 @@ async function settleZoom() {
   const k = settledKey(p.page.path, p.key)
   if (!set || settled[k]) return false
   const values = set.options.map((o) => o.value)
-  const d = drawnOf(values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v))]))
-  if (!d || !sameOwn(d.paints)) return false
   const live = () => alive && pickValue.value === view && lensStr.value === lensAt
   const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
   // An option's render on a page, or null once the canvas closed or moved on.
   const draw = (path: string, value: string) =>
     live() ? runJob(path, makeSandbox(tileOf(value)), refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
-  const again = await draw(p.page.path, values[d.first])
-  if (!again) return true
-  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop, and no sign that nothing differs
-  // on this page, so no reason to look on the others.
-  const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
-  if (zoom || !again.paint || set.drawn.at !== '' || set.hidden) {
-    settled[k] = { zoom }
+  const zoom = await zoomOn(p.page.path, values, values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v))]), draw)
+  if (zoom === 'closed') return true
+  // Only a page where nothing differs sends a set outside every page to look on the others.
+  if (zoom !== 'same' || set.drawn.at !== '' || set.hidden) {
+    settled[k] = { zoom: zoom === 'same' ? null : zoom }
     return true
   }
   settled[k] = { zoom: null }
