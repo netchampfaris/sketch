@@ -5,7 +5,7 @@
  */
 import type { DeleteAccountPreview } from './types'
 
-export const CANT_UNDO = "This can't be undone."
+const CANT_UNDO = "This can't be undone."
 
 /** The sentences the dialog shows, in order. A sentence whose count is 0 is left out. */
 export function deleteAccountLines(preview: DeleteAccountPreview): string[] {

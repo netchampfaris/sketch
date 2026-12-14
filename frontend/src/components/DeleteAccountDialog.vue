@@ -26,11 +26,11 @@ const remove = useCall<{ deleted: boolean }, { confirm: string }>({
   immediate: false,
 })
 
+const counts = ref<DeleteAccountPreview | null>(null)
 const typed = ref('')
 const failure = ref('')
 const leaving = ref(false)
 
-const counts = computed(() => (preview.loading ? null : preview.data))
 const lines = computed(() => (counts.value ? deleteAccountLines(counts.value) : []))
 // The preview's answer, or the session's while it loads or when it was refused, so the placeholder is their handle.
 const username = computed(() => counts.value?.username || session.data?.username || '')
@@ -38,13 +38,20 @@ const ready = computed(() => Boolean(counts.value) && confirms(typed.value, user
 const busy = computed(() => remove.loading || leaving.value)
 
 watch(open, (value) => {
-  if (!value) return
+  if (value) loadPreview()
+})
+
+async function loadPreview(): Promise<void> {
+  counts.value = null
   typed.value = ''
   failure.value = ''
-  preview.reload().then(() => {
-    if (preview.error) failure.value = errorText(preview.error)
-  })
-})
+
+  try {
+    counts.value = await preview.submit()
+  } catch (error) {
+    failure.value = errorText(error)
+  }
+}
 
 async function confirm(): Promise<void> {
   if (!ready.value || busy.value) return
