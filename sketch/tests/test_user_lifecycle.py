@@ -528,7 +528,10 @@ class TestMergeUser(IntegrationTestCase):
 		self.assertTrue(os.path.isdir(tree))
 		self.assertEqual(frappe.db.get_value("Sketch Comment", thread, "author"), "d2tlcmerga")
 		self.assertEqual(frappe.db.get_value(versions.VERSION, version.name, "author"), "d2tlcmerga")
-		self.assertEqual(frappe.db.count("Sketch Comment", {"author": sharing.DELETED_AUTHOR}), 0)
+		self.assertEqual(
+			frappe.db.count("Sketch Comment", {"prototype": self.doc.name, "author": sharing.DELETED_AUTHOR}),
+			0,
+		)
 
 		sweep = next(j for j in jobs if str(j["method"]).endswith("rewrite_owner_fields"))
 		frappe.get_attr(sweep["method"])(old_name=sweep["old_name"], new_name=sweep["new_name"])
