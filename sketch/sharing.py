@@ -342,12 +342,12 @@ def check_paths(username: str, paths: list[str]) -> None:
 			frappe.throw(frappe._("Path must not contain a null byte"), frappe.ValidationError)
 
 
-def check_quota(name: str, username: str, entries: list[dict], removed=(), yours: bool = True) -> None:
+def check_quota(name: str, username: str, entries: list[dict], removed=(), refusal=None) -> None:
 	"""One editor's folder holds a few small files.
 
 	`entries` are {"path", "content"} about to be written, `removed` paths about to be deleted in the same step.
-	`yours` is False when someone else's step writes into the folder (the owner's undo), and the
-	refusal then names whose folder it is.
+	`refusal(kind, count, cap)` words the message, `kind` being "files" or "bytes"; by default the
+	editor's own write is told about their folder.
 	"""
 	from sketch import prototype_files
 
@@ -362,29 +362,18 @@ def check_quota(name: str, username: str, entries: list[dict], removed=(), yours
 		if isinstance(content, str):
 			sizes[normal(entry.get("path"))] = len(content.encode("utf-8"))
 
-	files_over = len(sizes) > MAX_EDITOR_FILES
-	bytes_over = sum(sizes.values()) > MAX_EDITOR_BYTES
-	if not yours and (files_over or bytes_over):
-		frappe.throw(
-			frappe._(
-				"This undo would put {0}'s folder past its {1} files or {2} KB. Delete some of their files, then undo again."
-			).format(username, MAX_EDITOR_FILES, MAX_EDITOR_BYTES // 1000),
-			frappe.ValidationError,
-		)
+	for kind, count, cap in (
+		("files", len(sizes), MAX_EDITOR_FILES),
+		("bytes", sum(sizes.values()), MAX_EDITOR_BYTES),
+	):
+		if count > cap:
+			frappe.throw((refusal or _quota_refusal)(kind, count, cap), frappe.ValidationError)
 
-	if files_over:
-		frappe.throw(
-			frappe._("Your folder holds at most {0} files. Delete one before you add another.").format(
-				MAX_EDITOR_FILES
-			),
-			frappe.ValidationError,
-		)
 
-	if bytes_over:
-		frappe.throw(
-			frappe._("Your folder holds at most {0} KB.").format(MAX_EDITOR_BYTES // 1000),
-			frappe.ValidationError,
-		)
+def _quota_refusal(kind: str, count: int, cap: int) -> str:
+	if kind == "files":
+		return frappe._("Your folder holds at most {0} files. Delete one before you add another.").format(cap)
+	return frappe._("Your folder holds at most {0} KB.").format(cap // 1000)
 
 
 # -------------------------------------------------------------------- variants

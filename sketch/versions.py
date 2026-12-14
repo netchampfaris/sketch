@@ -472,10 +472,16 @@ def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) 
 		if editor:
 			by_editor.setdefault(editor, []).append({"path": path, "content": content})
 
+	def undo_refusal(editor: str):
+		"""Someone else's undo is told whose folder it would fill."""
+		return lambda _kind, _count, _cap: frappe._(
+			"This undo would put {0}'s folder past its {1} files or {2} KB. Delete some of their files, then undo again."
+		).format(editor, sharing.MAX_EDITOR_FILES, sharing.MAX_EDITOR_BYTES // 1000)
+
 	me = sharing.username_of(frappe.session.user)
 	for editor, entries in by_editor.items():
 		gone = [path for path in removed if sharing.author_of_path(path) == editor]
-		sharing.check_quota(name, editor, entries, gone, yours=editor == me)
+		sharing.check_quota(name, editor, entries, gone, None if editor == me else undo_refusal(editor))
 
 
 def prune(doc, sequence: int, dry_run: bool = False) -> dict:
