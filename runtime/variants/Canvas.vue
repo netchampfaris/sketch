@@ -191,7 +191,9 @@ async function settleZoom() {
     if (alive) cache[keyOf(againId(d.first))] = snap
     return true
   }
-  if (set.drawn.at !== '' || set.hidden || k in zoomPages || zoomOf(d.paints, cache[keyOf(againId(d.first))].paint!)) return false
+  // A second drawing that failed (it timed out, the page threw) paints nothing: no crop on this page.
+  const again = cache[keyOf(againId(d.first))].paint
+  if (set.drawn.at !== '' || set.hidden || k in zoomPages || (again && zoomOf(d.paints, again))) return false
   zoomPages[k] = ''
   const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
   for (const path of paths) {
