@@ -10,7 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { Button, Dialog, ErrorMessage, FormControl, LoadingText, useCall } from 'frappe-ui'
 import { confirms, deleteAccountLines } from '../deleteAccount'
 import { flashAfterReload } from '../flash'
-import { errorText, method } from '../store'
+import { errorText, method, session } from '../store'
 import type { DeleteAccountPreview } from '../types'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -32,7 +32,8 @@ const leaving = ref(false)
 
 const counts = computed(() => (preview.loading ? null : preview.data))
 const lines = computed(() => (counts.value ? deleteAccountLines(counts.value) : []))
-const username = computed(() => counts.value?.username ?? '')
+// The preview's answer, or the session's while it loads or when it was refused, so the placeholder is their handle.
+const username = computed(() => counts.value?.username || session.data?.username || '')
 const ready = computed(() => Boolean(counts.value) && confirms(typed.value, username.value))
 const busy = computed(() => remove.loading || leaving.value)
 

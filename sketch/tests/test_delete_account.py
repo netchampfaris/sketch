@@ -29,9 +29,10 @@ import frappe
 from frappe.sessions import delete_session
 from frappe.tests import IntegrationTestCase, set_user
 
-from sketch import account, api, comments, prototype_files, sharing
+from sketch import account, api, comments, profile, prototype_files, sharing
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
+from sketch.tests.test_profile import picture
 from sketch.tests.test_viewer_api import open_session
 
 ANCHOR = {"route": "/", "selector": "main", "offset": {"x": 0.5, "y": 0.5}}
@@ -243,19 +244,9 @@ class TestWhatGoes(AccountCase):
 		self.assertFalse(frappe.db.exists("User Social Login", {"userid": GITHUB_ID}))
 
 	def upload_photo(self):
-		"""A photo as Settings stores one: a public File attached to the User's image field."""
-		file = frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": f"d2tdamia-{frappe.generate_hash(length=8)}.png",
-				"content": b"\x89PNG\r\n\x1a\n" + os.urandom(32),
-				"is_private": 0,
-				"attached_to_doctype": "User",
-				"attached_to_name": self.mia,
-				"attached_to_field": "user_image",
-			}
-		).insert(ignore_permissions=True)
-		frappe.db.set_value("User", self.mia, "user_image", file.file_url)
+		"""A photo uploaded the way Settings > Profile does it (`sketch.profile.upload_photo`)."""
+		profile.upload_photo(self.mia, picture("PNG"))
+		file = frappe.get_doc("File", {"attached_to_name": self.mia, "attached_to_field": "user_image"})
 		self.assertTrue(os.path.exists(file.get_full_path()))
 		return file
 

@@ -7,9 +7,12 @@
  *
  * The GitHub picture is the default. An uploaded photo replaces it until Remove, which goes back to GitHub. The
  * username is shown, never edited: it is in every public link.
+ *
+ * Delete account is the last row, below a divider (`DeleteAccountRow`).
  */
 import { computed, ref, watch } from 'vue'
 import { Avatar, Button, FileUploadHandler, Spinner, TextInput, Tooltip, call, toast } from 'frappe-ui'
+import DeleteAccountRow from './DeleteAccountRow.vue'
 import { errorText, session } from '../store'
 import { enter } from '../enter'
 
@@ -179,5 +182,7 @@ async function removePhoto(): Promise<void> {
         />
       </div>
     </section>
+
+    <DeleteAccountRow class="mt-10" />
   </div>
 </template>
