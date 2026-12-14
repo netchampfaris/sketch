@@ -7,6 +7,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import unittest
 from unittest.mock import patch
 
 import frappe
@@ -24,6 +25,10 @@ class TestCheckOptions(IntegrationTestCase):
 		super().setUpClass()
 		utils.require_runtime()
 		utils.require_webserver()
+		# This class starts its own checkd from the checkout, so it needs checkd's packages.
+		reason = utils.checkd_install_reason()
+		if reason:
+			raise unittest.SkipTest(reason)
 		cls.owner = utils.make_user("capture", "d2tcapture")
 		cls.addClassCleanup(utils.drop_user, cls.owner)
 		with socket.socket() as sock:

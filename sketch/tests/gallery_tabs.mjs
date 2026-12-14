@@ -29,7 +29,7 @@ async function open(sid) {
 		window.__seen = []
 		const look = () => {
 			const tab = document.querySelector('h1.sr-only ~ div [role="radio"][aria-checked="true"]')?.textContent?.trim() ?? ''
-			const empty = [...document.querySelectorAll('p')].find((p) => /^No prototypes/.test(p.textContent.trim()))?.textContent.trim() ?? ''
+			const empty = [...document.querySelectorAll('p')].find((p) => /^No (shared )?prototypes/.test(p.textContent.trim()))?.textContent.trim() ?? ''
 			const now = `${tab}|${empty}`
 			if (window.__seen.at(-1) !== now) window.__seen.push(now)
 		}
@@ -57,7 +57,7 @@ async function settled(page) {
 		search: location.search,
 		tabs: [...document.querySelectorAll('h1.sr-only ~ div [role="radio"]')].map((r) => r.textContent.trim().replace(/\s+/g, ' ').replace(/(\D)(\d)/, '$1 $2')),
 		selected: document.querySelector('h1.sr-only ~ div [role="radio"][aria-checked="true"]')?.textContent?.trim().replace(/\d+$/, '').trim() ?? '',
-		empty: [...document.querySelectorAll('p')].find((p) => /^No prototypes/.test(p.textContent.trim()))?.textContent.trim() ?? '',
+		empty: [...document.querySelectorAll('p')].find((p) => /^No (shared )?prototypes/.test(p.textContent.trim()))?.textContent.trim() ?? '',
 		cards: document.querySelectorAll('h1.sr-only ~ div div.grid.gap-6 > *').length,
 		seen: window.__seen,
 	}))

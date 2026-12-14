@@ -5,8 +5,9 @@
 
 `gallery_tabs.mjs` loads My prototypes as three people. The page opens on Mine (no parameter); All is `?tab=all`,
 Shared `?tab=shared`, and an old `?tab=mine` still selects Mine. A person with nothing of their own but something
-shared opens on All instead, and never sees Mine's empty state on the way. A `?tab=shared` with nothing shared shows
-Mine. A pick goes into the address, so a reload keeps it.
+shared opens on All instead, and never sees Mine's empty state on the way. The tabs show from the first prototype, so
+a person with nothing shared still sees Shared, and `?tab=shared` opens its empty state. A pick goes into the address,
+so a reload keeps it.
 
 Screenshots go to `SKETCH_SHOTS` when it is set. Skips when node, Playwright, the web server or the built frontend is
 absent. A skip is not a pass.
@@ -32,6 +33,7 @@ TREE = {
 	"src/router.ts": "export default []\n",
 }
 EMPTY_MINE = "No prototypes of your own yet"
+EMPTY_SHARED = "No shared prototypes yet"
 
 
 class TestGalleryTabs(IntegrationTestCase):
@@ -131,11 +133,14 @@ class TestGalleryTabs(IntegrationTestCase):
 		)
 		self.assertEqual(self.answer["sharedOnlyPickAll"], {"search": ""}, self.say())
 
-	def test_a_stale_tab_shared_with_nothing_shared_shows_your_own(self):
-		for case in ("ownOnlyStaleShared", "ownOnlyDefault"):
-			d = self.answer[case]
-			with self.subTest(case=case):
-				self.assertEqual((d["tabs"], d["cards"], d["empty"]), ([], 1, ""), self.say())
+	def test_with_nothing_shared_the_tabs_still_show_and_open_on_mine(self):
+		d = self.answer["ownOnlyDefault"]
+		self.assertEqual(d["tabs"], ["All 1", "Mine 1", "Shared 0"], self.say())
+		self.assertEqual((d["search"], d["selected"], d["cards"], d["empty"]), ("", "Mine", 1, ""), self.say())
+
+	def test_tab_shared_with_nothing_shared_says_what_will_show_there(self):
+		d = self.answer["ownOnlyStaleShared"]
+		self.assertEqual((d["selected"], d["cards"], d["empty"]), ("Shared", 0, EMPTY_SHARED), self.say())
 
 	def test_no_page_errors(self):
 		self.assertEqual(self.answer["errors"], [], self.say())

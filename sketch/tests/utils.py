@@ -140,9 +140,13 @@ def node_reason() -> str | None:
 
 	if not playwright_root():
 		return (
-			"playwright is not installed; expected it under "
-			"checkd/node_modules or /tmp/pw-runner/node_modules"
+			"playwright is not installed: run `npm ci` in checkd, or point SKETCH_PLAYWRIGHT_ROOT "
+			"at a node_modules folder that holds it"
 		)
+
+	reason = browser_reason()
+	if reason:
+		return reason
 
 	if newest_runtime() is None:
 		return "no Runtime is built under sketch/public/runtimes; run runtime/build-all.sh"
@@ -151,16 +155,66 @@ def node_reason() -> str | None:
 
 
 def playwright_root() -> str | None:
-	"""A node_modules folder that holds playwright, or None."""
+	"""A node_modules folder with a whole playwright install in it, or None.
+
+	A folder named playwright is not enough: a half-removed install keeps one with no
+	entry file, and every browser case then fails on import instead of skipping.
+	"""
 	candidates = (
-		os.path.join(frappe.get_app_path("sketch"), "..", "checkd", "node_modules"),
+		os.environ.get("SKETCH_PLAYWRIGHT_ROOT") or "",
+		checkd_modules(),
 		"/tmp/pw-runner/node_modules",
 	)
 	for root in candidates:
-		if os.path.isdir(os.path.join(root, "playwright")):
+		if root and _has_playwright(root):
 			return os.path.abspath(root)
 
 	return None
+
+
+def checkd_modules() -> str:
+	"""checkd's own node_modules. `checkd.mjs` imports playwright from here and nowhere else."""
+	return os.path.join(frappe.get_app_path("sketch"), "..", "checkd", "node_modules")
+
+
+def checkd_install_reason() -> str | None:
+	"""Why checkd itself cannot be started from this checkout, or None when it can."""
+	if not shutil.which("node"):
+		return "node is not on PATH"
+	if not _has_playwright(checkd_modules()):
+		return "checkd's packages are not installed: run `npm ci` in checkd"
+	return browser_reason(checkd_modules())
+
+
+def _has_playwright(root: str) -> bool:
+	return all(os.path.isfile(os.path.join(root, "playwright", f)) for f in ("package.json", "index.mjs"))
+
+
+_browser_reasons: dict[str, str | None] = {}
+
+
+def browser_reason(root: str | None = None) -> str | None:
+	"""Why playwright under `root` cannot open Chromium, or None when it can. Asked once per run."""
+	root = root or playwright_root()
+	if root not in _browser_reasons:
+		probe = (
+			"const { chromium } = await import(process.argv[1]);"
+			"const fs = await import('node:fs');"
+			"process.exit(fs.existsSync(chromium.executablePath()) ? 0 : 3)"
+		)
+		run = subprocess.run(
+			["node", "--input-type=module", "-e", probe, os.path.join(root, "playwright", "index.mjs")],
+			capture_output=True,
+			text=True,
+			timeout=60,
+		)
+		_browser_reasons[root] = (
+			None
+			if run.returncode == 0
+			else f"playwright under {root} has no Chromium: run `npx playwright install chromium` there"
+		)
+
+	return _browser_reasons[root]
 
 
 def run_node(script: str, *args, timeout: int = 600) -> subprocess.CompletedProcess:

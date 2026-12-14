@@ -44,7 +44,14 @@ FORBIDDEN_PATHS = (
 
 
 class FakeRequest:
-	"""The one attribute `auth._is_mcp_path` reads."""
+	"""What the hook reads of a request: the path (`auth._is_mcp_path`), and the host.
+
+	A refusal links to Settings, and `frappe.utils.get_url` reads `request.host`
+	for it unless the site config names a `host_name`. An empty host sends it to
+	the site's own URL, as a request with no Host header would.
+	"""
+
+	host = ""
 
 	def __init__(self, path: str):
 		self.path = path
