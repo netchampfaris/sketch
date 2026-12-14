@@ -86,12 +86,16 @@ Pin a comment anywhere on the live page, reply, @mention people and resolve the 
 **Notes and tweaks**<br>
 Leave notes on elements for your agent, or select one with the Tweak tool and change its spacing, colours and radius in place, then copy it all as one prompt.
 
-<div align="center">
+<p align="center">
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/images/notes-dark.webp">
-    <img alt="The Tweak tool with a deal card selected, its padding and colours changed, and the tweak listed above the toolbar" src=".github/images/notes-light.webp">
+    <img width="49%" alt="Note mode: three note pins on a deal board, one open with text for the agent" src=".github/images/notes-light.webp">
 </picture>
-</div>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/tweak-dark.webp">
+    <img width="49%" alt="The Tweak tool: a deal card selected with its padding, fill and border changed" src=".github/images/tweak-light.webp">
+</picture>
+</p>
 
 <br>
 
