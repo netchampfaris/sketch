@@ -3,7 +3,7 @@
 import { defaultOf, idOf, type DGroup, type Opt } from './state'
 import { MIN_ZOOM } from './panzoom'
 import type { Pick } from './picker'
-import type { Crop } from './snapshot'
+import type { Crop, Settled } from './snapshot'
 import type { How, Tag } from './hosts'
 import { layoutTree, parentsOf } from './tree'
 
@@ -125,10 +125,8 @@ export type LayoutCtx = {
   sizeOf: (cacheId: string, setRef: string) => { w: number; h: number; card?: string } | null
   // The states a drawn page declared, by tile: null until it is drawn, 'error' when it could not be.
   statesOf: (cacheId: string) => StateInfo[] | 'error' | null
-  // The box a set's tiles share when its options change the page elsewhere, by its options' drawings (zoom.ts), and the
-  // page they draw when it is not the set's own.
-  zoomOf: (cacheIds: string[]) => Crop | null
-  zoomAt: (path: string, setKey: string) => string | undefined
+  // What a set's drawings settled about its tiles (snapshot.ts `Settled`): the box they share, and the page they draw.
+  settledOf: (path: string, setKey: string) => Settled | undefined
 }
 
 // The drawing an option's own view reads its states from: the set at its full height.
@@ -163,12 +161,10 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
     const set = pick.page.sets.find((s) => s.key === pick.key)
     if (!set) return []
     const p = pick.page
-    const at = ctx.zoomAt(p.path, set.key)
-    const cacheOf = (o: Opt) => setOptionId(p.path, set.key, o.value, at)
-    const zoom = ctx.zoomOf(set.options.map(cacheOf)) ?? undefined
+    const { zoom, at } = ctx.settledOf(p.path, set.key) ?? {}
     return set.options.map((o, i) => ({
-      id: `${p.path}|v|${set.key}|${o.value}`,
-      cacheId: cacheOf(o),
+      id: setOptionId(p.path, set.key, o.value),
+      cacheId: setOptionId(p.path, set.key, o.value, at),
       ...base(p),
       caption: o.label,
       n: i + 1,
@@ -185,7 +181,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
       from: o.from,
       isDefault: o.value === defaultOf(set.options),
       meta: set.meta ?? undefined,
-      zoom,
+      zoom: zoom ?? undefined,
       at,
     }))
   }
@@ -343,9 +339,11 @@ export function layoutPick(pick: Pick | null, ctx: LayoutCtx): Layout {
 
   let cols = 1
   if (!ctx.phone) {
-    // A set zoomed to part of its page (zoom.ts) can be as wide as the page: as many columns as fit at its own width, so
-    // its tiles stay readable rather than shrink to fit in a row.
-    if (isSet) cols = Math.max(1, Math.min(n, Math.round(ctx.vp.w / Math.max(400, descs[0].zoom?.w ?? 0))))
+    // A set zoomed to part of its page (zoom.ts) can be as wide as the page: as many columns as fit at full size, gaps
+    // and the view's padding included, so its tiles stay readable rather than shrink to fit in a row.
+    const zoom = isSet ? descs[0].zoom : undefined
+    if (zoom) cols = Math.max(1, Math.min(n, Math.floor((ctx.vp.w - PAD * 2 + GAP) / (zoom.w + GAP))))
+    else if (isSet) cols = Math.max(1, Math.min(n, Math.round(ctx.vp.w / 400)))
     else {
       // The column count that lets the whole grid fit at the largest zoom.
       let bestZ = -1

@@ -9,7 +9,7 @@
 //   thing found again at the same place shifted by such a slide is the same thing.
 // - A box that grew or shrank (a card, a panel): only the strips it newly covers, or no longer covers, change.
 // - What sits under an opaque overlay (a popover, a dialog): it does not show, so it does not count.
-import type { Crop } from './snapshot'
+import type { Crop, Snap } from './snapshot'
 
 // The grid the change is measured on, in px.
 export const CELL = 8
@@ -125,6 +125,15 @@ export function paintOf(root: HTMLElement, own: Element[]): Paint {
   return { w, h, items: found.map((f) => f.item), own: ownHash }
 }
 
+// The paint lists of a set's drawings once every one has drawn, and `first`, the index of the first drawing that has one:
+// the option to draw again. Null until then, or when none has one.
+export function drawnOf(snaps: (Snap | undefined)[]) {
+  if (!snaps.every(Boolean)) return null
+  const has = (s: Snap | undefined) => !!s?.paint && !s.error
+  const first = snaps.findIndex(has)
+  return first < 0 ? null : { paints: snaps.filter(has).map((s) => s!.paint!), first }
+}
+
 // Every option paints the same in its own box, and they can be compared: what the set changes is elsewhere, if anywhere.
 export const sameOwn = (paints: Paint[]) =>
   paints.length > 1 && paints.every((p) => p.own === paints[0].own && p.w === paints[0].w && p.h === paints[0].h)
@@ -181,22 +190,11 @@ function cellsOf(boxes: Box[], w: number, h: number) {
   return on
 }
 
-// The last answer, per `again`: layout asks again each time it runs, with the same drawings.
-const memo = new WeakMap<Paint, { paints: Paint[]; crop: Crop | null }>()
-
 // The one box every tile of a set shows, from its options' paint lists (`again`: the first option drawn a second time;
 // what differs between the two moves by itself, and never counts): where any option differs from the first, with PAD of
 // the page around it, at least MIN each way. The whole page when the change covers most of it. Null when the set keeps
 // its own box: its own elements differ between options, fewer than two options drew, or nothing on the page differs.
 export function zoomOf(paints: Paint[], again: Paint): Crop | null {
-  const last = memo.get(again)
-  if (last && last.paints.length === paints.length && last.paints.every((p, i) => p === paints[i])) return last.crop
-  const crop = zoomFrom(paints, again)
-  memo.set(again, { paints, crop })
-  return crop
-}
-
-function zoomFrom(paints: Paint[], again: Paint): Crop | null {
   if (!sameOwn([...paints, again])) return null
   const [first, ...rest] = paints
   const { w, h } = first

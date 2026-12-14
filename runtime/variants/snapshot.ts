@@ -32,9 +32,13 @@ export type Snap = {
 
 // Per (tile, lens values, window size), for the session.
 export const cache = shallowReactive<Record<string, Snap>>({})
-// Per (set, lens values, window size), for the session: the page a set outside every page draws its tiles on, when it
-// changes nothing on the page it is listed on (Canvas.vue settleZoom). '' while it is looked for, and when none does.
-export const zoomPages = shallowReactive<Record<string, string>>({})
+// What a set's drawings settled about its tiles (Canvas.vue settleZoom). `zoom`: the part of the page every tile shows
+// (zoom.ts), null for the set's own box, absent until every option drew. `at`: the page its tiles draw, when it is not
+// the set's own (a set outside every page that changes nothing on the page it is listed on, or a hidden set found on
+// another page). `searching`: other pages are being tried; until they are, the tiles keep their own page and box.
+export type Settled = { zoom?: Crop | null; at?: string; searching?: boolean }
+// Per (set, lens values, window size), for the session.
+export const settled = shallowReactive<Record<string, Settled>>({})
 // What the canvas learned about the pages, and the last pan and zoom.
 export const session = {
   model: null as any[] | null,

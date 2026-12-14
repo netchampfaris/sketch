@@ -10,6 +10,7 @@ import { candidates, TRIES, type Demo } from './demo'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
+import { drawnOf, zoomOf } from './zoom'
 
 // What a tile's render takes beyond its page: every Dialog around the set open, the tag drawn on its own, or one demo value
 // other than the one the canvas draws with (demo.ts). `stuck`: nothing drew it, and its tiles say it needs its page.
@@ -118,6 +119,31 @@ export async function drawHidden(path: string, set: PageSet, render: Render, now
   // Its picks go under the page it draws on.
   set.scope = s.path
   return found.at
+}
+
+// An option of a set drawn on a page, or null once the canvas has closed or moved on.
+type DrawOption = (path: string, value: string) => Promise<Snap | null>
+
+// Where a set outside every page (App.vue) draws its tiles when its options change nothing on the page it is listed on:
+// the first of `paths` where they change something, the part of that page they show (zoom.ts), and its options'
+// drawings there, in `values` order. Null when no page does, 'closed' when the canvas closed or moved on mid-search.
+export async function drawElsewhere(paths: string[], values: string[], draw: DrawOption) {
+  for (const at of paths) {
+    const snaps: Snap[] = []
+    for (const value of values) {
+      const snap = await draw(at, value)
+      if (!snap) return 'closed' as const
+      snaps.push(snap)
+    }
+    const d = drawnOf(snaps)
+    if (!d) continue
+    // Its first option drawn again: what differs between the two moves by itself, and never counts.
+    const again = await draw(at, values[d.first])
+    if (!again) return 'closed' as const
+    const zoom = again.paint ? zoomOf(d.paints, again.paint) : null
+    if (zoom) return { at, zoom, snaps }
+  }
+  return null
 }
 
 async function ladder(
