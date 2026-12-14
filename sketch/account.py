@@ -130,15 +130,14 @@ def _variants_elsewhere(user: str, username: str) -> tuple[int, int]:
 	own_folder = sharing.folder(username)
 	variants = adopted = 0
 	for name in sharing.shared_with(user):
-		variants += sum(
-			1
-			for row in prototype_files.list_files(name)
-			if row["path"].startswith(own_folder) and row["path"].endswith(".vue")
-		)
-		adopted += sum(
-			1
-			for entry in editor_variants.read_registry(name).values()
-			if isinstance(entry, dict) and entry.get("author") == username
-		)
+		paths = [row["path"] for row in prototype_files.list_files(name)]
+		variants += sum(1 for path in paths if path.startswith(own_folder) and path.endswith(".vue"))
+		# Only a registry that exists: reading a missing one leaves its error in the response's messages.
+		if sharing.ADOPTED_FILE in paths:
+			adopted += sum(
+				1
+				for entry in editor_variants.read_registry(name).values()
+				if isinstance(entry, dict) and entry.get("author") == username
+			)
 
 	return variants + adopted, adopted

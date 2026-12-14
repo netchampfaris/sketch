@@ -93,6 +93,13 @@ class TestPreview(AccountCase):
 				},
 			)
 
+	def test_a_prototype_with_no_adopted_variants_leaves_no_message(self):
+		"""A missing registry is not an error the dialog should show."""
+		frappe.local.message_log = []
+		with set_user(self.mia):
+			self.assertEqual(api.delete_account_preview()["adopted_variants_elsewhere"], 0)
+		self.assertEqual(frappe.local.message_log, [])
+
 	def test_it_counts_what_goes_and_what_stays(self):
 		one = utils.make_prototype(self.mia, "d2t-da-one", files=APP)
 		two = utils.make_prototype(self.mia, "d2t-da-two", files=APP)
