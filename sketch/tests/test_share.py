@@ -920,6 +920,28 @@ class TestDeleteAndDefault(ShareCase):
 
 		self.assertEqual(self.tile_option(thread), "@d2tshoth/compact")
 
+	def test_threads_follow_an_adopted_variant_both_ways_between_trees(self):
+		"""`follow` itself: a tree that swaps the editor's file for the adopted one moves threads forward, and back."""
+		self.add_variant()
+		thread = self.tile_thread()
+		editor_path, adopted_path = self.folder + "compact.vue", "src/variants/adopted/compact.vue"
+		entry = {"author": "d2tshed", "default": True, "at": frappe.utils.now()}
+		blobs = {
+			"with-from": json.dumps({adopted_path: {**entry, "from": editor_path}}).encode(),
+			"without-from": json.dumps({adopted_path: entry}).encode(),
+		}
+		with_editor = {editor_path: "a"}
+		with_adopted = {adopted_path: "b", sharing.ADOPTED_FILE: "with-from"}
+		with patch.object(editor_variants.snapshots, "read_blob", side_effect=lambda _name, sha: blobs[sha]):
+			editor_variants.follow(self.doc.name, with_editor, with_adopted)
+			self.assertEqual(self.tile_option(thread), "adopted/compact")
+			editor_variants.follow(self.doc.name, with_adopted, with_editor)
+			self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+			# An adoption recorded before `from` existed never moved its threads, so nothing moves.
+			editor_variants.follow(self.doc.name, with_editor, {**with_adopted, sharing.ADOPTED_FILE: "without-from"})
+			self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
 	def test_make_default_copies_the_variant_into_the_owners_files_and_keeps_the_author(self):
 		self.add_variant()
 		with set_user(self.owner):
@@ -931,7 +953,7 @@ class TestDeleteAndDefault(ShareCase):
 		registry = json.loads(tree["src/variants/adopted.json"])
 		self.assertEqual(list(registry), ["src/variants/adopted/compact.vue"])
 		# `at` is when the owner adopted it: the editor's card says so until they next open the prototype.
-		self.assertEqual({k: v for k, v in registry["src/variants/adopted/compact.vue"].items() if k != "at"}, {"author": "d2tshed", "default": True})
+		self.assertEqual({k: v for k, v in registry["src/variants/adopted/compact.vue"].items() if k != "at"}, {"author": "d2tshed", "default": True, "from": "src/variants/@d2tshed/compact.vue"})
 		self.assertTrue(registry["src/variants/adopted/compact.vue"]["at"])
 		self.assertEqual(done["option"], "adopted/compact")
 		self.assertEqual(tree["src/pages/Home.vue"], HOME, "the page's source is not rewritten")
