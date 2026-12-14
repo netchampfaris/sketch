@@ -42,10 +42,10 @@ THEMES = ("light", "dark")
 #: The sidecar that says which tree the pictures are of.
 META = "meta.json"
 
-#: The most captures one account may queue per window. Each holds a long-queue
-#: worker for a browser run of up to `checkd.TIMEOUT`. An agent that commits
-#: every minute queues about ten in a window; an account with many cards that
-#: never mount used to queue one per card on every gallery read.
+#: The most captures one account may queue per 10-minute window. Each holds a
+#: long-queue worker for a browser run of up to `checkd.TIMEOUT`. An agent that
+#: commits every minute queues about ten in a window; an account with many
+#: cards that never mount used to queue one per card on every gallery read.
 CAPTURES_PER_ACCOUNT = 30
 CAPTURE_WINDOW = 600
 
@@ -216,7 +216,7 @@ def request_refresh(name: str) -> None:
 	every few seconds: a second request while the first is queued or running is
 	dropped.
 
-	Past `CAPTURES_PER_ACCOUNT` in a window the request is dropped, and the
+	Past `CAPTURES_PER_ACCOUNT` in a 10-minute window the request is dropped, and the
 	card stays as it is until a read in the next window asks again. A request
 	for a capture already queued costs nothing, so a polling gallery does not
 	use up the account's captures.

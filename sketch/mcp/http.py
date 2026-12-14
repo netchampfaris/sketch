@@ -257,7 +257,7 @@ def stop(response: Response) -> None:
 
 
 #: How many `auth_failed` rows one client, and the whole site, may write per
-#: window. A real client fails a few times while its person fixes the token; a
+#: 10-minute window. A real client fails a few times while its person fixes the token; a
 #: loop past these still gets its 401 and writes no row, so the table and the
 #: breakdown it feeds stay bounded.
 AUTH_FAILED_ROWS_PER_CLIENT = 20
