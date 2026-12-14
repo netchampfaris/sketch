@@ -261,7 +261,8 @@ class TestCapsInParallel(IntegrationTestCase):
 		self.assertTrue(all(isinstance(r, str) for r in results), results)
 		for owner, slugs in ((self.alice, ["zeta", "zz-new"]), (self.bob, ["alpha", "beta"])):
 			self.assertEqual(
-				frappe.get_all("Sketch Prototype", filters={"owner": owner}, pluck="slug", order_by="slug"), slugs
+				frappe.get_all("Sketch Prototype", filters={"owner": owner}, pluck="slug", order_by="slug"),
+				slugs,
 			)
 
 	def test_parallel_creates_by_one_owner_stop_at_the_cap(self):
@@ -274,7 +275,9 @@ class TestCapsInParallel(IntegrationTestCase):
 		self.assertEqual(sum(isinstance(r, str) for r in results), 2, results)
 		self.assertEqual(sum(isinstance(r, frappe.ValidationError) for r in results), 10, results)
 		self.assertNotIn("deadlock", frappe.as_json([str(r) for r in results]).lower())
-		self.assertEqual(frappe.db.count("Sketch Prototype", {"owner": self.alice}), prototype.MAX_PROTOTYPES_PER_USER)
+		self.assertEqual(
+			frappe.db.count("Sketch Prototype", {"owner": self.alice}), prototype.MAX_PROTOTYPES_PER_USER
+		)
 
 	def test_a_refused_create_leaves_no_row_whoever_catches_it(self):
 		with patch.object(prototype, "MAX_PROTOTYPES_PER_USER", 1), set_user(self.alice):
@@ -283,7 +286,9 @@ class TestCapsInParallel(IntegrationTestCase):
 				prototype.create("d2t two")
 			frappe.db.commit()
 
-		self.assertEqual(frappe.get_all("Sketch Prototype", filters={"owner": self.alice}, pluck="slug"), ["d2t-one"])
+		self.assertEqual(
+			frappe.get_all("Sketch Prototype", filters={"owner": self.alice}, pluck="slug"), ["d2t-one"]
+		)
 
 	def neighbours(self, tag):
 		"""Two Prototypes next to each other in the editor table's `prototype` index, with no editors yet."""
@@ -318,7 +323,9 @@ class TestCapsInParallel(IntegrationTestCase):
 		doc, _ = self.neighbours("c")
 		sharing.invite(doc, utils.username_of(self.invitees[0]))
 		with patch.object(sharing, "MAX_EDITORS", 3):
-			results = in_parallel(*((self.alice, self.invite(doc.name, invitee)) for invitee in self.invitees[1:]))
+			results = in_parallel(
+				*((self.alice, self.invite(doc.name, invitee)) for invitee in self.invitees[1:])
+			)
 
 		self.assertEqual(sum(r == doc.name for r in results), 2, results)
 		self.assertEqual(sum(isinstance(r, frappe.ValidationError) for r in results), 3, results)
