@@ -9,8 +9,8 @@
  * agent token. It opens the Settings dialog (`AppSettings.vue`) over the screen.
  *
  * The bar is a fixed h-12. Nothing in it depends on the session: the Avatar
- * keeps its size with no label and no image, and the name and the username
- * only appear inside the menu. So the bar reads the same signed out, loading
+ * keeps its size with no label and no image, and the name only appears in
+ * Settings. So the bar reads the same signed out, loading
  * and loaded, and it does not move on hover, on focus or on open.
  *
  * The theme rows are here because `useColorScheme` writes
@@ -61,7 +61,6 @@ const { colorScheme, setColorScheme } = useColorScheme()
 const route = useRoute()
 
 const fullName = computed(() => session.data?.full_name ?? '')
-const username = computed(() => session.data?.username ?? '')
 
 /**
  * Which side of the bar to draw, before the session read has answered.
@@ -122,11 +121,10 @@ const schemes: { label: string; value: ColorScheme; icon: string }[] = [
 ]
 
 /**
- * One group, so the username labels the whole menu.
+ * Profile and Theme lead the menu. Profile opens the Settings dialog on its Profile tab, the same `openSettings()` the
+ * gear uses.
  *
- * The label is a non-breaking space until the session answers. Menu.vue skips
- * an empty group label (`v-if="group.group && !group.hideLabel"`), so an empty
- * string would drop the h-7 row and the menu would jump when the name lands.
+ * The group has no header (`hideLabel`), like the two below it, so the menu opens straight on Profile.
  *
  * The group key is `options`. `{ group, items }` is a type error and renders
  * nothing (frappe-ui Menu/types.ts, `items?: never`).
@@ -134,8 +132,10 @@ const schemes: { label: string; value: ColorScheme; icon: string }[] = [
 const menu = computed<DropdownOptions>(() => [
   {
     key: 'account',
-    group: username.value ? '@' + username.value : ' ',
+    group: '',
+    hideLabel: true,
     options: [
+      { label: 'Profile', icon: 'lucide-user', onClick: () => openSettings('profile') },
       {
         label: 'Theme',
         icon: 'lucide-sun-moon',
