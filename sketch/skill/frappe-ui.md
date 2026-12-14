@@ -191,7 +191,7 @@ To undo or go back to an earlier state, call `list_versions` to find the sequenc
 
 ## 4. What you can import
 
-Ten specifiers resolve. Nothing else does, and a bare import of anything else
+Eleven specifiers resolve. Nothing else does, and a bare import of anything else
 fails to compile.
 
 | Specifier | Holds |
@@ -203,6 +203,7 @@ fails to compile.
 | `frappe-ui/editor` | rich text, TipTap based |
 | `frappe-ui/charts` | the chart family, ECharts based |
 | `frappe-ui/icons` | 8 hand-drawn Frappe icons that lucide has no match for |
+| `frappe-ui/experimental` | the CommandPalette family, and nothing else |
 | `dayjs` | dates. Same instance frappe-ui uses |
 | `@vueuse/core` | Vue composables. Same version frappe-ui uses |
 | `sketch:variants` | `Variants`, the switcher for design options |
@@ -222,8 +223,9 @@ icon, onClick }]"><Button icon="lucide-ellipsis" /></Dropdown>`.
 
 **Overlays.** `Dialog` with `v-model:open`, plus `title`, `message`, `icon`,
 `theme`, `size`, `actions`, `dismissible`. Each action's `onClick` receives
-`{ close }`. `bare` drops the chrome, for a command palette. `Popover` for
-arbitrary anchored content, slots `#trigger` and `#default`. `Tooltip` for a
+`{ close }`. `bare` drops the chrome. For a command palette, use `CommandPalette`
+from `frappe-ui/experimental`, not a bare `Dialog`. `Popover` for arbitrary
+anchored content, slots `#trigger` and `#default`. `Tooltip` for a
 hover hint only, never for anything clickable. `HoverCard` for a rich hover
 preview. `ContextMenu` for right-click.
 
@@ -315,6 +317,35 @@ for a comment box, `StarterKit` for the base. Chrome: `EditorFixedMenu`,
 `EditorBubbleMenu`, `EditorFloatingMenu`, `EditorDropZone`. Toolbars:
 `articleToolbar`, `commentToolbar`, `minimalToolbar`, `tableToolbar`.
 `format` is `'html' | 'json' | 'markdown'`.
+
+### `frappe-ui/experimental`
+
+Only the CommandPalette family: `CommandPalette`, `CommandPaletteInput`,
+`CommandPaletteList`, `CommandPaletteGroup`, `CommandPaletteItem`,
+`CommandPaletteEmpty`, `CommandPaletteFooter`. The palette owns the dialog, the
+query, the keyboard and the filter; you write the rows. Groups and items go
+inside `CommandPaletteList`, the only part that scrolls. The input, the empty
+state and the footer are its siblings.
+
+```vue
+<CommandPalette v-model:open="open" @select="run">
+  <CommandPaletteInput placeholder="Search commands" />
+  <CommandPaletteList>
+    <CommandPaletteGroup label="Pages">
+      <CommandPaletteItem :value="page">Inbox</CommandPaletteItem>
+    </CommandPaletteGroup>
+  </CommandPaletteList>
+  <CommandPaletteEmpty>No matches</CommandPaletteEmpty>
+  <CommandPaletteFooter><KeyboardShortcut combo="Enter" /> to run</CommandPaletteFooter>
+</CommandPalette>
+```
+
+It registers no shortcut. Add it yourself with `useKeyboardShortcut({ combo:
+'Mod+K', allowInInput: true, handler: () => (open.value = true) })`. Items
+filter on the text they render; `keywords` adds aliases. A pick closes the
+palette; call `event.preventDefault()` in `select` to keep it open. The API is
+unstable and can change in any release. Full docs:
+https://ui.frappe.io/docs/experimental/commandpalette
 
 ### `dayjs`
 
@@ -841,9 +872,9 @@ away. A wrong type is silent. A syntax error is fatal.
 **There is no `localStorage` that lasts.** It works for the page and is gone
 on reload. The theme is the exception: `useColorScheme` saves it. See rule 10.
 
-**There is no `frappe-ui/experimental`.** `Accordion`, `Calendar`,
-`FloatingWindow`, `MultiEmailInput`, `Stepper` and `CodeEditor` are not
-available.
+**`frappe-ui/experimental` holds only the CommandPalette family.**
+`Accordion`, `Calendar`, `FloatingWindow`, `MultiEmailInput`, `Stepper` and
+`CodeEditor` are not available.
 
 ## 9. Adding a variant to someone else's prototype
 
