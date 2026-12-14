@@ -222,7 +222,7 @@ def move(name: str, moves: dict, prompt: str):
 	# Whatever is pending on these files is filed first, under its author's name.
 	versions.commit_before(doc, frappe._("Changes before variants moved"), list(moves))
 	prototype_files.move_files(name, moves)
-	kept["moves"].append(dict(moves))
+	kept["steps"].append(("move", dict(moves)))
 	for old in moves:
 		kept["times"].setdefault(old, times.get(old))
 	for old, new in moves.items():
@@ -280,24 +280,16 @@ def _keep(name: str) -> dict:
 		frappe.db.before_rollback.add(_put_back_all)
 		frappe.db.after_commit.add(_drop_kept)
 	if name not in kept:
-		kept[name] = {
-			"seen": _read_bytes(variant_order.state_path(name)),
-			"moves": [],
-			"files": {},
-			"times": {},
-		}
+		kept[name] = {"seen": _read_bytes(variant_order.state_path(name)), "steps": [], "times": {}}
 	return kept[name]
 
 
 def _keep_files(name: str, kept: dict, paths) -> None:
 	root = prototype_files.prototype_dir(name)
 	for path in paths:
-		if path not in kept["files"]:
-			absolute = os.path.join(root, path)
-			kept["files"][path] = _read_bytes(absolute)
-			kept["times"].setdefault(
-				path, os.stat(absolute).st_mtime_ns if os.path.isfile(absolute) else None
-			)
+		absolute = os.path.join(root, path)
+		kept["steps"].append(("file", path, _read_bytes(absolute)))
+		kept["times"].setdefault(path, os.stat(absolute).st_mtime_ns if os.path.isfile(absolute) else None)
 
 
 def _drop_kept() -> None:
@@ -322,21 +314,12 @@ def _put_back(name: str, state: dict) -> None:
 	try:
 		root = prototype_files.prototype_dir(name)
 		if os.path.isdir(root):
-			# A relinked file first: it may be a moved one, at its new path.
-			for path, data in state["files"].items():
-				absolute = os.path.join(root, path)
-				if data is None:
-					if os.path.isfile(absolute):
-						os.remove(absolute)
+			# Last step first: a relinked file may be a moved one, at its new path.
+			for step in reversed(state["steps"]):
+				if step[0] == "file":
+					_put_file(root, step[1], step[2])
 				else:
-					snapshots._write_atomic(absolute, data)
-			for moves in reversed(state["moves"]):
-				for old, new in moves.items():
-					source, target = os.path.join(root, new), os.path.join(root, old)
-					if os.path.isfile(source) and not os.path.lexists(target):
-						os.makedirs(os.path.dirname(target), exist_ok=True)
-						os.replace(source, target)
-						prototype_files._prune_empty_dirs(name, os.path.dirname(source))
+					_unmove(name, root, step[1])
 			for path, at in state["times"].items():
 				if at is not None and os.path.isfile(os.path.join(root, path)):
 					os.utime(os.path.join(root, path), ns=(at, at))
@@ -352,6 +335,24 @@ def _put_back(name: str, state: dict) -> None:
 		frappe.logger("sketch").error(
 			f"could not put back the variants of {name} after a rollback", exc_info=True
 		)
+
+
+def _put_file(root: str, path: str, data) -> None:
+	absolute = os.path.join(root, path)
+	if data is None:
+		if os.path.isfile(absolute):
+			os.remove(absolute)
+	else:
+		snapshots._write_atomic(absolute, data)
+
+
+def _unmove(name: str, root: str, moves: dict) -> None:
+	for old, new in moves.items():
+		source, target = os.path.join(root, new), os.path.join(root, old)
+		if os.path.isfile(source) and not os.path.lexists(target):
+			os.makedirs(os.path.dirname(target), exist_ok=True)
+			os.replace(source, target)
+			prototype_files._prune_empty_dirs(name, os.path.dirname(source))
 
 
 def _read_bytes(path: str):

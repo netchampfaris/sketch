@@ -421,6 +421,11 @@ class TestTheNextHolder(FolderCase):
 			frappe.get_all(badges.STAMP, filters={"path": ["like", "src/variants/@d2tvfgone/compact%"]})
 		)
 
+	def test_forgetting_a_folder_leaves_a_lookalike_username_alone(self):
+		badges.stamp(self.doc.name, "src/variants/@d2tvf-gone/compact.vue")
+		badges.forget_folder(sharing.folder("d2tvf_gone"))
+		self.assertTrue(frappe.db.exists(badges.STAMP, {"path": "src/variants/@d2tvf-gone/compact.vue"}))
+
 	def test_the_new_holders_own_file_of_the_same_name_is_theirs_on_undo_and_restore(self):
 		add(self.doc, "d2tvfgone", {"compact.vue": variant("Compact")})
 		with set_user(self.host):

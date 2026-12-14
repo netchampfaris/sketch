@@ -105,8 +105,15 @@ def moved(name: str, old: str, new: str) -> None:
 def forget_folder(root: str) -> None:
 	"""A deleted or merged person's folder `root` is forgotten: no stamp or seen row of a file in it stays for the next holder."""
 	option = root[len("src/variants/") :]
-	frappe.db.delete(STAMP, {"path": ["like", f"{root}%"]})
-	frappe.db.delete(SEEN, {"kind": "Variant", "item": ["like", f"{option}%"]})
+	# LIKE narrows the rows; `_` in it matches any character, so the match is made here.
+	stamps = frappe.get_all(STAMP, filters={"path": ["like", f"{root}%"]}, fields=["name", "path"])
+	for row in stamps:
+		if row.path.startswith(root):
+			frappe.db.delete(STAMP, row.name)
+	seen = frappe.get_all(SEEN, filters={"kind": "Variant", "item": ["like", f"{option}%"]}, fields=["name", "item"])
+	for row in seen:
+		if row.item.startswith(option):
+			frappe.db.delete(SEEN, row.name)
 
 
 # -------------------------------------------------------------------- reading
