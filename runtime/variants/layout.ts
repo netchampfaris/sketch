@@ -62,7 +62,7 @@ export const refOf = (s: PageSet) => idOf(s.drawn.at, s.drawn.key)
 export function asDrawn(set: PageSet, s: Settled | undefined): PageSet {
   if (!set.hidden || !s?.how) return set
   const drawn = s.drawn ?? set.drawn
-  return { ...set, drawn, meta: s.meta ?? set.meta, scope: s.at ? drawn.at : set.scope, hidden: { ...set.hidden, how: s.how } }
+  return { ...set, drawn, meta: 'meta' in s ? (s.meta ?? null) : set.meta, scope: s.at ? drawn.at : set.scope, hidden: { ...set.hidden, how: s.how } }
 }
 export type TileBox = {
   id: string
