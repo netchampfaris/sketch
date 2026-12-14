@@ -11,10 +11,6 @@ later than 1000ms after the render started. What a render leaves running when it
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 """
 
-import json
-import os
-import unittest
-
 from frappe.tests import IntegrationTestCase
 
 from sketch.tests import utils
