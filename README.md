@@ -48,12 +48,12 @@ Real frappe-ui components and tokens, rendered in the browser and reloaded on ev
 <br>
 
 **Variants and canvas**<br>
-Ask for several options of one component and see them side by side on a canvas, then keep the one you like.
+Ask for several options of one component, branch more from the one you like, and see the whole tree side by side on a canvas.
 
 <div align="center">
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/images/canvas-dark.webp">
-    <img alt="Three options of a deal card on the canvas" src=".github/images/canvas-light.webp">
+    <img alt="A tree of deal card options on the canvas, with Compact and Owner first branching into more options" src=".github/images/canvas-light.webp">
 </picture>
 </div>
 
