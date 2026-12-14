@@ -167,7 +167,7 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
     const cacheOf = (o: Opt) => setOptionId(p.path, set.key, o.value, at)
     const zoom = ctx.zoomOf(set.options.map(cacheOf)) ?? undefined
     return set.options.map((o, i) => ({
-      id: `${p.path}|v|${set.key}|${o.value}`,
+      id: setOptionId(p.path, set.key, o.value),
       cacheId: cacheOf(o),
       ...base(p),
       caption: o.label,
