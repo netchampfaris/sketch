@@ -73,6 +73,16 @@ class TestPasswordLogin(IntegrationTestCase):
 
 		self.assertEqual(self.settings()["disable_user_pass_login"], 1)
 
+	def test_a_later_save_of_the_enabled_key_leaves_the_admins_choice(self):
+		"""A new client secret is no reason to turn password login off again after an admin turned it on."""
+		self.enable_github()
+		frappe.db.set_single_value(SS, "disable_user_pass_login", 0)
+		key = frappe.get_doc("Social Login Key", install.GITHUB_LOGIN_KEY)
+		key.client_secret = "d2t-rotated"
+		key.save(ignore_permissions=True)
+
+		self.assertEqual(self.settings()["disable_user_pass_login"], 0)
+
 	def test_turning_github_off_leaves_password_login_off(self):
 		self.enable_github()
 		key = frappe.get_doc("Social Login Key", install.GITHUB_LOGIN_KEY)

@@ -135,12 +135,17 @@ def github_login_enabled() -> bool:
 
 
 def github_key_changed(doc, method=None) -> None:
-	"""The `Social Login Key.on_update` hook: password login goes off once GitHub is enabled.
+	"""The `Social Login Key.on_update` hook: password login goes off the moment GitHub is enabled.
 
-	Turning the key off later leaves password login off too: opening it again is
-	the admin's call, never a side effect.
+	Only that moment. A later save of the enabled key (a new client secret) leaves the
+	login settings as the admin set them. Turning the key off later leaves password
+	login off too: opening it again is the admin's call, never a side effect.
 	"""
-	if doc.social_login_provider == "GitHub" and doc.enable_social_login:
+	if (
+		doc.social_login_provider == "GitHub"
+		and doc.enable_social_login
+		and doc.has_value_changed("enable_social_login")
+	):
 		# The key's own save commits this with it.
 		turn_off_password_login()
 
