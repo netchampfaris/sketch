@@ -2,7 +2,7 @@
 import { nextTick, ref } from 'vue'
 import { FormControl } from 'frappe-ui'
 import ScreenTiles from './ScreenTiles.vue'
-import { enter } from './enter'
+import { enter } from '../../enter'
 import { SCREEN_KINDS, type Brief } from '../../newPrompt'
 
 /** Pick any number of screen kinds, each as a drawing. */

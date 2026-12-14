@@ -11,7 +11,7 @@
 import { computed, ref, watch } from 'vue'
 import { Avatar, Button, FileUploadHandler, Spinner, TextInput, Tooltip, call, toast } from 'frappe-ui'
 import { errorText, session } from '../store'
-import { enter } from './newPrototype/enter'
+import { enter } from '../enter'
 
 /** The same limits and words as `sketch/profile.py`. */
 const NAME_MAX_LENGTH = 80
