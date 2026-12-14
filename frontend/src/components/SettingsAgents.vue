@@ -12,7 +12,7 @@
  * The token is never in a field. It appears once, inside the prompt, and only when the prompt is open; even then it
  * reads as bullets until the person asks to see it.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button, SettingsRow, dialog, toast, useCall } from 'frappe-ui'
 import AgentLogo from './AgentLogo.vue'
 import { agents as agentLogos } from '../agents'
@@ -52,6 +52,19 @@ const maskedToken = computed(() => '•'.repeat(token.value.length))
 const rows = computed(() =>
   connectedAgents.value.map((row) => ({ ...row, svg: row.logo ? agentLogos[row.logo].logo : '' })),
 )
+
+/**
+ * With an agent connected, setup is a second-time task, so it folds behind "Add an agent" and starts folded each time
+ * the panel opens. First use keeps it open, with no button: setting up is the only thing to do there. An agent that
+ * arrives while First use shows (the poll) leaves it open, so the person who just pasted the prompt keeps it.
+ */
+const addOpen = ref(false)
+const setupShown = computed(() => !rows.value.length || addOpen.value)
+/** True while the panel shows First use from loaded data, not merely before the first answer arrives. */
+const firstUse = computed(() => Boolean(agentToken.data ?? session.data) && !rows.value.length)
+watch(firstUse, (now, before) => {
+  if (before && !now && rows.value.length) addOpen.value = true
+})
 
 const liveSummary = computed(() => {
   const count = rows.value.length
@@ -142,9 +155,28 @@ function askToRegenerate(): void {
          each time. -->
     <span class="sr-only" role="status">{{ liveSummary }}</span>
 
-    <div class="mt-3">
-      <h3 class="text-base-medium text-ink-gray-8">Connect an agent</h3>
-      <p class="mt-1 text-p-base text-ink-gray-6">
+    <Button
+      v-if="rows.length"
+      aria-controls="settings-connect"
+      :aria-expanded="addOpen"
+      class="-ml-2 mt-1"
+      theme="gray"
+      variant="ghost"
+      @click="addOpen = !addOpen"
+    >
+      <span class="text-p-sm text-ink-gray-6">Add an agent</span>
+      <template #suffix>
+        <span
+          aria-hidden="true"
+          class="size-3.5 text-ink-gray-6"
+          :class="addOpen ? 'lucide-chevron-up' : 'lucide-chevron-down'"
+        />
+      </template>
+    </Button>
+
+    <div v-if="setupShown" id="settings-connect" class="mt-3">
+      <h3 v-if="!rows.length" class="text-base-medium text-ink-gray-8">Connect an agent</h3>
+      <p class="text-p-base text-ink-gray-6" :class="{ 'mt-1': !rows.length }">
         Paste this prompt into your agent session. The agent sets Sketch up by itself.
       </p>
       <div class="mt-4 flex flex-wrap items-center gap-2">
