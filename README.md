@@ -6,7 +6,7 @@ Sketch has no editor and no agent panel. You connect the agent you already use,
 ask it to build something, and the prototype renders in the browser with real
 frappe-ui components and real design tokens. Not a mock, not an image.
 
-A Frappe app. Live at [sketch.netchamp.dev](https://sketch.netchamp.dev).
+A Frappe app. Live at [sketch.frappe.io](https://sketch.frappe.io).
 
 ## How it works
 
@@ -27,7 +27,7 @@ One command for Claude Code:
 
 ```bash
 claude mcp add --transport http --scope user sketch \
-  https://sketch.netchamp.dev/mcp \
+  https://sketch.frappe.io/mcp \
   --header "Authorization: Bearer <your-token>"
 ```
 
