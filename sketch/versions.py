@@ -444,8 +444,6 @@ def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) 
 	checks the quota, and an undo writes files back too: without this a delete, a
 	new file and an undo would take a folder past its cap.
 	"""
-	from sketch import sharing
-
 	by_editor: dict[str, list[dict]] = {}
 	for path, content in files.items():
 		editor = sharing.author_of_path(path)
@@ -455,21 +453,7 @@ def _check_editor_folders(name: str, files: dict[str, str], removed: list[str]) 
 	me = sharing.username_of(frappe.session.user)
 	for editor, entries in by_editor.items():
 		gone = [path for path in removed if sharing.author_of_path(path) == editor]
-		if editor == me:
-			sharing.check_quota(name, editor, entries, gone)
-			continue
-
-		try:
-			sharing.check_quota(name, editor, entries, gone)
-		except frappe.ValidationError:
-			# The quota names "your folder"; here it is somebody else's.
-			frappe.clear_last_message()
-			frappe.throw(
-				frappe._(
-					"This undo would put {0}'s folder past its {1} files or {2} KB. Delete some of their files, then undo again."
-				).format(editor, sharing.MAX_EDITOR_FILES, sharing.MAX_EDITOR_BYTES // 1000),
-				frappe.ValidationError,
-			)
+		sharing.check_quota(name, editor, entries, gone, yours=editor == me)
 
 
 def prune(doc, sequence: int, dry_run: bool = False) -> dict:

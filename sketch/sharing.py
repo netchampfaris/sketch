@@ -342,10 +342,12 @@ def check_paths(username: str, paths: list[str]) -> None:
 			frappe.throw(frappe._("Path must not contain a null byte"), frappe.ValidationError)
 
 
-def check_quota(name: str, username: str, entries: list[dict], removed=()) -> None:
+def check_quota(name: str, username: str, entries: list[dict], removed=(), yours: bool = True) -> None:
 	"""One editor's folder holds a few small files.
 
 	`entries` are {"path", "content"} about to be written, `removed` paths about to be deleted in the same step.
+	`yours` is False when someone else's step writes into the folder (the owner's undo), and the
+	refusal then names whose folder it is.
 	"""
 	from sketch import prototype_files
 
@@ -360,7 +362,17 @@ def check_quota(name: str, username: str, entries: list[dict], removed=()) -> No
 		if isinstance(content, str):
 			sizes[normal(entry.get("path"))] = len(content.encode("utf-8"))
 
-	if len(sizes) > MAX_EDITOR_FILES:
+	files_over = len(sizes) > MAX_EDITOR_FILES
+	bytes_over = sum(sizes.values()) > MAX_EDITOR_BYTES
+	if not yours and (files_over or bytes_over):
+		frappe.throw(
+			frappe._(
+				"This undo would put {0}'s folder past its {1} files or {2} KB. Delete some of their files, then undo again."
+			).format(username, MAX_EDITOR_FILES, MAX_EDITOR_BYTES // 1000),
+			frappe.ValidationError,
+		)
+
+	if files_over:
 		frappe.throw(
 			frappe._("Your folder holds at most {0} files. Delete one before you add another.").format(
 				MAX_EDITOR_FILES
@@ -368,7 +380,7 @@ def check_quota(name: str, username: str, entries: list[dict], removed=()) -> No
 			frappe.ValidationError,
 		)
 
-	if sum(sizes.values()) > MAX_EDITOR_BYTES:
+	if bytes_over:
 		frappe.throw(
 			frappe._("Your folder holds at most {0} KB.").format(MAX_EDITOR_BYTES // 1000),
 			frappe.ValidationError,
