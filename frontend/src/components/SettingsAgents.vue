@@ -179,11 +179,6 @@ function askToRegenerate(): void {
           @click="revealed = !revealed"
         />
       </div>
-      <!-- Paste the prompt into claude.ai and the model says it cannot add an MCP server, so one sentence explains why
-           without leaving the panel. -->
-      <p class="mt-3 text-p-sm text-ink-gray-5">
-        A claude.ai custom connector cannot reach Sketch. It sends a URL only, with no Authorization header.
-      </p>
     </div>
 
     <div class="mt-6 border-t border-outline-gray-1">

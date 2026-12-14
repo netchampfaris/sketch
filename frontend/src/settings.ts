@@ -1,7 +1,7 @@
 /**
  * Settings is a dialog over whatever screen is open (`AppSettings.vue`), not a page.
  *
- * The gear in the top bar opens it, on Agents: the token is what a person comes back for. A link to
+ * The gear in the top bar opens it on Profile, and so does a plain `/settings`. A link to
  * `/settings?tab=<panel>` opens it too, over the gallery, so the address the MCP server and About send people to still
  * works (`router.ts`, the `/settings` route).
  */
@@ -26,7 +26,7 @@ export const SETTINGS_PANELS: SettingsPanelInfo[] = [
   { value: 'agents', title: 'Agents', icon: 'lucide-plug', group: 'Sketch' },
 ]
 
-export const DEFAULT_SETTINGS_TAB: SettingsTab = 'agents'
+export const DEFAULT_SETTINGS_TAB: SettingsTab = 'profile'
 
 export const settingsOpen = ref(false)
 export const settingsTab = ref<SettingsTab>(DEFAULT_SETTINGS_TAB)
