@@ -22,7 +22,7 @@ import { MIN_ZOOM, usePanZoom } from './panzoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Snap } from './snapshot'
 import { drawnOf, sameOwn, zoomOf } from './zoom'
-import { candidates, demoOf, demoText, TRIES, type Demo } from './demo'
+import { candidates, demoOf, demoText, TRIES, type Demo, type Now } from './demo'
 import {
   belongsTo,
   closeCanvas,
@@ -55,7 +55,7 @@ const appStates = computed(() => Object.values(states).filter((s) => s.path === 
 const lens = () => Object.fromEntries(appStates.value.map((s) => [idOf(s.path, s.key), stateOf(s)]))
 const lensStr = computed(() => Object.values(lens()).join('+'))
 // The value a demo state has as the canvas draws: an app-wide one's from the lens, a page's own its first.
-const now = (id: string, options: string[]) => lens()[id] ?? options[0]
+const now: Now = (id, options) => lens()[id] ?? options[0]
 const keyOf = (cacheId: string) => `${cacheId}|${lensStr.value}|${win.w}x${win.h}`
 
 const model = shallowRef<PageModel[] | null>(null)

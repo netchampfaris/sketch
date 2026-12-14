@@ -6,7 +6,7 @@ import type { Component } from 'vue'
 import type { Router } from 'vue-router'
 import type { PageModel, PageSet } from './layout'
 import type { RegInfo, Snap } from './snapshot'
-import { candidates, TRIES, type Demo } from './demo'
+import { candidates, TRIES, type Demo, type Now } from './demo'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
@@ -102,7 +102,7 @@ export async function listUndrawn(pages: PageModel[], snaps: Snap[], router: Rou
 // drew yet), that page with every dialog around the set open, its tag on its own, then its page under another demo value
 // (a guest-only view, under Role: Guest), there or on another page that reaches its file. Nothing works: its tiles say so.
 // `now`: the value each demo state has as the canvas draws. Returns the page it draws on when that is another page.
-export async function drawHidden(path: string, set: PageSet, render: Render, now: (id: string, options: string[]) => string) {
+export async function drawHidden(path: string, set: PageSet, render: Render, now: Now) {
   const hidden = set.hidden!
   const found = await ladder(path, hidden, render, (s) => rowOf(s) === set.tag, now)
   // Closed mid-search: the next canvas searches again.
@@ -151,7 +151,7 @@ async function ladder(
   hidden: NonNullable<PageSet['hidden']>,
   render: Render,
   match: (s: RegInfo['sets'][number]) => boolean,
-  now?: (id: string, options: string[]) => string,
+  now?: Now,
 ) {
   type Found = { how: How; snap: Snap; sets: RegInfo['sets']; at: string }
   const draw = async (at: string, how: How): Promise<Found | 'closed' | Snap> => {

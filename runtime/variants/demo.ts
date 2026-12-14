@@ -10,6 +10,9 @@ import type { RegInfo } from './snapshot'
 // One demo value a set's tiles draw under: the state's id (state.ts idOf), its label as declared, and the value.
 export type Demo = { id: string; label: string; value: string }
 
+// The value a demo state has as the canvas draws, by its id and options.
+export type Now = (id: string, options: string[]) => string
+
 // The most renders a set spends on looking: sets that already differ spend none.
 export const TRIES = 6
 
@@ -20,7 +23,7 @@ export const demoOf = shallowReactive<Record<string, Demo | null>>({})
 // What to try, in order: the app-wide states (View as, Role, Data) as declared, then the page's own. One state changed at
 // a time, its values in their declared order, skipping the one it has now (`now`). A component state (`of`) is not a
 // demo value of the page.
-export function candidates(states: RegInfo['states'], now: (id: string, options: string[]) => string): Demo[] {
+export function candidates(states: RegInfo['states'], now: Now): Demo[] {
   const seen = new Set<string>()
   const list = states.filter((s) => {
     const id = idOf(s.path, s.key)
