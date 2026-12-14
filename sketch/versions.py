@@ -48,6 +48,9 @@ MADE_DEFAULT = "Made Default"
 KEPT_ONLY = "Kept Only"
 DELETED_VARIANT = "Deleted Variant"
 DELETED_OPTION = "Deleted Option"
+#: Not an action anyone undoes: a person's variant folder moved when they were deleted or merged
+#: (`sketch.variant_folders.move`), so a restore can find where their files went.
+MOVED_FOLDER = "Moved Folder"
 
 #: Versions saved before `action` existed say what they did in the prompt only.
 #: Each pattern's group is the option's label. Straight quotes are what versions
@@ -356,10 +359,11 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 	target = _manifest_of(doc.name, sequence)
 	if dry_run:
 		current = snapshots.manifest(doc.name)
-		kept = count_newer_editor_files(current, target)
-		restored, _moved = variant_folders.rehome(
+		restored, rehomed = variant_folders.rehome(
 			doc.name, keep_newer_editor_files(current, target), current, sequence
 		)
+		# A moved file the restore writes into is not one it left alone.
+		kept = count_newer_editor_files(current, {**target, **dict.fromkeys(rehomed.values())})
 		changes = diff(current, restored)
 		return {"sequence": sequence, "changes": changes, **_counts(changes), "kept_editor_files": kept}
 
@@ -369,9 +373,10 @@ def restore(doc, sequence: int, dry_run: bool = False, source: str = "App") -> d
 
 	# Stored now, so the tree being replaced can always be put back.
 	current = snapshots.capture(doc.name)
-	kept = count_newer_editor_files(current, target)
-	# A deleted person's variants come back in a folder of their own, never under a username that is free.
-	target, moved = variant_folders.rehome(doc.name, keep_newer_editor_files(current, target), current, sequence)
+	# A file whose folder moved since (its person was deleted or merged) comes back where the move put it.
+	restored, moved = variant_folders.rehome(doc.name, keep_newer_editor_files(current, target), current, sequence)
+	kept = count_newer_editor_files(current, {**target, **dict.fromkeys(moved.values())})
+	target = restored
 	if kept or moved:
 		_check_restored_tree(doc.name, target, current, kept)
 	changes = diff(current, target)
@@ -462,8 +467,8 @@ def undo(doc, sequence: int, prompt: str, by: str | None = None, only: list[str]
 	from sketch import variant_folders
 
 	if variant_folders.cannot_come_back(doc.name, list(back), sequence - 1):
-		# The file's folder moved when its person was deleted, and the username may be someone else's now.
-		frappe.throw(frappe._("its author's account was deleted since, so it can't come back here."), frappe.ValidationError)
+		# The file's folder moved when its person was deleted or merged, and the username may be someone else's now.
+		frappe.throw(frappe._("its variant moved to another folder since, so it can't come back here."), frappe.ValidationError)
 	_check_editor_folders(doc.name, back, [path for path in paths if path not in before and path in current])
 	commit_before(doc, "Changes before an undo", paths, by)
 	for path in paths:

@@ -82,6 +82,9 @@ def forget(name: str, paths) -> None:
 	for path in known:
 		state["files"].pop(path, None)
 		state["files_at"].pop(path, None)
+		if path.endswith(".vue") and editor_variants.is_variant_path(path):
+			# A new variant of the same name goes last, not where the old one was.
+			state["extras"].pop(editor_variants.option_of(path), None)
 	if known:
 		_write(name, state)
 
@@ -194,6 +197,11 @@ def _read_version(name: str, state: dict, sequence: int, manifest: dict, filed: 
 		**{p: sha for p, sha in was.items() if p in now},
 		**{p: now[p] for p in filed if p in now},
 	}
+
+
+def state_path(name: str) -> str:
+	"""Where `first-seen.json` is kept."""
+	return _path(name)
 
 
 def _path(name: str) -> str:

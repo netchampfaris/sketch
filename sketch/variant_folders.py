@@ -24,7 +24,7 @@ file the folder ever held is forgotten (`variant_order.forget`), so a later hold
 username is not taken for the old person (`sharing.stale`).
 
 A restore or an undo of a version from before a move would bring a file back under the
-old folder. `rehome` puts it where the move put that folder instead (`moves_since`).
+old folder. `rehome` puts it where the move put that folder instead (`_moves_since`).
 """
 
 import os
@@ -37,6 +37,7 @@ from sketch import (
 	editor_variants,
 	prototype_files,
 	sharing,
+	snapshots,
 	variant_branches,
 	variant_order,
 	versions,
@@ -61,6 +62,9 @@ def holding(username: str) -> list[str]:
 
 def move_out(username: str) -> list[str]:
 	"""Move a deleted person's folder in every Prototype to a `-deleted-<n>` folder. Returns the Prototypes changed."""
+	if not username:
+		return []
+
 	changed, root = [], sharing.folder(username)
 	for name in holding(username):
 		into = sharing.folder(free_folder(name))
@@ -72,10 +76,22 @@ def move_out(username: str) -> list[str]:
 	return changed
 
 
-def move_to(old: str, new: str) -> list[str]:
-	"""Move the folder of `old` to the folder of `new` in every Prototype, after a merge. Returns the Prototypes changed."""
-	changed, root, there = [], sharing.folder(old), sharing.folder(new)
-	for name in holding(old):
+def move_to(old: str, user: str) -> list[str]:
+	"""Move the folder of `old` to the folder of `user` in every Prototype, after a merge. Returns the Prototypes changed.
+
+	`user` gets a username only when a folder moves to it (`user_hooks.ensure_username`).
+	The old folder is forgotten either way, as for a delete.
+	"""
+	from sketch import user_hooks
+
+	if not old:
+		return []
+
+	changed, root = [], sharing.folder(old)
+	held = holding(old)
+	new = held and (frappe.db.get_value("User", user, "username") or user_hooks.ensure_username(user))
+	there = sharing.folder(new) if new else ""
+	for name in held:
 		paths = _paths(name)
 		theirs = [p for p in paths if p.startswith(root)]
 		taken = {p for p in paths if p.startswith(there)}
@@ -92,8 +108,9 @@ def move_to(old: str, new: str) -> list[str]:
 
 
 def _forget(root: str) -> None:
-	"""Forget every file `root` ever held, in every Prototype: the ones that moved, and the ones adopted or deleted before."""
+	"""Forget every file under folder `root` in every Prototype: a deleted or merged person's, moved or not."""
 	for name in variant_order.naming(root):
+		_keep(name)
 		variant_order.forget(name, [path for path in variant_order.first_held(name) if path.startswith(root)])
 
 
@@ -132,6 +149,7 @@ def move_left_behind(name: str) -> list:
 		version = move(name, moves, frappe._("Kept a deleted person's variants as suggestions"))
 		if version:
 			made.append(version)
+		_keep(name)
 		variant_order.forget(name, [path for path in files if path not in on_disk])
 
 	return made
@@ -185,29 +203,24 @@ def _rebase(path: str, root: str, into: str) -> str:
 def move(name: str, moves: dict, prompt: str):
 	"""Move files ({old path: new path}) as one version, with everything that points at them. Returns the version.
 
-	The files are deleted before they are written, so the tree never holds both
-	copies and no quota counts a file twice. A write the quotas refuse puts them back
-	and raises. The Prototype's "Updated" time stays: its owner changed nothing.
+	A rename (`prototype_files.move_files`): no quota counts a file twice or refuses
+	it. Each file keeps its modified time, and so does a file whose branch link is
+	relinked, so the Prototype's "Updated" time stays: its owner changed nothing. One
+	file gets a nanosecond more than the newest, so an open Viewer and the thumbnail
+	still see a change (`prototype_files.revision`). A rollback of the transaction puts
+	the files back (`_keep`). The version is marked `versions.MOVED_FOLDER`, so a
+	restore finds where the files went (`rehome`).
 	"""
 	if not moves:
 		return None
 
 	doc = frappe.get_doc(PROTOTYPE, name)
 	versions.lock(name)
-	updated = frappe.db.get_value(PROTOTYPE, name, "tree_modified")
+	_keep(name)
+	times = prototype_files.file_times(name)
 	# Whatever is pending on these files is filed first, under its author's name.
 	versions.commit_before(doc, frappe._("Changes before variants moved"), list(moves))
-	sources = {f["path"]: f["content"] for f in prototype_files.read_files(name, list(moves))}
-	for old in moves:
-		prototype_files.delete_file(name, old)
-	try:
-		prototype_files.write_files(
-			name, [{"path": new, "content": sources[old]} for old, new in moves.items()]
-		)
-	except Exception:
-		prototype_files.write_files(name, [{"path": old, "content": sources[old]} for old in moves])
-		raise
-
+	prototype_files.move_files(name, moves)
 	for old, new in moves.items():
 		versions.note(name, old, versions.DELETED)
 		versions.note(name, new, versions.ADDED)
@@ -220,10 +233,107 @@ def move(name: str, moves: dict, prompt: str):
 			if meta:
 				variant_branches.write(name, variant_branches.when_renamed(name, was, now, meta))
 
-	version = versions.commit(doc, prompt, source="App")
+	_keep_times(name, times, moves)
+	version = versions.commit(doc, prompt, source="App", action=versions.MOVED_FOLDER)
 	variant_order.moved(name, moves)
-	frappe.db.set_value(PROTOTYPE, name, "tree_modified", updated, update_modified=False)
 	return version
+
+
+def _keep_times(name: str, times: dict, moves: dict) -> None:
+	"""Every file keeps the time it had before the move; one moved file gets a nanosecond more than the newest."""
+	root = prototype_files.prototype_dir(name)
+	for path, at in times.items():
+		absolute = os.path.join(root, moves.get(path, path))
+		if os.path.isfile(absolute):
+			os.utime(absolute, ns=(at, at))
+	if times:
+		newest = max(times.values()) + 1
+		os.utime(os.path.join(root, min(moves.values())), ns=(newest, newest))
+	prototype_files.sync_tree_modified(name)
+
+
+# -------------------------------------------------------------------- rollback
+
+_KEPT = "sketch_variant_folders_kept"
+
+
+def _keep(name: str) -> None:
+	"""Note a Prototype's files and `first-seen.json` before a move changes them, once per transaction.
+
+	The files are on disk, outside the transaction: a rollback (a merge core refused,
+	a later Prototype that failed, the patch's savepoint) would leave them moved with
+	no version that says so. `_put_back_all` puts them back.
+	"""
+	kept = getattr(frappe.local, _KEPT, None)
+	if kept is None:
+		kept = {}
+		setattr(frappe.local, _KEPT, kept)
+		frappe.db.after_rollback.add(_put_back_all)
+		frappe.db.after_commit.add(_drop_kept)
+	if name not in kept:
+		kept[name] = {
+			"tree": prototype_files.read_tree(name),
+			"times": prototype_files.file_times(name),
+			"seen": _read_bytes(variant_order.state_path(name)),
+		}
+
+
+def _drop_kept() -> None:
+	setattr(frappe.local, _KEPT, None)
+
+
+def _put_back_all() -> None:
+	kept = getattr(frappe.local, _KEPT, None) or {}
+	_drop_kept()
+	for name, state in kept.items():
+		_put_back(name, state)
+
+
+def put_back(name: str) -> None:
+	"""Put one Prototype's files back as `_keep` noted them: a savepoint for it rolled back."""
+	kept = getattr(frappe.local, _KEPT, None) or {}
+	if name in kept:
+		_put_back(name, kept.pop(name))
+
+
+def _put_back(name: str, state: dict) -> None:
+	try:
+		root = prototype_files.prototype_dir(name)
+		if not os.path.isdir(root):
+			# The Prototype went in the same transaction: nothing to put back.
+			return
+		before, now = state["tree"], prototype_files.read_tree(name)
+		for path in set(now) - set(before):
+			os.remove(os.path.join(root, path))
+			prototype_files._prune_empty_dirs(name, os.path.dirname(os.path.join(root, path)))
+		for path, content in before.items():
+			if now.get(path) != content:
+				os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+				with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
+					handle.write(content)
+		for path, at in state["times"].items():
+			if os.path.isfile(os.path.join(root, path)):
+				os.utime(os.path.join(root, path), ns=(at, at))
+		prototype_files.sync_tree_modified(name)
+
+		seen = variant_order.state_path(name)
+		if state["seen"] is None:
+			if os.path.exists(seen):
+				os.remove(seen)
+		else:
+			snapshots._write_atomic(seen, state["seen"])
+	except Exception:
+		frappe.logger("sketch").error(
+			f"could not put back the variants of {name} after a rollback", exc_info=True
+		)
+
+
+def _read_bytes(path: str):
+	try:
+		with open(path, "rb") as handle:
+			return handle.read()
+	except OSError:
+		return None
 
 
 def follow(name: str, old: str, new: str) -> None:
@@ -235,40 +345,29 @@ def follow(name: str, old: str, new: str) -> None:
 # -------------------------------------------------------------------- restore and undo
 
 
-def moves_since(name: str, sequence: int) -> dict[str, str]:
-	"""{old path: new path} for every editor file a move after version `sequence` took out of its folder.
+def _moves_since(name: str, sequence: int) -> dict[str, str]:
+	"""{old path: new path} for every file a move after version `sequence` took out of its folder.
 
-	A move (`move`) is a version the App made, of no action of the owner's, that deletes
-	files under one person's folder and adds the same names under one other folder. A
-	path moved twice (merged, then deleted) maps to where it is now.
+	A move is a version marked `versions.MOVED_FOLDER` (`move`): it deletes files under
+	one person's folder and adds the same names under one other folder. A path moved
+	twice (merged, then deleted) maps to where it is now.
 	"""
 	rows = frappe.get_all(
 		versions.VERSION,
-		filters={
-			"prototype": name,
-			"sequence": [">", sequence],
-			"kind": versions.REQUEST,
-			"source": "App",
-			"action": ["is", "not set"],
-			"changes": ["like", "%src/variants/@%"],
-		},
+		filters={"prototype": name, "sequence": [">", sequence], "action": versions.MOVED_FOLDER},
 		fields=["changes"],
 		order_by="sequence asc",
 	)
 	out: dict[str, str] = {}
 	for row in rows:
 		changes = versions._parse(row.changes)
-		added = {
-			r.get("path")
-			for r in changes
-			if r.get("action") == versions.ADDED and sharing.is_editor_path(r.get("path"))
-		}
+		added = [r.get("path") for r in changes if r.get("action") == versions.ADDED]
 		for change in changes:
 			path = change.get("path")
 			if change.get("action") != versions.DELETED or not sharing.is_editor_path(path):
 				continue
 
-			root = sharing.folder(sharing.author_of_path(path))
+			root = _root(path)
 			rest = path[len(root) :]
 			into = [p[: -len(rest)] for p in added if p.endswith("/" + rest) and not p.startswith(root)]
 			if len(into) == 1:
@@ -278,45 +377,77 @@ def moves_since(name: str, sequence: int) -> dict[str, str]:
 	return out
 
 
-def departed_paths(paths, made) -> set[str]:
+def _departed_paths(name: str, paths, made) -> set[str]:
 	"""The editor paths of a version made at `made` whose folder was a person's who is gone.
 
 	A folder is when its username is not the work of the account that holds it now
-	(`sharing.belongs`): nobody holds it, or that account is newer than the version.
+	(`sharing.belongs`): nobody holds it, or that account is newer than the file. The
+	file is as old as the first version that held it, which may be older than `made`:
+	a version from after the next holder came can still hold the old person's file.
 	A `-deleted-<n>` folder is nobody's and stays where it is.
 	"""
 	folders = {path: sharing.author_of_path(path) for path in paths if sharing.is_editor_path(path)}
 	folders = {path: who for path, who in folders.items() if who and not sharing.is_deleted_folder(who)}
 	since = sharing.holders(set(folders.values()))
-	return {path for path, who in folders.items() if not sharing.belongs(who, made, since)}
+	return {
+		path
+		for path, who in folders.items()
+		if not sharing.belongs(who, made, since)
+		or not sharing.belongs(who, _first_held(name, path, made), since)
+	}
+
+
+def _first_held(name: str, path: str, made):
+	"""When the first version still kept that holds `path` was made, or `made` when none is older."""
+	first = frappe.get_all(
+		versions.VERSION,
+		filters={"prototype": name, "manifest": ["like", f'%"{path}":%']},
+		fields=["creation"],
+		order_by="sequence asc",
+		limit=1,
+	)
+	return first[0].creation if first else made
+
+
+def _leaving(name: str, paths, sequence: int) -> tuple[set, dict]:
+	"""Which of `paths`, as version `sequence` held them, can't come back where they were: (paths, earlier moves).
+
+	A file a later move took out of its folder (`_moves_since`), and a file of a departed
+	person's folder (`_departed_paths`).
+	"""
+	paths = [path for path in paths if sharing.is_editor_path(path)]
+	if not paths:
+		return set(), {}
+
+	made = frappe.db.get_value(versions.VERSION, {"prototype": name, "sequence": sequence}, "creation")
+	earlier = _moves_since(name, sequence)
+	return {path for path in paths if path in earlier} | _departed_paths(name, paths, made), earlier
 
 
 def cannot_come_back(name: str, paths, sequence: int) -> bool:
 	"""Would writing `paths` as version `sequence` held them put a file in a folder a move emptied, or a departed person's?"""
-	made = frappe.db.get_value(versions.VERSION, {"prototype": name, "sequence": sequence}, "creation")
-	moved = moves_since(name, sequence)
-	return any(path in moved for path in paths) or bool(departed_paths(paths, made))
+	return bool(_leaving(name, paths, sequence)[0])
 
 
 def rehome(name: str, target: dict, current: dict, sequence: int) -> tuple[dict, dict]:
 	"""A tree to restore ({path: sha}) with no file back in a folder a person left: (tree, {old path: new path}).
 
 	`target` is version `sequence`'s tree as the restore would leave it, `current` the tree
-	now. A file a later move took out of its folder (`moves_since`) comes back where that
-	move put it, so it is the same suggestion with its threads. A file of a departed
-	person's folder that no move took (it was gone already) goes to a new `-deleted-<n>`
-	folder, one per person. A file of the folder's present holder stays where it is.
+	now. A file a later move took out of its folder comes back where that move put it, so
+	it is the same suggestion with its threads. A file of a departed person's folder that
+	no move took (it was gone already) goes where the move put the rest of that folder,
+	or to a new `-deleted-<n>` folder, one per person. A file of the folder's present
+	holder stays where it is, and so does a file already where one would go: the one
+	coming back goes beside it, in a `merged/` folder.
 	"""
-	made = frappe.db.get_value(versions.VERSION, {"prototype": name, "sequence": sequence}, "creation")
-	back = [path for path, sha in target.items() if current.get(path) != sha and sharing.is_editor_path(path)]
-	moved = moves_since(name, sequence) if back else {}
-	leaving = {path for path in back if path in moved} | departed_paths(back, made)
+	back = [path for path, sha in target.items() if current.get(path) != sha]
+	leaving, earlier = _leaving(name, back, sequence)
 	if not leaving:
 		return target, {}
 
 	# Where each moved folder went: a file of it that no move took goes there too.
 	went = {}
-	for old, new in moved.items():
+	for old, new in earlier.items():
 		rest = old[len(_root(old)) :]
 		went.setdefault(_root(old), new[: -len(rest)])
 
@@ -327,22 +458,28 @@ def rehome(name: str, target: dict, current: dict, sequence: int) -> tuple[dict,
 			out[path] = current[path]
 
 	fresh: dict[str, str] = {}
+	spill: dict[str, str] = {}
 	taken = {sharing.author_of_path(p) for p in (*out, *current)}
-	moves = {}
+	rehomed = {}
 	for path in sorted(leaving):
 		root = _root(path)
-		if path in moved:
-			new = moved[path]
+		if path in earlier:
+			new = earlier[path]
 		elif root in went:
 			new = _rebase(path, root, went[root])
+			if new in out or new in current:
+				# Someone's file is there already: it stays, and this one goes beside it.
+				if root not in spill:
+					spill[root] = _free_subfolder(went[root], MERGED, {*out, *current})
+				new = _rebase(path, root, spill[root])
 		else:
 			if root not in fresh:
 				fresh[root] = free_folder(name, taken | set(fresh.values()))
 			new = _rebase(path, root, sharing.folder(fresh[root]))
 		out[new] = target[path]
-		moves[path] = new
+		rehomed[path] = new
 
-	return out, moves
+	return out, rehomed
 
 
 def _root(path: str) -> str:

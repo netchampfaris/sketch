@@ -323,8 +323,8 @@ def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = F
 		frappe.flags.sketch_merged_users = (frappe.flags.sketch_merged_users or set()) | {old}
 		# Core deletes the old row only after this hook, so its username is still there to read.
 		was = frappe.db.get_value("User", old, "username")
-		if was and was != doc.username and variant_folders.holding(was):
-			variant_folders.move_to(was, doc.username or ensure_username(new))
+		if was and was != doc.username:
+			variant_folders.move_to(was, new)
 
 	if frappe.db.exists("Sketch Token", old):
 		# On a merge into someone with a token of their own, `before_rename` has dropped this one.

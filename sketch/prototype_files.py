@@ -520,6 +520,50 @@ def _plan_edits(name: str, edits: list[dict]) -> dict:
 	return planned
 
 
+def move_files(name: str, moves: dict) -> None:
+	"""Move files ({old path: new path}) as they are: same bytes, same modified time.
+
+	A rename, so no quota can refuse it or count a file twice: the tree holds the
+	same files under other names. A path that is missing, or taken already, stops
+	the batch before anything moves. A rename that fails half way puts back the
+	ones done and raises. The folders a move leaves empty go (`_prune_empty_dirs`).
+	"""
+	planned = [(safe_join(name, old), safe_join(name, new)) for old, new in moves.items()]
+	for (source, target), (old, new) in zip(planned, moves.items(), strict=True):
+		if not os.path.isfile(source):
+			frappe.throw(frappe._("No such file: {0}").format(old), frappe.ValidationError)
+		if os.path.lexists(target):
+			frappe.throw(frappe._("{0} exists already").format(new), frappe.ValidationError)
+
+	done = []
+	try:
+		for source, target in planned:
+			os.makedirs(os.path.dirname(target), exist_ok=True)
+			os.replace(source, target)
+			done.append((source, target))
+	except OSError:
+		for source, target in reversed(done):
+			os.replace(target, source)
+		raise
+	finally:
+		for source, target in planned:
+			_prune_empty_dirs(name, os.path.dirname(source))
+			_prune_empty_dirs(name, os.path.dirname(target))
+		sync_tree_modified(name)
+
+
+def file_times(name: str) -> dict[str, int]:
+	"""{relative path: modified time in nanoseconds} for every file of the tree."""
+	times = {}
+	for rel, absolute in _walk(name):
+		try:
+			times[rel] = os.stat(absolute).st_mtime_ns
+		except OSError:
+			continue
+
+	return times
+
+
 def delete_file(name: str, path: str) -> None:
 	"""Delete one file, and every folder it leaves empty.
 
