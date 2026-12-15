@@ -154,6 +154,17 @@ class TestFeedPaging(IntegrationTestCase):
 		self.assertEqual(counts["d2tpga"], COUNT)
 		self.assertEqual(counts["d2tpgb"], 1)
 
+	def test_an_owner_carries_their_github_login_or_none(self):
+		user = frappe.get_doc("User", self.owner)
+		user.set_social_login_userid("github", userid="d2t-gh-1", username="d2t-gh-login")
+		user.save(ignore_permissions=True)
+		self.addCleanup(frappe.db.delete, "User Social Login", {"parent": self.owner, "provider": "github"})
+
+		github = {one["username"]: one["github"] for one in public_owners()}
+
+		self.assertEqual(github["d2tpga"], "d2t-gh-login")
+		self.assertIsNone(github["d2tpgb"])
+
 	def test_the_limit_is_clamped(self):
 		self.assertLessEqual(len(public_prototypes(limit=1000)["items"]), feed.MAX_LIMIT)
 		self.assertEqual(len(public_prototypes(limit=1000, search=PREFIX)["items"]), COUNT + 1)
