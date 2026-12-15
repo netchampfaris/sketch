@@ -267,6 +267,40 @@ def run_node(script: str, *args, timeout: int = 600) -> subprocess.CompletedProc
 # ---------------------------------------------------------------- the Runtime
 
 
+def _bundle_inputs() -> tuple[str, str, str] | None:
+	"""(esbuild, node_modules, runtime/variants) from the first Runtime version that has installed its tools."""
+	runtime = os.path.abspath(os.path.join(frappe.get_app_path("sketch"), "..", "runtime"))
+	versions = os.path.join(runtime, "versions")
+	for version in sorted(os.listdir(versions)) if os.path.isdir(versions) else []:
+		modules = os.path.join(versions, version, "node_modules")
+		esbuild = os.path.join(modules, ".bin", "esbuild")
+		if os.path.exists(esbuild):
+			return esbuild, modules, os.path.join(runtime, "variants")
+
+	return None
+
+
+def run_bundled(script: str) -> dict:
+	"""Run a script that bundles runtime/variants modules into a real browser page, and return the JSON it prints last.
+
+	Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
+	"""
+	reason = node_reason()
+	inputs = _bundle_inputs()
+	if reason is None and inputs is None:
+		reason = "esbuild is not installed under runtime/versions/*/node_modules; run runtime/build-all.sh"
+
+	if reason:
+		raise unittest.SkipTest(reason)
+
+	entry = playwright_entry(playwright_root())
+	run = run_node(script, entry, *inputs)
+	if run.returncode:
+		raise AssertionError(f"{script} failed: {run.stderr[-1500:]}")
+
+	return json.loads(run.stdout.strip().splitlines()[-1])
+
+
 def require_runtime() -> None:
 	"""Skip the test when no Runtime is built.
 

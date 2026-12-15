@@ -20,13 +20,9 @@ in all of them, and asks `zoomOf` for the box every tile shows:
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 """
 
-import json
-import unittest
-
 from frappe.tests import IntegrationTestCase
 
 from sketch.tests import utils
-from sketch.tests.test_canvas_tiles_hug import bundle_inputs
 
 SCRIPT = "canvas_zoom.mjs"
 GAP = 48
@@ -47,22 +43,7 @@ class TestCanvasZoom(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		reason = utils.node_reason()
-		inputs = bundle_inputs()
-		if reason is None and inputs is None:
-			reason = (
-				"esbuild is not installed under runtime/versions/*/node_modules; run runtime/build-all.sh"
-			)
-
-		if reason:
-			raise unittest.SkipTest(reason)
-
-		entry = utils.playwright_entry(utils.playwright_root())
-		run = utils.run_node(SCRIPT, entry, *inputs)
-		if run.returncode:
-			raise AssertionError(f"{SCRIPT} failed: {run.stderr[-1500:]}")
-
-		cls.answer = json.loads(run.stdout.strip().splitlines()[-1])
+		cls.answer = utils.run_bundled(SCRIPT)
 		cls.crops = cls.answer["crops"]
 		cls.page = cls.answer["page"]
 
