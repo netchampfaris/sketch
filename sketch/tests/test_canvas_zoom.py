@@ -14,8 +14,9 @@ in all of them, and asks `zoomOf` for the box every tile shows:
 - What moves by itself (the first option drawn twice differs) never counts.
 - A wide crop gets only the columns that fit at full size; a set that is not zoomed keeps its 400px rule.
 - A set outside every page tries the other pages in order (`drawElsewhere` in hosts.ts) and takes the first where
-  something differs. A page where nothing differs, its second drawing fails, or its own box differs is passed over (the
-  last without the second drawing); a canvas that closes stops it; no page that differs gives none.
+  something differs. A page where nothing differs, its second drawing fails, or its own box differs is passed over (one
+  whose own box differs, or where nothing differs at all, without the second drawing); a canvas that closes stops it;
+  no page that differs gives none.
 
 Skips when node, Playwright or esbuild (from a built Runtime's node_modules) is absent. A skip is not a pass.
 """
@@ -118,5 +119,7 @@ class TestCanvasZoom(IntegrationTestCase):
 		none = self.answer["searches"]["none"]
 		self.assertIsNone(none["at"])
 		self.assertEqual(
-			none["draws"], ["/same:a", "/same:b", "/same:a"], "each option, then the first again"
+			none["draws"],
+			["/same:a", "/same:b"],
+			"each option; nothing differs at all, so not the first again",
 		)

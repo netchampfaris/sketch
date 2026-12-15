@@ -4,6 +4,9 @@ import { boxIn, lift, withCard } from './lift'
 import type { DGroup, Opt, Reg, VSet } from './state'
 import { setId } from './state'
 import { paintOf, type Paint } from './zoom'
+import type { Demo } from './demo'
+import type { How } from './hosts'
+import type { PageSet } from './layout'
 
 // Where a set sits in its page. `card` is set when the set draws its own card (lift.ts `ownCard`): the corner radius of
 // the one element that has a background and an edge, so its tile drops the frame and shows the element as it is.
@@ -32,11 +35,25 @@ export type Snap = {
 
 // Per (tile, lens values, window size), for the session.
 export const cache = shallowReactive<Record<string, Snap>>({})
-// What a set's drawings settled about its tiles, once every option drew (Canvas.vue settleZoom). `zoom`: the part of the
-// page every tile shows (zoom.ts), null for the set's own box. `at`: the page its tiles draw, when it is not the set's
-// own (a set outside every page that changes nothing on the page it is listed on). While other pages are tried, it is
-// `{ zoom: null }`: the tiles keep their own page and box.
-export type Settled = { zoom: Crop | null; at?: string }
+// How a set's tiles draw, settled per lens (Canvas.vue): what is found under one lens's values never applies under another.
+// - `how`, `drawn`, `meta`: a set no page drew, once its search found where it draws (hosts.ts drawHidden): what its
+//   render takes (`how.stuck`: nothing drew it), and the id and box that render gave it.
+// - `at`: the page its tiles draw, when it is not the one it is listed on.
+// - `demo`: the demo value its tiles draw under, when its options only differ under one other than the lens's (demo.ts).
+// - `zoom`: the part of the page every tile shows (zoom.ts), null for the set's own box; absent until its tiles drew.
+// - `left`: what the search for where it draws left of its budget (demo.ts Budget), for the demo values tried on its
+//   options under the same lens.
+// - `searching`: other pages or demo values are being tried; until then the tiles keep what they have.
+export type Settled = {
+  how?: How
+  drawn?: PageSet['drawn']
+  meta?: Crop | null
+  at?: string
+  demo?: Demo
+  zoom?: Crop | null
+  left?: number
+  searching?: boolean
+}
 // Per (set, lens values, window size), for the session.
 export const settled = shallowReactive<Record<string, Settled>>({})
 // What the canvas learned about the pages, and the last pan and zoom.

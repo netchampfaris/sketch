@@ -4,6 +4,7 @@ import { defaultOf, idOf, type DGroup, type Opt } from './state'
 import { MIN_ZOOM } from './panzoom'
 import type { Pick } from './picker'
 import type { Crop, Settled } from './snapshot'
+import type { Demo } from './demo'
 import type { How, Tag } from './hosts'
 import { layoutTree, parentsOf } from './tree'
 
@@ -37,8 +38,9 @@ export type PageModel = {
 // A set is listed on one page only (picker.ts oncePerSet), under `key`, unique on that page, and its picks go under
 // page key `scope` on the live page. `drawn`: how its tiles' render knows it, its page key ('' outside every page, or
 // drawn on its own), key and label. `tag` is its file and name (state.ts rowOf), `also` the other pages that draw it.
-// `hidden`: a tag no page drew as the canvas opened, listed from the source, and `how` its tiles draw it once found
-// (hosts.ts).
+// `hidden`: a tag no page drew as the canvas opened, listed from the source (hosts.ts). Where its tiles draw is found
+// per lens (snapshot.ts Settled, read through asDrawn); `how` is set here only for a tag bound to a name only a render
+// knows, drawn as it is listed.
 export type PageSet = {
   key: string
   label: string
@@ -50,10 +52,18 @@ export type PageSet = {
   tag: string
   also: { path: string; slug: string }[]
   drawn: { at: string; key: string; label: string }
-  hidden?: { tag: Tag; reached: boolean; unvisited: boolean; how?: How }
+  hidden?: { tag: Tag; reached: boolean; unvisited: boolean; how?: How; others: string[] }
 }
 // A set's id in its tiles' render (state.ts setId).
 export const refOf = (s: PageSet) => idOf(s.drawn.at, s.drawn.key)
+// A set as its tiles draw it under the canvas's lens. A set no page drew takes what its search found under this lens
+// (snapshot.ts Settled): what its render takes, and the id and box that render gave it. Drawn on another page, its picks
+// go under that page.
+export function asDrawn(set: PageSet, s: Settled | undefined): PageSet {
+  if (!set.hidden || !s?.how) return set
+  const drawn = s.drawn ?? set.drawn
+  return { ...set, drawn, meta: 'meta' in s ? (s.meta ?? null) : set.meta, scope: s.at ? drawn.at : set.scope, hidden: { ...set.hidden, how: s.how } }
+}
 export type TileBox = {
   id: string
   cacheId: string
@@ -125,14 +135,18 @@ export type LayoutCtx = {
   sizeOf: (cacheId: string, setRef: string) => { w: number; h: number; card?: string } | null
   // The states a drawn page declared, by tile: null until it is drawn, 'error' when it could not be.
   statesOf: (cacheId: string) => StateInfo[] | 'error' | null
-  // What a set's drawings settled about its tiles (snapshot.ts `Settled`): the box they share, and the page they draw.
+  // How a set's tiles draw under the lens (snapshot.ts `Settled`): where its search found it, the box they share, the page
+  // and the demo value they draw under.
   settledOf: (path: string, setKey: string) => Settled | undefined
 }
 
-// The drawing an option's own view reads its states from: the set at its full height.
-export const fullOptionId = (path: string, setKey: string, value: string) => `${path}|v|${setKey}|${value}|full`
-// A set option's drawing, on its own page or on page `at`.
-export const setOptionId = (path: string, setKey: string, value: string, at?: string) => `${path}|v|${setKey}|${value}${at ? `|@${at}` : ''}`
+// The drawing an option's own view reads its states from: the set at its full height, under the lens's demo values or
+// `demo`, as its tiles draw it.
+export const fullOptionId = (path: string, setKey: string, value: string, demo?: Demo) =>
+  `${path}|v|${setKey}|${value}|full${demo ? `|${demo.id}=${demo.value}` : ''}`
+// A set option's drawing, on its own page or on page `at`, under the lens's demo values or `demo`.
+export const setOptionId = (path: string, setKey: string, value: string, at?: string, demo?: Demo) =>
+  `${path}|v|${setKey}|${value}${at ? `|@${at}` : ''}${demo ? `|${demo.id}=${demo.value}` : ''}`
 
 export type Desc = Omit<TileBox, 'x' | 'y' | 'w' | 'h'>
 
@@ -158,13 +172,15 @@ function sectionsOf(states: StateInfo[], byOf: boolean) {
 function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
   const base = (p: PageModel) => ({ path: p.path, slug: p.slug, pageTitle: p.title })
   if (pick.kind === 'set') {
-    const set = pick.page.sets.find((s) => s.key === pick.key)
-    if (!set) return []
+    const listed = pick.page.sets.find((s) => s.key === pick.key)
+    if (!listed) return []
     const p = pick.page
-    const { zoom, at } = ctx.settledOf(p.path, set.key) ?? {}
+    const settled = ctx.settledOf(p.path, listed.key)
+    const set = asDrawn(listed, settled)
+    const { zoom, at, demo } = settled ?? {}
     return set.options.map((o, i) => ({
       id: setOptionId(p.path, set.key, o.value),
-      cacheId: setOptionId(p.path, set.key, o.value, at),
+      cacheId: setOptionId(p.path, set.key, o.value, at, demo),
       ...base(p),
       caption: o.label,
       n: i + 1,
@@ -187,11 +203,13 @@ function descsOf(pick: Pick, ctx: LayoutCtx): Desc[] {
   }
   const p = pick.page
   if (pick.kind === 'opt') {
-    const set = p.sets.find((s) => s.key === pick.key)
+    const listed = p.sets.find((s) => s.key === pick.key)
+    const settled = listed && ctx.settledOf(p.path, listed.key)
+    const set = listed && asDrawn(listed, settled)
     const opt = set?.options.find((o) => o.value === pick.value)
     if (!set || !opt) return []
     // Its own drawings: a state tile shows the set at its full height, the set view's tile as the page shows it.
-    const cacheId = fullOptionId(p.path, set.key, opt.value)
+    const cacheId = fullOptionId(p.path, set.key, opt.value, settled?.demo)
     const pin = { setKey: set.key, setRef: refOf(set), setLabel: set.label, setOption: opt.value, setOptionLabel: opt.label, meta: set.meta ?? undefined }
     const found = ctx.statesOf(cacheId)
     // Declared nothing: no tiles, and the canvas says so. Until the option has been drawn once (or if it cannot be), there
