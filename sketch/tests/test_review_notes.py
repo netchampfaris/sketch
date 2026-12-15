@@ -102,11 +102,23 @@ class TestAddNotes(IntegrationTestCase):
 		review = notes[1:]
 		self.assertEqual([n["source"] for n in review], ["review", "review"])
 		self.assertEqual([n["title"] for n in review], ["Save is hidden", "Two cancels"])
-		self.assertEqual(review[0]["find"], {"selector": "#save"})
-		self.assertEqual(review[1]["find"], {"text": "Cancel"})
+		self.assertEqual(review[0]["find"], {"selectors": ["#save"], "texts": []})
+		self.assertEqual(review[1]["find"], {"selectors": [], "texts": ["Cancel"]})
+		self.assertNotIn("show", review[0], "nothing to show first")
 		self.assertEqual(reply["structuredContent"]["ids"], [n["id"] for n in review])
 		self.assertNotIn("placed", review[0], "no page has looked for it yet")
 		self.assertEqual(annotations.read(self.doc.name)["tweaks"], [TWEAK], "tweaks stay")
+
+	def test_an_area_named_by_lists_and_what_shows_it_are_kept(self):
+		reveal = {
+			"demo_state": {"name": "Members", "value": "None"},
+			"option": {"set": "Header", "option": "Compact"},
+			"click": {"text": "Invite", "selector": " "},
+		}
+		self.add([finding(selector=["#a", " ", "#b"], text=["One", "Two"], reveal=reveal)])
+		note = self.stored()[-1]
+		self.assertEqual(note["find"], {"selectors": ["#a", "#b"], "texts": ["One", "Two"]})
+		self.assertEqual(note["show"], {**reveal, "click": {"text": "Invite"}})
 
 	def test_a_new_review_replaces_the_last_reviews_notes_only(self):
 		self.add([finding(title="Old one"), finding(title="Old two")])
@@ -131,6 +143,9 @@ class TestAddNotes(IntegrationTestCase):
 			"is not a route of this prototype": finding(route="/nowhere"),
 			"is not a file of this prototype": finding(file="src/pages/Nope.vue"),
 			"needs a selector or text": finding(selector=""),
+			"needs a selector or text to find": finding(selector=[" "]),
+			"maxItems is 10": finding(selector=["#a"] * 11),
+			"use only these fields": finding(reveal={"hover": "x"}),
 			"maxLength is 80": finding(title="x" * 81),
 			"maxLength is 200": finding(fix="x" * 201),
 			"maxItems is 15": [finding()] * 16,
@@ -154,13 +169,14 @@ class TestAddNotes(IntegrationTestCase):
 		reply = self.add(
 			[
 				finding(selector="div > div:nth-of-type(2) > span"),
-				finding(selector="#save"),
+				finding(selector=["#save", "main > div"]),
 				finding(selector="", text="Go"),
 			]
 		)
 		hints = reply["structuredContent"]["hints"]
-		self.assertEqual(len(hints), 1)
+		self.assertEqual(len(hints), 2)
 		self.assertIn("notes[0].selector", hints[0])
+		self.assertIn("'main > div'", hints[1])
 
 	def test_an_open_page_cannot_write_its_older_copy_back(self):
 		"""The owner's tab loaded before the review: its next save is refused, so it reloads and keeps the findings."""

@@ -220,15 +220,17 @@ def add_review(name: str, rows: list[dict], editor: str | None = None) -> dict:
 	return {"added": len(rows), "replaced": len(notes) - len(kept)}
 
 
-def review_note(route: str, file: str, title: str, fix: str, selector: str = "", text: str = "") -> dict:
-	"""One finding as a stored note, before any page has placed it.
+def review_note(route: str, file: str, title: str, fix: str, find: dict, show: dict | None = None) -> dict:
+	"""One finding as a stored note. It keeps no element and no coordinates.
 
-	It has no element yet: `find` is what the Viewer looks for (the selector, else
-	the words), and once it finds exactly one element it fills in the selector,
-	rect and the rest the way a picked note has them, and says so in `placed`.
+	`find` is how the agent named the area: {"selectors": [...], "texts": [...]}.
+	The Viewer looks for those on every load and draws a box around what it
+	finds (runtime/agent/review.ts), and saves in `placed` how that went. `show`
+	is what has to be on screen first: a Demo state or option, or a control to
+	click. The `selector`, `element`, `offset` and `rect` a picked note has are
+	there empty, so the page reads it as a note.
 	"""
-	find = {k: v for k, v in (("selector", selector), ("text", text)) if v}
-	return {
+	note = {
 		"id": f"r{frappe.generate_hash(length=10)}",
 		"source": REVIEW,
 		"route": route,
@@ -243,10 +245,14 @@ def review_note(route: str, file: str, title: str, fix: str, selector: str = "",
 		"componentChain": [],
 		"element": "",
 		"text": "",
-		"offset": {"x": 1, "y": 0},
+		"offset": {"x": 0, "y": 0},
 		"rect": {"x": 0, "y": 0, "w": 0, "h": 0},
 		"createdAt": int(datetime.now(UTC).timestamp() * 1000),
 	}
+	if show:
+		note["show"] = show
+
+	return note
 
 
 def epoch(name: str, editor: str | None = None) -> int:
