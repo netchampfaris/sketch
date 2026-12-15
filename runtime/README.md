@@ -106,7 +106,7 @@ file closes the block early.
 ## Adding an import specifier
 
 Four places, every time: the build entry, `manifest.json`, the `viewer.html`
-import map, and `sketch/skill/frappe-ui.md`.
+import map, and the specifier table in `sketch/skill/prototype/SKILL.md`.
 `sketch/tests/test_skill_names.py` catches the drift.
 
 `sketch:agent` is the exception: it is in the first three and **not** in the

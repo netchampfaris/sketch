@@ -22,7 +22,7 @@ session, so nothing else forks.
 | `server/discover` | no | yes, and required |
 | Required headers | none | `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` |
 | `resultType` on results | no | yes, always |
-| `ttlMs`, `cacheScope` | no | yes, on `tools/list` and `server/discover` |
+| `ttlMs`, `cacheScope` | no | yes, on `tools/list`, `server/discover` and the skill methods |
 
 Version negotiation follows each era's own rule:
 
@@ -35,6 +35,13 @@ Version negotiation follows each era's own rule:
   version is a 400.
 - A modern request naming an unknown version is `-32022` with HTTP 400 and the
   supported list, which the client retries with.
+
+**Skills.** Both eras serve the Skills extension (`io.modelcontextprotocol/skills`,
+SEP-2640): `skills/list`, `skills/get`, and `resources/read` on `skill://` URIs,
+plus `resources/list` because the extension requires the base Resources
+capability. SEP-2640 runs on any revision and adds only the caching fields from
+`2026-07-28` on, so a legacy client that knows the extension gets it too. A
+client that does not know it ignores the declaration and reads `get_skill`.
 """
 
 import json
@@ -42,6 +49,7 @@ import json
 import frappe
 
 import sketch
+from sketch.mcp import skills
 from sketch.mcp import tools as surface
 
 MODERN_VERSION = "2026-07-28"
@@ -65,8 +73,11 @@ UNSUPPORTED_PROTOCOL_VERSION = -32022
 CACHE_TTL_MS = 3600000
 CACHE_SCOPE = "public"
 
-# Methods that take a name in `Mcp-Name`.
-NAME_TAKING = ("tools/call",)
+# Methods that take a name in `Mcp-Name`, and the param it must equal.
+NAME_TAKING = {"tools/call": "name", "resources/read": "uri"}
+
+#: Every era declares the same capabilities. The extension needs `resources`.
+CAPABILITIES = {"tools": {}, "resources": {}, "extensions": {skills.EXTENSION: {}}}
 
 #: The body a broken request body gets. Shared with `sketch.mcp.http`, which
 #: serves it over HTTP: core rejects the body before `handle` is ever called.
@@ -74,7 +85,7 @@ PARSE_ERROR = "Parse error: body must be a JSON object"
 
 INSTRUCTIONS = """Sketch MCP server: write high-fidelity frappe-ui prototypes that render in the browser.
 
-Workflow: call get_skill first. Then list_prototypes or create_prototype, write the files, verify the result, and finish with commit. Prefer the user's authenticated browser to inspect rendering and test interactions. Use check when that browser is unavailable. If the user mentions notes or tweaks they left on the page, call get_annotations first, apply them, commit, then call clear_annotations. Asked for variants, use `<Variants>` from `sketch:variants`. For personas, roles and workflow phases use `useDemoState` from the same specifier, never a hand-built switcher. Gallery previews refresh independently in the background. Call commit once at the end of each user request, with `prompt` set to the user's message word for word. To undo or go back to an earlier state, call list_versions, then restore_version; do not call commit for the restore. Every tool except get_skill, list_prototypes, list_runtimes and create_prototype takes a `prototype` argument: the slug returned by create_prototype.
+Workflow: load the Sketch skills first (skills/list, or call get_skill): brief before a new prototype, prototype and ui-basics and design before you write, options for options and demo states, review to review one, contribute for someone else's prototype. Then list_prototypes or create_prototype, write the files, verify the result, and finish with commit. Prefer the user's authenticated browser to inspect rendering and test interactions. Use check when that browser is unavailable. If the user mentions notes or tweaks they left on the page, call get_annotations first, apply them, commit, then call clear_annotations. Asked for variants, use `<Variants>` from `sketch:variants`. For personas, roles and workflow phases use `useDemoState` from the same specifier, never a hand-built switcher. Gallery previews refresh independently in the background. Call commit once at the end of each user request, with `prompt` set to the user's message word for word. To undo or go back to an earlier state, call list_versions, then restore_version; do not call commit for the restore. Every tool except get_skill, list_prototypes, list_runtimes and create_prototype takes a `prototype` argument: the slug returned by create_prototype.
 
 A Prototype is an app-like source tree that lives on this server, not on your disk. Pages go in src/pages/, shared components in src/components/, with src/App.vue and src/router.ts at the top. Every path you pass is a full relative path such as src/pages/Home.vue. Use write_files for new or rewritten files, edit_file for one replacement, and edit_files for related replacements across files. Use upload_asset for images that must render without external requests.
 
@@ -196,14 +207,15 @@ def validate_modern(method, params: dict, headers) -> None:
 
 	if method in NAME_TAKING:
 		# Sketch never Base64-encodes this header, because every value it can
-		# carry is a tool name or a slug, and both are ASCII [a-z0-9_-]. A
+		# carry is a tool name, a slug or a skill:// URI, all plain ASCII. A
 		# non-ASCII name would need the sentinel decode the revision defines.
+		field = NAME_TAKING[method]
 		header_name = header(headers, HEADER_NAME)
 		if not header_name:
 			raise header_mismatch(f"{HEADER_NAME} header is required for {method}")
-		if header_name != params.get("name"):
+		if header_name != params.get(field):
 			raise header_mismatch(
-				f"{HEADER_NAME} is {header_name} but params.name is {params.get('name')}"
+				f"{HEADER_NAME} is {header_name} but params.{field} is {params.get(field)}"
 			)
 
 
@@ -281,7 +293,7 @@ def handle_initialize(params: dict, modern: bool) -> dict:
 	"""
 	return {
 		"protocolVersion": LEGACY_VERSION,
-		"capabilities": {"tools": {}},
+		"capabilities": CAPABILITIES,
 		"serverInfo": server_info(),
 		"instructions": INSTRUCTIONS,
 	}
@@ -294,31 +306,63 @@ def handle_discover(params: dict, modern: bool) -> dict:
 	"""
 	return {
 		"supportedVersions": list(SUPPORTED_VERSIONS),
-		"capabilities": {"tools": {}},
+		"capabilities": CAPABILITIES,
 		"instructions": INSTRUCTIONS,
 		"ttlMs": CACHE_TTL_MS,
 		"cacheScope": CACHE_SCOPE,
 	}
 
 
-def handle_tools_list(params: dict, modern: bool) -> dict:
-	payload = {
-		"tools": [
-			{
-				"name": tool.name,
-				"description": tool.description,
-				"inputSchema": tool.parameters,
-				"annotations": surface.annotations(tool.name),
-				**({"outputSchema": tool.output_schema} if tool.output_schema else {}),
-			}
-			for tool in surface.TOOLS.values()
-		]
-	}
+def cached(payload: dict, modern: bool) -> dict:
+	"""Add the modern caching fields. Every list here is the same for everyone."""
 	if modern:
 		payload["ttlMs"] = CACHE_TTL_MS
 		payload["cacheScope"] = CACHE_SCOPE
 
 	return payload
+
+
+def handle_tools_list(params: dict, modern: bool) -> dict:
+	return cached(
+		{
+			"tools": [
+				{
+					"name": tool.name,
+					"description": tool.description,
+					"inputSchema": tool.parameters,
+					"annotations": surface.annotations(tool.name),
+					**({"outputSchema": tool.output_schema} if tool.output_schema else {}),
+				}
+				for tool in surface.TOOLS.values()
+			]
+		},
+		modern,
+	)
+
+
+def skill_call(fn, *args):
+	"""Run a skills lookup. An unknown skill or file is -32602, as SEP-2640 says."""
+	try:
+		return fn(*args)
+	except skills.UnknownSkill as e:
+		raise RpcError(-32602, str(e)) from e
+
+
+def handle_skills_list(params: dict, modern: bool) -> dict:
+	"""Every skill in one page: seven entries need no cursor."""
+	return cached({"skills": skills.catalog()}, modern)
+
+
+def handle_skills_get(params: dict, modern: bool) -> dict:
+	return cached({"skill": skill_call(skills.get, params.get("uri"))}, modern)
+
+
+def handle_resources_list(params: dict, modern: bool) -> dict:
+	return cached({"resources": skills.resource_list()}, modern)
+
+
+def handle_resources_read(params: dict, modern: bool) -> dict:
+	return cached({"contents": [skill_call(skills.read, params.get("uri"))]}, modern)
 
 
 def handle_tools_call(params: dict, modern: bool) -> dict:
@@ -332,15 +376,23 @@ def handle_tools_call(params: dict, modern: bool) -> dict:
 	return surface.call_tool(name, arguments)
 
 
+#: The methods both eras share.
+SHARED_METHODS = {
+	"tools/list": handle_tools_list,
+	"tools/call": handle_tools_call,
+	"skills/list": handle_skills_list,
+	"skills/get": handle_skills_get,
+	"resources/list": handle_resources_list,
+	"resources/read": handle_resources_read,
+}
+
 LEGACY_METHODS = {
 	"initialize": handle_initialize,
 	"ping": lambda params, modern: {},
-	"tools/list": handle_tools_list,
-	"tools/call": handle_tools_call,
+	**SHARED_METHODS,
 }
 
 MODERN_METHODS = {
 	"server/discover": handle_discover,
-	"tools/list": handle_tools_list,
-	"tools/call": handle_tools_call,
+	**SHARED_METHODS,
 }
