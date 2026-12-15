@@ -1,14 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Sketch">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="64" height="64" fill="none" role="img" aria-label="Sketch">
   <title>Sketch</title>
-  <!-- The Sketch mark (FC-W2.5: a frame and a pointer) on the Slate tile (#3F4A5A) with 60% corner smoothing.
-       The same geometry as frontend/src/components/SketchLogo.vue; keep the two identical.
-       Colours are fixed hex, because a favicon must render without a colour function,
-       and the logo does not follow the theme. -->
-  <path fill="#3F4A5A" d="M34.72 0c10.249 0 15.373 0 19.288 1.995a18.3 18.3 0 0 1 7.997 7.997c1.995 3.915 1.995 9.039 1.995 19.288L64 34.72c0 10.249 0 15.373 -1.995 19.288a18.3 18.3 0 0 1 -7.997 7.997c-3.915 1.995 -9.039 1.995 -19.288 1.995L29.28 64c-10.249 0 -15.373 0 -19.288 -1.995a18.3 18.3 0 0 1 -7.997 -7.997c-1.995 -3.915 -1.995 -9.039 -1.995 -19.288L0 29.28c0 -10.249 0 -15.373 1.995 -19.288a18.3 18.3 0 0 1 7.997 -7.997c3.915 -1.995 9.039 -1.995 19.288 -1.995Z"/>
-  <path fill="#FFFFFF" d="M12.25 17.25H51.75V21.75H12.25Z"/>
-  <path fill="#FFFFFF" d="M17.25 12.25H21.75V21.75H17.25Z"/>
-  <path fill="#FFFFFF" d="M17.25 27.75H21.75V51.75H17.25Z"/>
-  <path fill="#FFFFFF" d="M42.75 12.25H47.25V29H42.75Z"/>
-  <path fill="#FFFFFF" d="M12.25 42.25H32V46.75H12.25Z"/>
-  <path fill="#FFFFFF" fill-rule="evenodd" transform="translate(2.5 2.5)" d="M30.57 30.64A1.625 1.625 0 0 1 32.63 28.52L49.79 34.65L49.85 38.55L43.76 41.26L41.04 47.38L37.12 47.44ZM34.89 32.78L45.95 36.73L41.3 38.8L39.13 43.66Z"/>
+  <!-- The Sketch mark: a frame and a pointer on the indigo tile (#4F4FE4). The same drawing as sketch-favicon.svg and frontend/src/components/SketchLogo.vue; keep them identical. -->
+  <path d="M15.19 0C19.6739 0 21.9157 0 23.6285 0.872813C25.1349 1.64038 26.3596 2.86512 27.1272 4.3715C28 6.08431 28 8.32606 28 12.81V15.19C28 19.6739 28 21.9157 27.1272 23.6285C26.3596 25.1349 25.1349 26.3596 23.6285 27.1272C21.9157 28 19.6739 28 15.19 28H12.81C8.32606 28 6.08431 28 4.3715 27.1272C2.86512 26.3596 1.64038 25.1349 0.872813 23.6285C0 21.9157 0 19.6739 0 15.19L0 12.81C0 8.32606 0 6.08431 0.872813 4.3715C1.64038 2.86512 2.86512 1.64038 4.3715 0.872813C6.08431 0 8.32606 0 12.81 0L15.19 0Z" fill="#4F4FE4"/>
+  <path d="M6 8H22V10H6V8Z" fill="white"/>
+  <path d="M8 6H10V10H8V6Z" fill="white"/>
+  <path d="M18 6H20V13H18V6Z" fill="white"/>
+  <path d="M6 18H15V20H6V18Z" fill="white"/>
+  <path d="M15.7245 14.957C15.6787 14.8394 15.6677 14.7112 15.6928 14.5875C15.7179 14.4639 15.7779 14.3501 15.8658 14.2596C15.9538 14.1691 16.0658 14.1058 16.1887 14.0772C16.3116 14.0486 16.4401 14.0559 16.5589 14.0983L23.5098 16.5813L23.5341 18.1611L21.0673 19.2588L19.9655 21.7378L18.3777 21.7621L15.7245 14.957ZM17.4744 15.8238L21.9544 17.4238L20.0708 18.2623L19.1918 20.2309L17.4744 15.8238Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+  <path d="M10 12.5996V22H8V12.5996H10Z" fill="white"/>
 </svg>
