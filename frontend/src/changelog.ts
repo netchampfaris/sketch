@@ -47,6 +47,15 @@ export const changes: Change[] = [
     kind: 'improvement',
     title: 'Better agent skills',
     line: 'Your agent now loads focused skills for building, variants, design, reviews and asking questions first, so prototypes start closer to right.',
+    fixes: [
+      { text: 'Asks a few short questions when a request is thin', area: 'brief' },
+      { text: 'Uses frappe-ui components, not hand-made copies', area: 'prototype' },
+      { text: 'Options that differ in layout or flow, not colour', area: 'variants' },
+      { text: 'Layouts and details taken from the new recipes', area: 'design' },
+      { text: 'Less text, fewer colours, tighter spacing', area: 'ui-basics' },
+      { text: 'Pins findings as boxes on your page', area: 'review' },
+      { text: "Adds options to someone else's prototype", area: 'contribute' },
+    ],
   },
   {
     id: 'review-on-page',

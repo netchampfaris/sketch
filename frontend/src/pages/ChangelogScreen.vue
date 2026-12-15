@@ -72,6 +72,12 @@ function measure(): void {
     if (away < area.height * 1.5) close.add(id)
     if (media.querySelector('video') && away <= area.height * 0.15 && away < activeGap) [active, activeGap] = [id, away]
   }
+  // At the very top or bottom the middle can never reach a short first or last entry, so the edge entry wins there.
+  const entries = root.querySelectorAll<HTMLElement>('[data-entry]')
+  const top = scroller ? scroller.scrollTop : window.scrollY
+  const bottom = scroller ? scroller.scrollHeight - scroller.clientHeight : document.documentElement.scrollHeight - window.innerHeight
+  if (entries.length && top <= 4) focus = entries[0].dataset.entry ?? focus
+  else if (entries.length && bottom > 4 && top >= bottom - 4) focus = entries[entries.length - 1].dataset.entry ?? focus
   focusId.value = focus
   activeId.value = active
   if (close.size !== near.value.size || [...close].some((id) => !near.value.has(id))) near.value = close
