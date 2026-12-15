@@ -18,7 +18,7 @@
 <div>
     <picture>
         <source media="(prefers-color-scheme: dark)" srcset=".github/images/hero-dark.webp">
-        <img width="1402" alt="Three prototypes made in Sketch: a deals board, a help desk and a mail inbox" src=".github/images/hero-light.webp">
+        <img width="1402" alt="Frappe Sketch: the public feed of prototypes, opening on a deals board, a mail inbox and a help desk" src=".github/images/hero-light.webp">
     </picture>
 </div>
 
@@ -148,7 +148,7 @@ Start a prototype by answering four short questions, or just describe it. Sketch
 <br>
 
 **Public feed**<br>
-Browse every public prototype on the site, newest first, each with a preview picture.
+Browse every public prototype on the site, newest first, each with a preview picture, as in the screenshot at the top.
 
 <br>
 
