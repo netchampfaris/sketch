@@ -9,6 +9,7 @@ import type { RegInfo, Snap } from './snapshot'
 import { mergeOptions } from './extras'
 import { mainFirst } from './picker'
 import { humanise, rowOf, setId, slugOf, slugOfRoute, titleOfRoute } from './state'
+import { drawnOf, sameOwn, zoomOf } from './zoom'
 
 // What a tile's render takes beyond its page: every Dialog around the set open, or the tag drawn on its own. `stuck`:
 // nothing drew it, and its tiles say it needs its page.
@@ -109,6 +110,41 @@ export async function drawHidden(path: string, set: PageSet, render: Render) {
   hidden.how = found.how
   set.drawn = { at: s.path, key: s.key, label: s.label }
   set.meta = found.snap.sets.find((m) => m.id === setId(s)) ?? null
+}
+
+// An option of a set drawn on a page, or null once the canvas has closed or moved on.
+type DrawOption = (path: string, value: string) => Promise<Snap | null>
+
+// Where a set outside every page (App.vue) draws its tiles when its options change nothing on the page it is listed on:
+// the first of `paths` where they change something, the part of that page they show (zoom.ts), and its options'
+// drawings there, in `values` order. Null when no page does, 'closed' when the canvas closed or moved on mid-search.
+export async function drawElsewhere(paths: string[], values: string[], draw: DrawOption) {
+  for (const at of paths) {
+    const snaps: Snap[] = []
+    for (const value of values) {
+      const snap = await draw(at, value)
+      if (!snap) return 'closed' as const
+      snaps.push(snap)
+    }
+    const zoom = await zoomOn(at, values, snaps, draw)
+    if (zoom === 'closed') return zoom
+    if (zoom && zoom !== 'same') return { at, zoom, snaps }
+  }
+  return null
+}
+
+// The part of page `at` a set's tiles show, from its options' drawings there (`snaps`, in `values` order): its first
+// option is drawn again, and what differs between the two moves by itself and never counts (zoom.ts zoomOf). 'same' when
+// nothing differs on the page, so another page may show more. Null when there is nothing to learn here: the options
+// differ in their own box, none drew, or the second drawing failed (it timed out, the page threw). 'closed' when the
+// canvas closed or moved on.
+export async function zoomOn(at: string, values: string[], snaps: (Snap | undefined)[], draw: DrawOption) {
+  const d = drawnOf(snaps)
+  if (!d || !sameOwn(d.paints)) return null
+  const again = await draw(at, values[d.first])
+  if (!again) return 'closed' as const
+  if (!again.paint) return null
+  return zoomOf(d.paints, again.paint) ?? ('same' as const)
 }
 
 async function ladder(path: string, hidden: NonNullable<PageSet['hidden']>, render: Render, match: (s: RegInfo['sets'][number]) => boolean) {

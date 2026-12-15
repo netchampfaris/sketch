@@ -3,6 +3,7 @@ import { shallowReactive, shallowRef } from 'vue'
 import { boxIn, lift, withCard } from './lift'
 import type { DGroup, Opt, Reg, VSet } from './state'
 import { setId } from './state'
+import { paintOf, type Paint } from './zoom'
 
 // Where a set sits in its page. `card` is set when the set draws its own card (lift.ts `ownCard`): the corner radius of
 // the one element that has a background and an edge, so its tile drops the frame and shows the element as it is.
@@ -25,10 +26,19 @@ export type Snap = {
   // A set no render drew, on its page, in a dialog around it or on its own: the tile says so, and offers its page when
   // one is known to draw it (hosts.ts).
   needsPage?: { known: boolean }
+  // A set tile's render: the page as it painted before the lift, to find what its options change elsewhere (zoom.ts).
+  paint?: Paint
 }
 
 // Per (tile, lens values, window size), for the session.
 export const cache = shallowReactive<Record<string, Snap>>({})
+// What a set's drawings settled about its tiles, once every option drew (Canvas.vue settleZoom). `zoom`: the part of the
+// page every tile shows (zoom.ts), null for the set's own box. `at`: the page its tiles draw, when it is not the set's
+// own (a set outside every page that changes nothing on the page it is listed on). While other pages are tried, it is
+// `{ zoom: null }`: the tiles keep their own page and box.
+export type Settled = { zoom: Crop | null; at?: string }
+// Per (set, lens values, window size), for the session.
+export const settled = shallowReactive<Record<string, Settled>>({})
 // What the canvas learned about the pages, and the last pan and zoom.
 export const session = {
   model: null as any[] | null,
@@ -66,8 +76,10 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
     if (c) sets.push({ id: setId(s), ...c })
   }
   let lifted = false
+  let paint: Paint | undefined
   if (target && !target.page()) {
     const els = target.elements()
+    if (!grow) paint = paintOf(frame, els)
     if (els.length) {
       lift(frame, els, grow)
       const c = withCard(boxIn(frame, els), els)
@@ -93,6 +105,7 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
     lifted,
     scrolls,
     sets,
+    paint,
     reg: {
       states: reg.states.map((s) => ({ key: s.key, label: s.label, path: s.path, options: s.options, groups: s.groups, of: s.of })),
       sets: reg.sets.map((s) => ({ key: s.key, label: s.label, name: s.name, file: s.file, path: s.path, options: s.options() })),
