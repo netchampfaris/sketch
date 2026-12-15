@@ -594,10 +594,15 @@ watch(
 		const e = draft.value?.editing
 		canvasUi.noteId = e?.kind === 'note' ? e.id : ''
 		openThread.value = e?.kind === 'thread' ? e.id : null
-		// Opening a thread is reading it.
-		if (e?.kind === 'thread') read(e.id)
+		// Opening a thread (a click, a tap, Enter) is reading it; a box hover peeked open is not.
+		if (e?.kind === 'thread' && !peeking.value) read(e.id)
 	},
 )
+// A peeked thread held open (its pin clicked, a press in its box) is read from then.
+watch(peeking, (p, was) => {
+	const e = draft.value?.editing
+	if (was && !p && e?.kind === 'thread') read(e.id)
+})
 
 // The page a list row points at: its route first, then a moment for the page to render it.
 async function goTo(route: string) {
@@ -1493,6 +1498,8 @@ const draftReview = computed(() => {
 	const n = noteSelected.value ? notes.value.find((x) => x.id === noteSelected.value) : undefined
 	return n && isReview(n) ? { title: n.note, fix: n.fix ?? '' } : undefined
 })
+// The box a review's finding is drawn around: its popover opens beside it, never over what it is about.
+const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ? (reviewBoxes.get(noteSelected.value)?.rect ?? null) : null))
 </script>
 
 <template>
@@ -1609,6 +1616,7 @@ const draftReview = computed(() => {
 				:extra="draft.extra"
 				:editing="!!draft.editing"
 				:review="draftReview"
+				:beside="draftReviewBox"
 				:avoid="ready ? barBox : null"
 				:peek="peeking"
 				@pointerenter="stayPeek"
@@ -1701,18 +1709,10 @@ const draftReview = computed(() => {
 							@blur="leaveRow"
 						>
 							<span
-								class="relative mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
+								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
 								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-annotate'"
 							>
 								{{ noteNumber(row.note) }}
-								<span
-									v-if="isReview(row.note)"
-									class="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full ring-2 ring-[color:var(--surface-elevation-2)]"
-									:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-annotate'"
-									aria-hidden="true"
-								>
-									<span class="lucide-sparkles size-2.5" />
-								</span>
 							</span>
 							<div class="min-w-0 flex-1">
 								<p class="flex items-baseline gap-2">

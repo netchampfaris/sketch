@@ -17,6 +17,8 @@ const props = defineProps<{
 	review?: { title: string; fix: string }
 	// Opened by hovering its pin: it takes no focus, so typing elsewhere goes on. A click on the pin holds it and focuses it.
 	peek?: boolean
+	// A review's box: the popover sits beside it (right, else left, below, above: the first side with room), never over it.
+	beside?: { x: number; y: number; w: number; h: number } | null
 }>()
 const emit = defineEmits<{ 'update:modelValue': [text: string]; save: []; cancel: []; delete: [] }>()
 
@@ -27,10 +29,34 @@ const W = 300
 const GAP = 12
 const EDGE = 12
 
+// Beside a review's box: the first side with room for the whole popover, clear of the toolbar. Along that side it lines
+// up with the box's top (or left) edge, kept on screen. With no side free it takes the roomiest one.
+function besideBox(b: { x: number; y: number; w: number; h: number }, vw: number, vh: number) {
+	const w = Math.min(W, vw - 2 * EDGE)
+	const h = height.value
+	const clampX = (v: number) => Math.max(EDGE, Math.min(v, vw - w - EDGE))
+	const clampY = (v: number) => Math.max(EDGE, Math.min(v, vh - h - EDGE))
+	const sides = [
+		{ room: vw - EDGE - (b.x + b.w + GAP), need: w, left: b.x + b.w + GAP, top: clampY(b.y) },
+		{ room: b.x - GAP - EDGE, need: w, left: b.x - GAP - w, top: clampY(b.y) },
+		{ room: vh - EDGE - (b.y + b.h + GAP), need: h, left: clampX(b.x), top: b.y + b.h + GAP },
+		{ room: b.y - GAP - EDGE, need: h, left: clampX(b.x), top: b.y - GAP - h },
+	]
+	const a = props.avoid
+	const clear = (s: (typeof sides)[number]) => !a || s.left >= a.right || s.left + w <= a.left || s.top >= a.bottom || s.top + h <= a.top
+	const fit = sides.find((s) => s.room >= s.need && clear(s)) ?? sides.find((s) => s.room >= s.need)
+	const s = fit ?? sides.reduce((m, x) => (x.room / x.need > m.room / m.need ? x : m))
+	return { left: clampX(s.left), top: clampY(s.top) }
+}
+
 // Right and below the point; flips above or left when it would run off the viewport.
 const pos = computed(() => {
 	const vw = window.innerWidth
 	const vh = window.innerHeight
+	if (props.beside) {
+		const { left, top } = besideBox(props.beside, vw, vh)
+		return { left: `${left}px`, top: `${top}px`, transformOrigin: `${props.x - left}px ${props.y - top}px` }
+	}
 	let left = props.x + GAP
 	if (left + W > vw - EDGE) left = props.x - GAP - W
 	left = Math.max(EDGE, Math.min(left, vw - W - EDGE))

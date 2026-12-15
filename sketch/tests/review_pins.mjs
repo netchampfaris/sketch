@@ -109,6 +109,8 @@ try {
 	answer.boxes = await boxes(page, frame)
 	answer.cards = await unionOf(page, frame, ['#card-asha', '#card-ben', '#card-chen'])
 	answer.pins = await page.locator('[data-annotate-pin]').count()
+	// A list row's circle holds its number alone, as the pin shows it when looked at.
+	answer.rowSparkles = await panel(page).locator('.lucide-sparkles').count()
 	await shot(page, 'desktop-light')
 
 	// ---- A row hovered deepens its box ----------------------------------------------------------------------------
@@ -192,6 +194,8 @@ try {
 	await reviewPin.hover()
 	await sleep(400)
 	answer.reviewPeek = { open: await notePop.isVisible(), text: (await reviewPin.innerText()).trim(), says: (await notePop.innerText().catch(() => '')).replace(/\s+/g, ' ') }
+	// The box it opens sits beside the finding's dashed box, never over it.
+	answer.reviewPeekBeside = { pop: await notePop.boundingBox(), box: await page.locator('[data-review-box]').nth(1).boundingBox() }
 	await shot(page, 'review-pin-hover-desktop-light')
 	// Into the box: it stays.
 	const pop = await notePop.boundingBox()
@@ -208,6 +212,31 @@ try {
 	answer.clickHolds = await notePop.isVisible()
 	await page.keyboard.press('Escape')
 	await context.close()
+
+	// ---- A comment pin, on a fresh page (the Demo is back on Free, where the thread was made): hovering opens the -------
+	// ---- thread without reading it; a click reads it -------------------------------------------------------------------
+	{
+		const { context, page } = await open({ width: 1280, height: 800 })
+		const seen = []
+		page.on('request', (r) => r.url().includes('seen_mark') && seen.push(r.postData() ?? ''))
+		if (await listShown(page, 3000)) await page.keyboard.press('Escape')
+		await page.keyboard.press('c')
+		const threadPin = page.locator('button[data-comment-pin]').first()
+		await threadPin.waitFor({ timeout: 8000 })
+		await page.mouse.move(640, 700)
+		await sleep(300)
+		await threadPin.hover()
+		await sleep(600)
+		const commentPop = page.locator('[data-comment-popover]')
+		answer.threadPeek = { open: await commentPop.isVisible(), seen: seen.length }
+		await page.mouse.move(640, 700)
+		await sleep(800)
+		answer.threadPeekClosed = { open: await commentPop.isVisible(), seen: seen.length }
+		await threadPin.click()
+		await sleep(1200)
+		answer.threadClick = { open: await commentPop.isVisible(), seen: seen.length }
+		await context.close()
+	}
 
 	// ---- Evidence: phone width, and dark -----------------------------------------------------------------------------
 	if (evidence) {

@@ -25,6 +25,7 @@ import frappe
 from frappe.sessions import delete_session
 from frappe.tests import IntegrationTestCase
 
+from sketch import comments
 from sketch.mcp import tools
 from sketch.sketch.doctype.sketch_token import sketch_token
 from sketch.tests import utils
@@ -135,6 +136,19 @@ REVIEW = [
 ]
 
 
+THREAD_ANCHOR = {
+	"route": "/",
+	"viewport": "1280x800",
+	"selector": "#team-title",
+	"component": "Team",
+	"componentChain": ["App", "Team"],
+	"element": "h1",
+	"text": "Team members",
+	"offset": {"x": 0.9, "y": 0.5},
+	"rect": {"x": 32, "y": 32, "w": 300, "h": 32},
+}
+
+
 class TestReviewPins(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -153,6 +167,15 @@ class TestReviewPins(IntegrationTestCase):
 		reply = tools.call_tool("add_notes", {"prototype": cls.doc.slug, "notes": REVIEW})
 		frappe.set_user("Administrator")
 		assert not reply["isError"], reply
+		# A thread from somebody else, unread by the owner, on the page's title.
+		cls.reader = utils.make_user("revpinsrd", "d2trevpinsrd")
+		cls.addClassCleanup(utils.drop_user, cls.reader)
+		cls.thread = comments.add_thread(
+			cls.doc.name,
+			comments.Actor(utils.username_of(cls.reader), cls.reader, False),
+			THREAD_ANCHOR,
+			"Is this the right title?",
+		)
 		token = sketch_token.get_or_create(cls.owner)
 		frappe.db.commit()
 
@@ -302,3 +325,26 @@ class TestReviewPins(IntegrationTestCase):
 		self.assertTrue(self.answer["peekStaysInBox"], self.say())
 		self.assertTrue(self.answer["reviewPeekClosed"], self.say())
 		self.assertTrue(self.answer["clickHolds"], self.say())
+
+	def test_a_list_row_shows_its_number_alone(self):
+		self.assertEqual(self.answer["rowSparkles"], 0, self.say())
+
+	def test_a_review_pins_box_opens_beside_its_finding_never_over_it(self):
+		pop, box = self.answer["reviewPeekBeside"]["pop"], self.answer["reviewPeekBeside"]["box"]
+		self.assertTrue(pop and box, self.say())
+		apart = (
+			pop["x"] >= box["x"] + box["width"]
+			or pop["x"] + pop["width"] <= box["x"]
+			or pop["y"] >= box["y"] + box["height"]
+			or pop["y"] + pop["height"] <= box["y"]
+		)
+		self.assertTrue(apart, self.say())
+
+	def test_hovering_a_comment_pin_opens_the_thread_without_reading_it(self):
+		self.assertEqual(self.answer["threadPeek"], {"open": True, "seen": 0}, self.say())
+		self.assertEqual(self.answer["threadPeekClosed"], {"open": False, "seen": 0}, self.say())
+
+	def test_clicking_a_comment_pin_reads_the_thread(self):
+		click = self.answer["threadClick"]
+		self.assertTrue(click["open"], self.say())
+		self.assertGreaterEqual(click["seen"], 1, self.say())
