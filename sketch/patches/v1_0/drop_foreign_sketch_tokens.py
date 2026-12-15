@@ -29,5 +29,5 @@ def execute():
 		if row.user == row.owner:
 			continue
 
-		frappe.logger("sketch").warning(f"dropping Sketch Token {row.name}: it names {row.user}, owner is {row.owner}")
+		frappe.logger("sketch").error(f"dropping Sketch Token {row.name}: it names {row.user}, owner is {row.owner}")
 		frappe.delete_doc("Sketch Token", row.name, force=True, ignore_permissions=True)

@@ -129,6 +129,11 @@ def regenerate(user: str | None = None) -> str:
 	# opens to fix it. The next good /mcp request stamps it again.
 	doc.last_used = None
 	doc.save(ignore_permissions=True)
+	# The named agents go too, for the same reason: each still holds the old
+	# token, so none of them is connected any more.
+	from sketch import agents
+
+	agents.clear(user)
 	return token
 
 

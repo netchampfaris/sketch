@@ -133,7 +133,7 @@ def record(
 			# that records without ever flushing, and both are worth a line.
 			if not getattr(frappe.local, BUFFER_FULL, False):
 				setattr(frappe.local, BUFFER_FULL, True)
-				frappe.logger("sketch.events").warning(
+				frappe.logger("sketch.events").error(
 					f"the event buffer is full at {MAX_PER_REQUEST}; dropping {event}"
 				)
 			return
@@ -150,7 +150,7 @@ def record(
 			}
 		)
 	except Exception:
-		frappe.logger("sketch.events").warning("could not record an event", exc_info=True)
+		frappe.logger("sketch.events").error("could not record an event", exc_info=True)
 
 
 def flush() -> None:
@@ -175,7 +175,7 @@ def flush() -> None:
 			frappe.get_doc(row).insert(ignore_permissions=True)
 		frappe.db.commit()
 	except Exception:
-		frappe.logger("sketch.events").warning("could not write %s events" % len(pending), exc_info=True)
+		frappe.logger("sketch.events").error("could not write %s events" % len(pending), exc_info=True)
 		try:
 			frappe.db.rollback()
 		except Exception:
@@ -197,7 +197,7 @@ def flush_after_request(response=None, request=None) -> None:
 	try:
 		flush()
 	except Exception:
-		frappe.logger("sketch.events").warning("could not flush events", exc_info=True)
+		frappe.logger("sketch.events").error("could not flush events", exc_info=True)
 
 
 def trim() -> None:

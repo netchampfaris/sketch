@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { Dialog, FrappeUIProvider, useColorScheme } from 'frappe-ui'
 import AppSettings from './components/AppSettings.vue'
 import AppTopBar from './components/AppTopBar.vue'
-import WhatsNew from './components/WhatsNew.vue'
+import { showFlash } from './flash'
 import { toSpaPath } from './router'
 import {
   goToLogin,
@@ -27,7 +27,7 @@ const router = useRouter()
  * One session read at boot, and what a failed one means.
  *
  * `get_session` throws for a Guest, and on a public route that is the ordinary
- * answer, not an error: /feed and /about render with no session
+ * answer, not an error: /feed renders with no session
  * (`router.ts`, `meta.public`). Every other route needs one, so the browser
  * leaves to sign in (`goToLogin`) and comes back to the path it asked for.
  *
@@ -40,6 +40,7 @@ const router = useRouter()
  * `public_prototypes` instead, in batches (`feed.ts`).
  */
 onMounted(async () => {
+  showFlash()
   await router.isReady()
   await session.reload()
   sessionSettled.value = true
@@ -115,8 +116,6 @@ function goBackToWhereTheyWere(): void {
         <router-view />
       </div>
     </div>
-    <!-- Mounted once, so any screen can open it (`openWhatsNew`). -->
-    <WhatsNew />
     <!-- Settings, signed in only: the gear and a /settings link open it (`settings.ts`). -->
     <AppSettings v-if="signedIn" />
     <!-- The session ended while the gallery was open: one place says so, over whatever dialog is up. Mounted only then,
