@@ -42,6 +42,13 @@ const clip = (name: string, phoneRatio?: string): Pick<Change, 'video' | 'poster
 
 export const changes: Change[] = [
   {
+    id: 'review-on-page',
+    date: '2026-12-15',
+    kind: 'feature',
+    title: 'Reviews on the page',
+    line: 'Ask your agent to review a prototype and each finding shows as a box on the page, with the list beside it. Pins now open when you hover them.',
+  },
+  {
     id: 'profile-photo',
     date: '2026-12-14',
     kind: 'improvement',
