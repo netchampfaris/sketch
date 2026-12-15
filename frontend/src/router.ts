@@ -68,5 +68,11 @@ export const router = createRouter({
       component: () => import('./pages/ChangelogScreen.vue'),
       meta: { public: true },
     },
+    {
+      path: '/features',
+      name: 'Features',
+      component: () => import('./pages/FeaturesScreen.vue'),
+      meta: { public: true },
+    },
   ],
 })

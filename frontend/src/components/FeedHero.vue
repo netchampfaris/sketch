@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The front door on /feed, for a signed-out visitor only: what Sketch is, the one way in, and what is new.
+ * The front door on /feed, for a signed-out visitor only: what Sketch is, the one way in, and what it does.
  *
  * Centred, short, and over the grid, so the prototypes stay the point of the page. "Continue with GitHub" is the only
  * way in, so it covers sign-up too (`goToLogin`). On a phone the two buttons stack, full width.
@@ -27,17 +27,39 @@ if (!document.getElementById(FONT_LINK)) {
   document.head.appendChild(link)
 }
 
+// From 1024px the logos sit a fixed distance from the 560px text column, not a share of the screen, so they stay close
+// to the words at any width: the top pair 48px from it, the lower pair 64px. Half the column (280px), the gap and the
+// 32px logo box (size-8) make 360px and 376px from the middle. From 768 to 1023 the column leaves less room than that,
+// so they sit 3% in from the edges.
 const floating = [
-  { app: agents.claude, place: 'md:grid md:left-[3%] md:top-16 lg:left-[16%]', size: 'size-8', period: '8s', phase: '0s' },
-  { app: agents.cursor, place: 'md:grid md:right-[3%] md:top-16 lg:right-[16%]', size: 'size-7', period: '9.5s', phase: '-3s' },
+  {
+    app: agents.claude,
+    place: 'md:grid md:left-[3%] md:top-16 lg:left-[calc(50%-360px)]',
+    size: 'size-8',
+    period: '8s',
+    phase: '0s',
+  },
+  {
+    app: agents.cursor,
+    place: 'md:grid md:right-[3%] md:top-16 lg:right-[calc(50%-360px)]',
+    size: 'size-7',
+    period: '9.5s',
+    phase: '-3s',
+  },
   {
     app: agents.copilot,
-    place: 'md:grid md:right-[3%] md:top-[200px] lg:right-[13%]',
+    place: 'md:grid md:right-[3%] md:top-[200px] lg:right-[calc(50%-376px)]',
     size: 'size-7',
     period: '6.5s',
     phase: '-2.5s',
   },
-  { app: agents.codex, place: 'md:grid md:left-[3%] md:top-[200px] lg:left-[13%]', size: 'size-8', period: '8.5s', phase: '-6s' },
+  {
+    app: agents.codex,
+    place: 'md:grid md:left-[3%] md:top-[200px] lg:left-[calc(50%-376px)]',
+    size: 'size-8',
+    period: '8.5s',
+    phase: '-6s',
+  },
 ]
 </script>
 
@@ -68,7 +90,7 @@ const floating = [
         <template #prefix><GithubMark class="size-4" /></template>
         Continue with GitHub
       </Button>
-      <Button label="See what's new" theme="gray" variant="outline" route="/changelog" />
+      <Button label="See features" theme="gray" variant="outline" route="/features" />
     </div>
 
     <div class="mt-6 flex justify-center gap-4 md:hidden">
