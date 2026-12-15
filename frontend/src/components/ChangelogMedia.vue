@@ -111,7 +111,7 @@ const more = computed(() => fixes.value.length - FIRST)
       <List :columns="['auto', 'minmax(0,1fr)', 'auto']" divider="none" class="list-row-px-4 list-gap-3">
         <ListRows :items="rows" v-slot="{ item, value }">
           <ListRow :value="value" class="min-h-10 py-1.5">
-            <ListCell><span class="lucide-check size-4 text-ink-green-3" aria-hidden="true" /></ListCell>
+            <ListCell><span class="lucide-check size-4 text-ink-green-6" aria-hidden="true" /></ListCell>
             <ListCell class="text-p-sm text-ink-gray-8">{{ item.text }}</ListCell>
             <ListCell><Badge :label="item.area" theme="gray" variant="subtle" size="sm" /></ListCell>
           </ListRow>
