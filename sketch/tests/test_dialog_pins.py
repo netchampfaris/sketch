@@ -339,7 +339,7 @@ class TestDialogPins(IntegrationTestCase):
 	def test_a_marker_turns_gray_once_its_notes_are_sent(self):
 		b = self.behind_answer
 		self.assertEqual(
-			(b["pilesBefore"], b["pilesSent"]), (["violet", "violet"], ["gray", "gray"]), self.say(b)
+			(b["pilesBefore"], b["pilesSent"]), (["indigo", "indigo"], ["gray", "gray"]), self.say(b)
 		)
 
 	def test_the_page_threw_nothing(self):

@@ -6,6 +6,7 @@ import { watch } from 'vue'
 import { envelope, read, toFrame, type FromFrame, type Rect, type Theme, type TileSpot, type TileTracked, type ToFrame } from '../shared/protocol'
 import { clamp, findIn, isOurs, pageLayerOpen, routeKey, selectorIn, setSourceFiles, targetAt, traitsOf, typing } from './dom'
 import { startPicking } from './pick'
+import { startReview } from './review'
 import { startTweak } from './tweakPick'
 // `sketch:variants` as the Prototype's page loaded it (its types only: the module is the page's, imported at run time).
 import type * as VariantsModule from '../variants/index'
@@ -302,6 +303,7 @@ export async function startAgent({ status, routes, router, files, repaint }: Age
 	const picker = startPicking(post, () => (variants && router ? variants.currentPicks(router.currentRoute.value) : []))
 	// Tweak hears its keys before forwardKeys below sends Escape on: started first, its window listener runs first.
 	const tweak = router ? startTweak(post, () => routeKey(router.currentRoute.value)) : null
+	const review = startReview(post)
 	let canvasAgent: ReturnType<typeof startCanvas> | null = null
 	const handlers: { [K in keyof ToFrame]?: (d: ToFrame[K]) => void } = {
 		tool: (d) => {
@@ -322,6 +324,8 @@ export async function startAgent({ status, routes, router, files, repaint }: Age
 		resolve: picker.resolve,
 		open: picker.open,
 		scrollTo: picker.scrollTo,
+		'review:track': review.track,
+		'review:scroll': review.scroll,
 		escape: escapeInPage,
 		outside: pressOutside,
 		'picks:apply': ({ picks }) => router && variants?.applyPicks(picks, router),
@@ -388,6 +392,7 @@ export async function startAgent({ status, routes, router, files, repaint }: Age
 			postRoute()
 			postLayout()
 			picker.routed()
+			review.routed()
 			tweak?.routed(routeKey(router.currentRoute.value))
 		})
 	}

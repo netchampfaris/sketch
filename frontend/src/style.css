@@ -14,3 +14,12 @@
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* The annotation layer's accent (notes, review findings, tweaks): the Sketch logo's indigo. White text on it keeps
+   4.5:1 in both themes; the dark value is lifted so pins and boxes still stand out on dark pages. */
+:root {
+  --annotate: #4f4fe4;
+}
+[data-theme='dark'] {
+  --annotate: #6363eb;
+}

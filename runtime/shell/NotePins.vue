@@ -3,24 +3,29 @@
 // follows its element: the frame re-measures it on every scroll, resize, route change and (throttled) DOM change.
 // A pin whose element has gone (its popover, section, tab or dialog closed) waits on the deepest control on the way
 // to it that is still on the page (frame.ts nearOf), and follows that: alone, as its own faded pin; with others behind
-// the same control, as one violet "N notes" marker, which opens the way so each pin lands on its own element. A pin
-// with no way to its element is gone: no pin, and the notes list says so. While a dialog is open, a pin or marker
+// the same control, as one indigo "N notes" marker, which opens the way so each pin lands on its own element. A pin
+// with no way to its element is gone: no pin, and the notes list says so. A review's finding has no pin: it names an
+// area, drawn as a box (ReviewBoxes.vue), but keeps its number here. While a dialog is open, a pin or marker
 // whose element sits behind it waits, hidden, until it closes. Sent notes turn gray.
 import { computed, onBeforeUnmount, reactive } from 'vue'
 import { useWindowSize } from '@vueuse/core'
 import { notes, type Note } from './annotate'
 import { behind, nearRects, rects, targetOf, track, type Target } from './frame'
 import { clearHover, pinHover } from './pinHover'
+import { isReview } from './review'
 
 const props = defineProps<{ route: string; selected?: string; refs: Map<string, string[]> }>()
 // `found`: the pin is on its own element, so the box opens there; else the toolbar finds the element first. `way`: a
 // marker of several notes was clicked; the toolbar opens the way to them (the first one's).
-const emit = defineEmits<{ open: [note: Note, x: number, y: number, found: boolean]; way: [note: Note] }>()
+// `peek`: the pointer rests on the pin, or the keyboard lands on it; the toolbar opens its box after a moment, and
+// `unpeek` lets it close again.
+const emit = defineEmits<{ open: [note: Note, x: number, y: number, found: boolean]; way: [note: Note]; peek: [note: Note, x: number, y: number]; unpeek: [] }>()
 
 // Notes on canvas tiles have their pins on the canvas.
 const visible = computed(() => notes.value.filter((n) => n.route === props.route && !n.tile))
 const idOf = (n: Note) => `note:${n.id}`
-onBeforeUnmount(track(() => Object.fromEntries(visible.value.map((n): [string, Target] => [idOf(n), targetOf(n, props.refs.get(n.id)?.[0])]))))
+const pinned = computed(() => visible.value.filter((n) => !isReview(n)))
+onBeforeUnmount(track(() => Object.fromEntries(pinned.value.map((n): [string, Target] => [idOf(n), targetOf(n, props.refs.get(n.id)?.[0])]))))
 onBeforeUnmount(clearHover)
 
 // Numbered by position among this page's notes, never stored: deleting one renumbers the rest.
@@ -35,7 +40,7 @@ const EDGE = 4
 const placed = computed(() => {
 	const pos: Record<string, Pos> = {}
 	const piles = new Map<string, Pile>()
-	for (const n of visible.value) {
+	for (const n of pinned.value) {
 		if (behind.has(idOf(n))) continue
 		const r = rects[idOf(n)]
 		if (r) {
@@ -78,9 +83,18 @@ const pillStyle = (p: Pile) => {
 	return { left: `${Math.max(EDGE, room)}px`, top: `${bottom}px` }
 }
 
-function enter(n: Note) {
+// A mouse only: touch has no hover, a tap opens the box as a click.
+function enter(n: Note, e?: PointerEvent) {
+	if (e && e.pointerType !== 'mouse') return
 	// A dragged-box note redraws its box instead of outlining the container.
 	pinHover.value = rects[idOf(n)] ? { id: idOf(n), box: n.box } : null
+	const p = pos.value[n.id]
+	if (p) emit('peek', n, p.x, p.y)
+}
+function leave(e?: PointerEvent) {
+	if (e && e.pointerType !== 'mouse') return
+	clearHover()
+	emit('unpeek')
 }
 function click(n: Note, e: MouseEvent) {
 	const p = pos.value[n.id]
@@ -103,20 +117,22 @@ function click(n: Note, e: MouseEvent) {
 			:class="[selected === n.id ? 'z-[2147482997] scale-[1.15] motion-reduce:scale-100' : 'z-[2147482995] hover:scale-110 motion-reduce:hover:scale-100', pos[n.id]?.found === false && 'opacity-50']"
 			:style="{ left: `${pos[n.id].x}px`, top: `${pos[n.id].y}px` }"
 			@mousedown.prevent
-			@mouseenter="enter(n)"
-			@mouseleave="clearHover"
+			@pointerenter="enter(n, $event)"
+			@pointerleave="leave($event)"
+			@focus="enter(n)"
+			@blur="leave()"
 			@click.stop="click(n, $event)"
 		>
 			<!-- A map pin: a square rounded on three corners, turned so the sharp one points at the spot. The pin being
 			     edited is the same pin lifted: scaled from its tip, with a deeper shadow. -->
 			<span
 				class="absolute inset-0 rotate-45 rounded-full rounded-br-none ring-2 ring-[color:var(--surface-base)] transition duration-150 ease-out"
-				:class="[selected === n.id ? 'shadow-lg' : 'shadow', n.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7']"
+				:class="[selected === n.id ? 'shadow-lg' : 'shadow', n.sent ? 'bg-surface-gray-6' : 'bg-annotate']"
 				aria-hidden="true"
 			/>
 			<span class="relative">{{ numberOf(n) }}</span>
 		</button>
-		<!-- Several notes behind one closed control: one marker, its count in words, the same violet as their pins, gray
+		<!-- Several notes behind one closed control: one marker, its count in words, the same indigo as their pins, gray
 		     once every one of them is sent. -->
 		<button
 			v-for="p in placed.piles"
@@ -125,7 +141,7 @@ function click(n: Note, e: MouseEvent) {
 			data-annotate-pin
 			data-annotate-pile
 			type="button"
-			:class="p.notes.every((n) => n.sent) ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+			:class="p.notes.every((n) => n.sent) ? 'bg-surface-gray-6' : 'bg-annotate'"
 			class="pointer-events-auto fixed z-[2147482995] flex h-6 -translate-y-full items-center whitespace-nowrap rounded-full px-2 text-xs font-semibold tabular-nums text-white shadow ring-2 ring-[color:var(--surface-base)] transition-transform duration-150 ease-out origin-bottom-left hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100"
 			:style="pillStyle(p)"
 			@mousedown.prevent

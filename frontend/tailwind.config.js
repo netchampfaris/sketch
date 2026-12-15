@@ -17,4 +17,6 @@ export default {
   ],
   // Tweak's swatches (the token lists and the tweak list's rows) name colour tokens at run time, so no scan can find them.
   safelist: [{ pattern: /^(text-ink|bg-surface|border-outline)-/ }],
+  // The annotation layer's accent (style.css --annotate): `bg-annotate`, `border-annotate`.
+  theme: { extend: { colors: { annotate: 'var(--annotate)' } } },
 }
