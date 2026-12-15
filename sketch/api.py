@@ -47,11 +47,11 @@ RECIPES = {
 	"blank": ("Blank", "An empty app shell with one page.", "lucide-file"),
 	"discussions": ("Discussions", "Threaded discussions with a reply composer.", "lucide-messages-square"),
 	"compose": ("Compose", "A writing surface with a formatting toolbar.", "lucide-pen-line"),
-	"deals": ("Deals", "A sales pipeline with stages and deal detail.", "lucide-handshake"),
-	"tickets": ("Tickets", "A support queue with status and priority.", "lucide-life-buoy"),
+	"deals": ("Deals", "A sales pipeline board and list, with a deal page.", "lucide-handshake"),
+	"tickets": ("Tickets", "A support queue with response timers and a ticket page.", "lucide-life-buoy"),
 	"mail": ("Mail", "An inbox with a message list and a reading pane.", "lucide-mail"),
-	"files": ("Files", "A file browser with folders and a details panel.", "lucide-folder"),
-	"tasks": ("Tasks", "A task board with groups and assignees.", "lucide-square-check-big"),
+	"files": ("Files", "A file browser with folders, previews and sharing.", "lucide-folder"),
+	"tasks": ("Tasks", "A grouped task list with filters and a task page.", "lucide-square-check-big"),
 	"accounting": ("Accounting", "An invoice ledger with totals.", "lucide-landmark"),
 }
 

@@ -4,9 +4,9 @@ A wrong name in the skill breaks every Prototype that trusts it, and the agent
 has no way to tell a typo from a component it has not met. The failure is also
 silent at build time: the skill is prose, so nothing checks it.
 
-This test reads the skill, pulls every import specifier and every component
-name out of its fenced code blocks, and asserts each one resolves against the
-Runtime that ships beside it.
+This test reads every file of every skill, pulls each import specifier and
+component name out of the fenced code blocks, and asserts each one resolves
+against the Runtime that ships beside it.
 """
 
 import json
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
-SKILL = APP / "skill" / "frappe-ui.md"
+SKILLS = APP / "skill"
 RUNTIMES = APP / "public" / "runtimes"
 
 # Rendered by the Runtime itself, not imported by a Prototype.
@@ -32,7 +32,7 @@ BUILTIN_TAGS = {
 	"slot",
 }
 
-# Named in the skill precisely because the Runtime does not have them, so the
+# Named in the skills precisely because the Runtime does not have them, so the
 # agent does not reach for one. `test_absent_names_really_are_absent` asserts
 # each is still missing: add one to a Runtime bundle and this list must shrink.
 ABSENT_ON_PURPOSE = {
@@ -45,8 +45,8 @@ ABSENT_ON_PURPOSE = {
 	"ThemeSwitcher",
 }
 
-# PascalCase in prose that names a browser API, not a component.
-NOT_A_COMPONENT = {"XMLHttpRequest", "Intl", "NumberFormat", "DateTimeFormat"}
+# PascalCase in prose that names a browser API or a key, not a component.
+NOT_A_COMPONENT = {"XMLHttpRequest", "Intl", "NumberFormat", "DateTimeFormat", "Enter", "Escape"}
 
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.M | re.S)
 IMPORT = re.compile(r"""import\s+(?:([\w*{}\s,]+?)\s+from\s+)?['"]([^'"]+)['"]""")
@@ -60,6 +60,14 @@ def template_of(body: str) -> str:
 	"""Only the template renders tags. `ref<Issue[]>` in the script is a generic."""
 	match = TEMPLATE.search(body)
 	return match.group(1) if match else body
+
+
+# The one heading under which a name may be one the Runtime lacks.
+ABSENT_HEADING = "## What does not exist"
+
+
+def skill_files() -> list[Path]:
+	return sorted(SKILLS.glob("*/**/*.md"))
 
 
 def newest_runtime() -> Path | None:
@@ -101,15 +109,17 @@ class TestSkillNames(unittest.TestCase):
 			# sketch:variants is the one Sketch bundle a Prototype imports.
 			if not specifier.startswith("sketch:") or specifier == "sketch:variants"
 		}
+		cls.files = skill_files()
 		cls.blocks = [
 			(lang, body)
-			for lang, body in FENCE.findall(SKILL.read_text())
+			for path in cls.files
+			for lang, body in FENCE.findall(path.read_text())
 			if lang in ("vue", "ts", "js")
 		]
 
 	def test_skill_and_runtime_exist(self):
-		self.assertTrue(SKILL.exists(), f"{SKILL} is missing")
-		self.assertTrue(self.blocks, "the skill has no vue/ts/js code blocks to check")
+		self.assertTrue(self.files, f"no skill files under {SKILLS}")
+		self.assertTrue(self.blocks, "the skills have no vue/ts/js code blocks to check")
 
 	def test_every_import_specifier_resolves(self):
 		"""A bare import the Runtime cannot resolve is a boot failure."""
@@ -155,9 +165,11 @@ class TestSkillNames(unittest.TestCase):
 			if lang != "vue" or "<script setup" not in body:
 				continue
 			imported = set()
-			for clause, _ in IMPORT.findall(body):
+			for clause, specifier in IMPORT.findall(body):
 				named = NAMED.search(clause or "")
-				if named:
+				if not named and clause and specifier.startswith("."):
+					imported.add(clause.strip())  # a default import of the Prototype's own file
+				elif named:
 					for name in named.group(1).split(","):
 						name = re.split(r"\s+as\s+", name.strip())[-1].strip()
 						if name:
@@ -191,11 +203,13 @@ class TestSkillNames(unittest.TestCase):
 	def test_every_component_named_in_prose_exists(self):
 		"""The catalog must not name a component the Runtime dropped."""
 		known = set().union(*self.exports.values()) if self.exports else set()
-		text = SKILL.read_text()
-		# Section 8 is the list of things that are deliberately missing, so it
-		# is the one place a name may not resolve.
-		catalog = text.split("## 8. What does not exist")[0]
-		for name in set(re.findall(r"`([A-Z]\w+)`", FENCE.sub("", catalog))):
+		named = set()
+		for path in self.files:
+			# The list of things that are deliberately missing is the one place
+			# a name may not resolve.
+			prose = path.read_text().split(ABSENT_HEADING)[0]
+			named |= set(re.findall(r"`([A-Z]\w+)`", FENCE.sub("", prose)))
+		for name in named:
 			if name in BUILTIN_TAGS or name in NOT_A_COMPONENT or name in ABSENT_ON_PURPOSE:
 				continue
 			with self.subTest(name=name):

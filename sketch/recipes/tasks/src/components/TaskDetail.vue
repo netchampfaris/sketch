@@ -1,209 +1,230 @@
-<script setup lang="ts">
-import { ref } from 'vue'
-import {
-  Avatar,
-  Badge,
-  Button,
-  Combobox,
-  DatePicker,
-  MultiSelect,
-  ScrollArea,
-  Select,
-  Textarea,
-} from 'frappe-ui'
-import {
-  imageOf,
-  labelDotClass,
-  me,
-  people,
-  priorities,
-  priorityColor,
-  priorityIcon,
-  projects,
-  statusIcon,
-  statuses,
-} from '../data'
+<script setup>
+import { computed } from 'vue'
+import { Avatar, Button, Progress, ScrollArea, toast } from 'frappe-ui'
+import { checklistDone, imageOf, projects, taskById } from '../lib/tasks'
+import TaskActivity from './TaskActivity.vue'
+import TaskChecklist from './TaskChecklist.vue'
+import TaskDescription from './TaskDescription.vue'
+import TaskField from './TaskField.vue'
+import TaskHeader from './TaskHeader.vue'
+import TaskRailCard from './TaskRailCard.vue'
+import TaskTitle from './TaskTitle.vue'
 
-const props = defineProps<{ task: any }>()
+// The task detail page: the content on the left, a card rail on the right, and
+// the activity as the spine of the page. Everything it shows comes from the
+// shared pieces; this file only lays them out.
+const props = defineProps({ taskId: { type: Number, required: true } })
+const task = computed(() => taskById(props.taskId))
 
-const statusSelectOptions = statuses.map((s: string) => ({ label: s, value: s }))
-const prioritySelectOptions = priorities.map((p: string) => ({
-  label: p,
-  value: p,
-}))
-const assigneeOptions = people.map((p: any) => ({
-  label: p.name,
-  value: p.name,
-}))
-// Combobox picks up `icon` for both the option rows and the button trigger.
-const projectOptions = projects.map((p: any) => ({
-  label: p.name,
-  value: p.name,
-  icon: p.icon,
-}))
+// The Properties card: a generic icon, a muted label and the value. Labels
+// have a card of their own.
+const rail = [
+  { field: 'status', label: 'Status', icon: 'lucide-loader' },
+  { field: 'priority', label: 'Priority', icon: 'lucide-flag' },
+  { field: 'assignees', label: 'Assignees', icon: 'lucide-users' },
+  { field: 'due', label: 'Due date', icon: 'lucide-calendar' },
+]
 
-const newComment = ref('')
-function addComment() {
-  if (!newComment.value.trim()) return
-  props.task.comments.push({
-    author: me,
-    time: 'Just now',
-    text: newComment.value.trim(),
-  })
-  newComment.value = ''
+const project = computed(() =>
+  projects.find((p) => p.name === task.value?.project),
+)
+const opened = computed(
+  () => task.value?.activity.find((e) => e.type === 'created')?.time,
+)
+const updated = computed(() => task.value?.activity.at(-1)?.time)
+async function copyId() {
+  try {
+    await navigator.clipboard.writeText(`#${task.value.id}`)
+  } catch {}
+  toast.success('Task ID copied')
 }
+
+const checklistValue = computed(() => {
+  const total = task.value?.checklist.length || 0
+  return total ? (checklistDone(task.value) / total) * 100 : 0
+})
 </script>
 
 <template>
-  <div class="flex h-full flex-1">
-    <ScrollArea class="min-h-0 w-full flex-1">
-      <div class="p-6">
-        <h1 class="text-2xl-semibold text-ink-gray-8">{{ task.title }}</h1>
-        <p class="mt-3 text-p-base text-ink-gray-7">{{ task.description }}</p>
+  <div v-if="task" class="flex min-h-0 flex-1 flex-col">
+    <TaskHeader :task="task" />
+    <ScrollArea class="min-h-0 flex-1">
+      <!-- The rail spans the four left rows. A spanning item that is taller
+           than them hands its extra height to the rows' auto tracks, which
+           stretched the gaps on a sparse task; the last row is `1fr` so the
+           extra goes below the activity instead.
 
-        <div class="mt-10 border-t pt-6">
-          <h2 class="text-base-semibold text-ink-gray-8">
-            Comments
-            <span
-              v-if="task.comments.length"
-              class="ml-1 font-normal text-ink-gray-5"
-            >
-              {{ task.comments.length }}
-            </span>
-          </h2>
+           One column on a phone, in reading order: title, Properties, Labels,
+           description, Checklist (its own header carries the progress there,
+           so the rail card is dropped), Activity, Details. The aside and its
+           wrapper are `contents` there, so each card is its own item and
+           `order-*` interleaves them with the left column. From `sm` the cards
+           stack in the sticky rail on the right. -->
+      <div
+        class="flex flex-col gap-6 pb-16 sm:grid sm:grid-cols-[minmax(0,1fr)_21.25rem] sm:grid-rows-[auto_auto_auto_1fr] sm:gap-0"
+      >
+        <div
+          class="order-1 mx-auto w-full max-w-[640px] px-3 pt-6 sm:col-start-1 sm:row-start-1 sm:px-5 sm:pt-10"
+        >
+          <TaskTitle v-model="task.title" />
+        </div>
 
-          <div class="mt-5 space-y-6">
-            <div
-              v-for="(comment, i) in task.comments"
-              :key="i"
-              class="flex gap-3"
-            >
-              <Avatar
-                :image="imageOf(comment.author)"
-                :label="comment.author"
-                size="lg"
-              />
-              <div class="min-w-0 flex-1">
-                <div class="flex items-baseline gap-2">
-                  <span class="text-base-medium text-ink-gray-8">
-                    {{ comment.author }}
-                  </span>
-                  <span class="text-sm text-ink-gray-5">
-                    {{ comment.time }}
-                  </span>
-                </div>
-                <p class="mt-1 text-p-base text-ink-gray-7">
-                  {{ comment.text }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- No comments yet is a real state here: most fixtures have none. -->
-          <p
-            v-if="!task.comments.length"
-            class="mt-5 text-p-base text-ink-gray-5"
+        <aside
+          class="contents sm:col-start-2 sm:row-span-4 sm:row-start-1 sm:block sm:pr-5"
+        >
+          <div
+            class="contents sm:block sm:space-y-4 sm:sticky sm:top-0 sm:pt-6"
           >
-            No comments yet. Start the thread below.
-          </p>
+            <TaskRailCard title="Properties" class="order-2 mx-3 sm:mx-0">
+              <dl
+                class="-mx-2 grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-y-1"
+              >
+                <template v-for="row in rail" :key="row.field">
+                  <dt
+                    class="flex items-center gap-2 pl-2 text-sm text-ink-gray-5"
+                  >
+                    <span
+                      class="size-4 shrink-0"
+                      :class="row.icon"
+                      aria-hidden="true"
+                    />
+                    {{ row.label }}
+                  </dt>
+                  <dd class="min-w-0">
+                    <TaskField :task="task" :field="row.field" />
+                  </dd>
+                </template>
+              </dl>
+            </TaskRailCard>
 
-          <div class="mt-6 flex gap-3">
-            <Avatar :image="imageOf(me)" :label="me" size="lg" />
-            <div class="flex-1">
-              <Textarea
-                v-model="newComment"
-                placeholder="Add a comment"
-                class="w-full"
-              />
-              <div class="mt-2 flex justify-end">
-                <Button
-                  variant="solid"
-                  label="Comment"
-                  :disabled="!newComment.trim()"
-                  @click="addComment"
-                />
+            <TaskRailCard
+              title="Labels"
+              bottom-hang="-mb-0.5"
+              class="order-3 mx-3 sm:mx-0"
+            >
+              <TaskField :task="task" field="labels" />
+            </TaskRailCard>
+
+            <TaskRailCard
+              v-if="task.checklist.length"
+              class="hidden sm:block"
+              bottom-hang=""
+              title="Checklist"
+            >
+              <div class="space-y-2">
+                <div class="text-base-medium text-ink-gray-8">
+                  {{ checklistDone(task) }} of {{ task.checklist.length }} done
+                </div>
+                <Progress size="md" label="" :value="checklistValue" />
               </div>
-            </div>
+            </TaskRailCard>
+
+            <TaskRailCard
+              title="Details"
+              collapsible
+              class="order-8 mx-3 sm:mx-0"
+            >
+              <dl
+                class="-mx-2 grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-y-1 text-base text-ink-gray-8"
+              >
+                <dt
+                  class="flex items-center gap-2 pl-2 text-sm text-ink-gray-5"
+                >
+                  <span
+                    class="lucide-folder size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Project
+                </dt>
+                <dd class="flex min-h-7 min-w-0 items-center gap-2 px-2">
+                  <span
+                    class="size-4 shrink-0 text-ink-gray-6"
+                    :class="project?.icon"
+                    aria-hidden="true"
+                  />
+                  <span class="truncate">{{ task.project }}</span>
+                </dd>
+
+                <dt
+                  class="flex items-center gap-2 pl-2 text-sm text-ink-gray-5"
+                >
+                  <span
+                    class="lucide-user size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Created by
+                </dt>
+                <dd class="flex min-h-7 min-w-0 items-center gap-2 px-2">
+                  <Avatar
+                    :image="imageOf(task.owner)"
+                    :label="task.owner"
+                    size="xs"
+                  />
+                  <span class="truncate">{{ task.owner }}</span>
+                </dd>
+
+                <dt
+                  class="flex items-center gap-2 pl-2 text-sm text-ink-gray-5"
+                >
+                  <span
+                    class="lucide-calendar-plus size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Created
+                </dt>
+                <dd class="flex min-h-7 items-center px-2">{{ opened }}</dd>
+
+                <dt
+                  class="flex items-center gap-2 pl-2 text-sm text-ink-gray-5"
+                >
+                  <span
+                    class="lucide-clock size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Updated
+                </dt>
+                <dd class="flex min-h-7 items-center px-2">{{ updated }}</dd>
+
+                <dt
+                  class="flex items-center gap-2 pl-2 text-sm text-ink-gray-5"
+                >
+                  <span
+                    class="lucide-hash size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Task ID
+                </dt>
+                <dd class="flex min-h-7 items-center justify-between pl-2">
+                  <span>#{{ task.id }}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon="lucide-copy"
+                    aria-label="Copy task ID"
+                    @click="copyId"
+                  />
+                </dd>
+              </dl>
+            </TaskRailCard>
           </div>
+        </aside>
+
+        <div
+          class="order-4 mx-auto w-full max-w-[640px] px-3 sm:col-start-1 sm:row-start-2 sm:px-5 sm:pt-6"
+        >
+          <TaskDescription :task="task" />
+        </div>
+        <div
+          class="order-6 mx-auto w-full max-w-[640px] px-3 sm:col-start-1 sm:row-start-3 sm:px-5 sm:pt-8"
+        >
+          <TaskChecklist :task="task" />
+        </div>
+        <div
+          class="order-7 mx-auto w-full max-w-[640px] px-3 pt-4 sm:col-start-1 sm:row-start-4 sm:px-5 sm:pt-12"
+        >
+          <TaskActivity :task="task" />
         </div>
       </div>
     </ScrollArea>
-
-    <!-- Meta panel: a two-column grid of label and control pairs. -->
-    <div class="hidden w-[20rem] shrink-0 border-l sm:block">
-      <div
-        class="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-y-6 p-6 text-base text-ink-gray-6"
-      >
-        <div>Status</div>
-        <Select v-model="task.status" :options="statusSelectOptions">
-          <template #item-prefix="{ item }">
-            <span
-              :class="statusIcon[item.value]"
-              class="size-4 text-ink-gray-6"
-              aria-hidden="true"
-            />
-          </template>
-        </Select>
-
-        <div>Assignee</div>
-        <MultiSelect
-          v-model="task.assignees"
-          :options="assigneeOptions"
-          placeholder="Assign users"
-        >
-          <template #item-prefix="{ item }">
-            <Avatar :image="imageOf(item.value)" :label="item.label" size="xs" />
-          </template>
-        </MultiSelect>
-
-        <div>Priority</div>
-        <Select v-model="task.priority" :options="prioritySelectOptions">
-          <template #item-prefix="{ item }">
-            <span
-              class="size-4"
-              :class="[priorityIcon[item.value], priorityColor[item.value]]"
-              aria-hidden="true"
-            />
-          </template>
-        </Select>
-
-        <div>Due date</div>
-        <DatePicker v-model="task.due" placeholder="Set due date" format="MMM D">
-          <template #prefix>
-            <span
-              class="lucide-calendar size-4 text-ink-gray-6"
-              aria-hidden="true"
-            />
-          </template>
-        </DatePicker>
-
-        <div>Project</div>
-        <Combobox
-          v-model="task.project"
-          trigger="button"
-          :options="projectOptions"
-          placeholder="Select project"
-        />
-
-        <div>Labels</div>
-        <div class="flex flex-wrap gap-1.5">
-          <Badge
-            v-for="label in task.labels"
-            :key="label"
-            variant="outline"
-            theme="gray"
-            :label="label"
-          >
-            <template #prefix>
-              <span
-                class="size-1.5 rounded-full"
-                :class="labelDotClass(label)"
-                aria-hidden="true"
-              />
-            </template>
-          </Badge>
-        </div>
-      </div>
-    </div>
   </div>
 </template>

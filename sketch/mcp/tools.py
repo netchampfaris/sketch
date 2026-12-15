@@ -39,9 +39,7 @@ from sketch import (
 	thumbnails,
 	versions,
 )
-
-# get_app_path() scrubs a hyphen to an underscore, so join by hand.
-SKILL_FILE = ("skill", "frappe-ui.md")
+from sketch.mcp import skills
 
 
 @dataclass
@@ -808,9 +806,13 @@ def loose_hint(i: int, selector: str) -> str:
 
 
 def do_get_skill(args: dict) -> ToolResult:
-	path = os.path.join(frappe.get_app_path("sketch"), *SKILL_FILE)
-	with open(path, encoding="utf-8") as handle:
-		return ToolResult(text=handle.read())
+	"""The whole guide, or one skill file by `<skill>/<path>`."""
+	if "file" not in args:
+		return ToolResult(text=skills.guide())
+	try:
+		return ToolResult(text=skills.file_text(args["file"]))
+	except skills.UnknownSkill as e:
+		frappe.throw(str(e))
 
 
 def do_set_public(args: dict) -> ToolResult:
@@ -1023,7 +1025,7 @@ def build_tools() -> dict[str, Tool]:
 		for tool in [
 			Tool(
 				name="list_prototypes",
-				description="List your Prototypes, and the ones other people invited you to edit. Returns id, title, slug, pin, upgrade_to, is_public, url and role for each one. The slug is what every other tool takes as `prototype`. Role \"editor\" means somebody else owns it: you can only add variants under src/variants/@<your username>/. Call get_skill and read \"Adding a variant to someone else's prototype\".",
+				description="List your Prototypes, and the ones other people invited you to edit. Returns id, title, slug, pin, upgrade_to, is_public, url and role for each one. The slug is what every other tool takes as `prototype`. Role \"editor\" means somebody else owns it: you can only add options under src/variants/@<your username>/. Read the contribute skill first.",
 				parameters={"type": "object", "properties": {}},
 				handler=do_list_prototypes,
 				output_schema={
@@ -1481,8 +1483,16 @@ def build_tools() -> dict[str, Tool]:
 			),
 			Tool(
 				name="get_skill",
-				description="The frappe-ui skill for this server: the components, tokens, icons and import specifiers that resolve, and the patterns that do not. Read it first, before you write any file.",
-				parameters={"type": "object", "properties": {}},
+				description="Every Sketch skill in one text, for clients without MCP skills support: brief (check a thin request), prototype (files, imports, rules, verify), ui-basics and design (how it should look, with references), variants (Variants and demo states), review, and contribute. Read it first, before you write any file. Pass `file` to read one reference file it lists, such as design/references/lists.md.",
+				parameters={
+					"type": "object",
+					"properties": {
+						"file": {
+							"type": "string",
+							"description": "One skill file as <skill>/<path>, such as design/references/lists.md. Omit for the whole guide.",
+						}
+					},
+				},
 				handler=do_get_skill,
 			),
 			Tool(

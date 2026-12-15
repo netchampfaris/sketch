@@ -42,6 +42,13 @@ const clip = (name: string, phoneRatio?: string): Pick<Change, 'video' | 'poster
 
 export const changes: Change[] = [
   {
+    id: 'agent-skills',
+    date: '2026-12-15',
+    kind: 'improvement',
+    title: 'Better agent skills',
+    line: 'Your agent now loads focused skills for building, variants, design, reviews and asking questions first, so prototypes start closer to right.',
+  },
+  {
     id: 'review-on-page',
     date: '2026-12-15',
     kind: 'feature',
