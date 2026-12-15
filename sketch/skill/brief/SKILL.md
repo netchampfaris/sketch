@@ -29,7 +29,7 @@ names, sample data, colours.
 
 - One message, at most 3 questions, usually 1 or 2. Who first, then the job.
 - Each question has 2 to 4 answers guessed from this request, the likeliest
-  first and marked as your recommendation. Use the client's question tool if it
+  first and marked as your recommendation, even "what is it?". Use the client's question tool if it
   has one; otherwise a short numbered list.
 - Ask about phone vs. desktop, roles, or situations (first use, hundreds of
   items, errors, view-only) only when the request hints they matter.

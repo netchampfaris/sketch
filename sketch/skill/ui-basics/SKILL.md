@@ -20,12 +20,14 @@ taste could go either way. Apply all of them on every screen.
 4. **Few colours.** Gray first. Colour carries meaning (status, sign, severity,
    unread) and there is one accent per screen. When the user asks for "more
    colour", add it where it means something: a status, a category, a chart
-   series. Never as decoration.
+   series. Never as decoration. "Make it pop" or "looks flat" is a hierarchy
+   problem: fix it with weight, size and spacing before any colour.
 5. **Use icons where they help scanning**: beside labels in nav, menu rows,
    buttons, list meta (due date, comments, attachments) and field labels in a
    side panel. Icons support a label; an icon-only button is for a universal
    action (close, more, search, back) and gets a tooltip.
-6. **Less text.** Don't add taglines, helper text or secondary labels. If a
+6. **Less text.** Don't add taglines, helper text or secondary labels (a
+   subtitle under a title, a line under a section heading or a field). If a
    screen needs them to make sense, fix the layout instead. Less text never
    means less structure: keep section borders, dividers and grouping as they
    are.
@@ -37,4 +39,5 @@ taste could go either way. Apply all of them on every screen.
    page). Don't show everything at once.
 9. **Consistency across the app.** When you fix a problem, find every place it
    applies (the same component, the same pattern on other pages) and fix it
-   there too, in the same change.
+   there too, in the same change. Read the other pages to find them; don't
+   defer them or ask first.

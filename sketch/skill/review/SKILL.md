@@ -15,8 +15,10 @@ apply, `commit`, `clear_annotations`).
 Never review from the code alone. Use the user's browser if you have it.
 Otherwise call `check` with `screenshot: true` at 1280 wide and again at 390
 wide, `full_page: true`, with `routes` naming every page, including a concrete
-detail path. Open each dialog and look at its open state. Read the code only to
-find where a problem lives.
+detail path. Open each dialog and look at its open state. `check` cannot
+click: without a browser, judge a dialog or a hidden tab from its code, anchor
+its real elements (step 4) and never ask the person to open it for you. Read
+the code only to find where a problem lives.
 
 ## 2. Judge
 
@@ -86,8 +88,12 @@ Call `get_annotations` and read `placed` on each review note.
 
 ## 6. Reply
 
-One or two lines: how many findings, on which pages. Never paste the findings
-as a list in chat. If more were worth adding, end with one line: "N smaller
+One or two lines: how many findings, on which pages. Never paste or summarise
+the findings in chat; they are on the page.
+
+> Added 4 findings on Settings and the New project dialog. Delete any you
+> disagree with, then say "apply my notes".
+ If more were worth adding, end with one line: "N smaller
 things: want them added too?"
 
 When nothing is worth flagging, say so in one line and add no findings.

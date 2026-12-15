@@ -98,6 +98,6 @@ sideways with a fade at the right edge. A composer is pinned at the bottom.
 - No tooltips on a phone: a tap would pin them open.
 - Actions that appear on hover on desktop are always visible on touch
   (`[@media(hover:none)]:opacity-100`).
-- Icon buttons in the header are `size="lg"` for a 44px target.
+- Icon buttons in the header are `size="lg"` (40px, the largest `Button`).
 - For the platform fixes (input zoom, viewport height, tap highlight), see
   phone-web.md.

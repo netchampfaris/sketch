@@ -26,7 +26,8 @@ const footer = useDemoState('Course card footer', ['Icons', 'Text', 'Price right
 1. **Scope one piece per run.** "Options for the dashboard" is several pieces.
    Pick the one that changes the most for the user, say which and why, and
    offer the rest as the next round.
-2. **List the set first**: a name and the ONE axis each option changes.
+2. **List the set first, in your reply**: a name and the ONE axis each option
+   changes. An option that changes two things is two options.
 
    | Axis | Example of a real difference |
    |---|---|
@@ -100,7 +101,8 @@ becomes the default unless the user asks.
 ### More like one option
 
 "More like Compact" or "three takes on the timeline one": keep the axis the
-user liked and diverge around that option, not from scratch. Add the new slots
+user liked and diverge around that option, not from scratch. Cut any
+existing option the new takes converge with, and say so. Add the new slots
 and record where each came from in `branches`, `child: parent`:
 
 ```vue

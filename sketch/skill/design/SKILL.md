@@ -50,7 +50,10 @@ Sidebar `14rem`. Page header `min-h-12`. Gutters `px-3 sm:px-5`, the same pair
 on header and body. Reading pages `max-w-[940px]` centred, prose
 `max-w-[770px]`, dashboards `max-w-4xl`. Stacks: sections `space-y-6`, form
 fields `space-y-4`, sidebar nav `space-y-0.5`, inline actions `gap-2`. Page top
-`pt-5`, scroll-area bottom `pb-10` or more. Phone below 768px (`md`).
+`pt-5`, scroll-area bottom `pb-10` or more. The layout swaps for phone below
+768px (`max-md:`, or `useMediaQuery('(min-width: 768px)')`), not at `sm`. On a phone,
+rows and sheet items are at least `h-11` (44px) and header icon buttons are
+`size="lg"` (40px, the largest `Button`).
 
 ## Colour with meaning
 
@@ -67,7 +70,9 @@ text's own ink.
 
 ## Empty, loading and hover states are part of the screen
 
-Every list gets an empty state; every screen that loads gets a skeleton. With
+Every list gets two empty states: First use (nothing exists yet; the primary
+action) and No results (a search or filter found nothing; a Clear filters
+button). Every screen that loads gets a skeleton. With
 no server, loading is a demo state (`useDemoState`, see the `options` skill)
 that holds the skeleton still until it is switched, never a timer.
 
@@ -89,7 +94,8 @@ const rows = computed(() => (view.value === 'Empty' ? [] : ISSUES))
 
 ## References
 
-Read the one that matches the decision in front of you. Each says when to use
+Before you build a new screen, read the ones that match its decisions (a list
+page needs at least `lists.md` and `toolbars-and-filters.md`). Each says when to use
 the pattern, the decisions that make it look right, and a short excerpt from
 a frappe-ui app built that way. They transfer to any domain.
 

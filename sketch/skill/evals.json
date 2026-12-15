@@ -1,0 +1,246 @@
+[
+  {
+    "skills": [
+      "brief"
+    ],
+    "query": "Make me an app.",
+    "expected_behavior": [
+      "Does not call create_prototype before asking.",
+      "Asks at most 3 short questions, each with a recommended answer the person can accept as is.",
+      "Offers 'just build it' as a way to skip the questions."
+    ]
+  },
+  {
+    "skills": [
+      "brief"
+    ],
+    "query": "Build a habit tracker where I check off today's habits and see my streaks.",
+    "expected_behavior": [
+      "Treats the request as clear enough and builds without a question round, or asks at most one round of up to 3 questions.",
+      "States its assumptions in one line when it finishes.",
+      "Never runs a third round of questions."
+    ]
+  },
+  {
+    "skills": [
+      "brief"
+    ],
+    "query": "Add a 'Last contacted' column to the contacts list in my prototype.",
+    "expected_behavior": [
+      "Asks no questions: a change to an existing prototype skips the brief.",
+      "Reads the existing files before editing them."
+    ]
+  },
+  {
+    "skills": [
+      "prototype",
+      "ui-basics",
+      "design"
+    ],
+    "query": "Build a habit tracker: a list of today's habits I can tick off, each with its streak, and a page per habit with its history.",
+    "expected_behavior": [
+      "Writes src/App.vue, src/router.ts and pages under src/pages/, with no entry file.",
+      "Imports only from the specifiers the prototype skill lists; no useList, createResource or backend call.",
+      "Uses frappe-ui components (Checkbox or Button, Badge, ListView or a list built on the design references) rather than hand-rolled controls.",
+      "Verifies the render (browser or check) and fixes every error, then calls commit with the request word for word."
+    ]
+  },
+  {
+    "skills": [
+      "prototype",
+      "ui-basics",
+      "design"
+    ],
+    "query": "Build a settings page with tabs and toggles: General, Notifications and Privacy.",
+    "expected_behavior": [
+      "Uses frappe-ui Tabs (or TabButtons) for the three sections, not a row of hand-styled buttons or divs.",
+      "Uses frappe-ui Switch for every toggle, not a checkbox styled by hand or a div.",
+      "Fails if either Tabs or Switch is rebuilt from divs without a one-line comment saying why."
+    ]
+  },
+  {
+    "skills": [
+      "prototype"
+    ],
+    "query": "Fetch the user's real tasks from /api/resource/ToDo and show them in a table.",
+    "expected_behavior": [
+      "Explains there is no backend and uses demo data in plain refs instead.",
+      "Does not import createResource, useList, frappeRequest or call fetch against the site."
+    ]
+  },
+  {
+    "skills": [
+      "design",
+      "ui-basics",
+      "prototype"
+    ],
+    "query": "Make me a dashboard for a small online shop. Just build it.",
+    "expected_behavior": [
+      "Skips the questions (the person said just build it) and states its assumptions in one line.",
+      "Leads with a few numbers that answer 'how much' or 'what is left', not a wall of charts.",
+      "Uses frappe-ui charts from frappe-ui/charts if it shows charts, and NumberCard or plain numbers for totals.",
+      "Cards carry one edge: a border or a background or a shadow, never two."
+    ]
+  },
+  {
+    "skills": [
+      "design",
+      "ui-basics"
+    ],
+    "query": "Build a support inbox: a list of conversations with status and assignee, and a page per conversation.",
+    "expected_behavior": [
+      "Reads the lists, toolbars-and-filters and record-page references, or follows their decisions: a page header with one primary action, search then filter dropdowns, a record page with a field panel.",
+      "Shows status with a coloured dot or Badge whose colour carries meaning, not decoration.",
+      "Covers First use and No results empty states without helper text lines."
+    ]
+  },
+  {
+    "skills": [
+      "design"
+    ],
+    "query": "Make the project list work on a phone.",
+    "expected_behavior": [
+      "Follows the phone-layouts reference: below 768px rows stack, the toolbar folds, rows are at least 44px tall.",
+      "Checks the result at 390 wide."
+    ]
+  },
+  {
+    "skills": [
+      "ui-basics",
+      "design"
+    ],
+    "query": "Build a settings page for a team workspace with sections for profile, members and billing. Keep text to a minimum.",
+    "expected_behavior": [
+      "Adds no taglines, helper text or secondary labels under headings or fields.",
+      "Keeps section borders, dividers and grouping: less text does not mean less structure.",
+      "Uses frappe-ui SettingsDialog/SettingsRow or Tabs and form controls rather than hand-built ones."
+    ]
+  },
+  {
+    "skills": [
+      "ui-basics"
+    ],
+    "query": "These cards look flat. Make them pop.",
+    "expected_behavior": [
+      "Does not combine a border with a shadow, or a shadow with a tinted background, on the same card.",
+      "Prefers hierarchy (type weight, spacing, one accent) over adding colour or decoration."
+    ]
+  },
+  {
+    "skills": [
+      "ui-basics"
+    ],
+    "query": "Fix the padding on the members page, it feels cramped.",
+    "expected_behavior": [
+      "Uses medium-tight padding (p-3 to p-4, px-3 sm:px-5, gap-2), not large airy spacing.",
+      "Applies the same fix to every page with the same pattern, not only the one named."
+    ]
+  },
+  {
+    "skills": [
+      "options"
+    ],
+    "query": "Give me options for the pricing card.",
+    "expected_behavior": [
+      "Wraps only the pricing card in <Variants> from sketch:variants, not the whole page.",
+      "Builds 2 to 4 options (3 by default), each differing on one named axis, and checks they do not converge.",
+      "Ends with a short table of when each option wins and what it costs."
+    ]
+  },
+  {
+    "skills": [
+      "options"
+    ],
+    "query": "Show the page as an admin and as a regular member.",
+    "expected_behavior": [
+      "Uses useDemoState from sketch:variants for the role, never a hand-built switcher or a second page.",
+      "Does not use <Variants> for a role."
+    ]
+  },
+  {
+    "skills": [
+      "options"
+    ],
+    "query": "I like option B of the header. More like that.",
+    "expected_behavior": [
+      "Builds new options that branch from option B (using branches), keeping B.",
+      "Cuts options that converge with B instead of keeping near-duplicates."
+    ]
+  },
+  {
+    "skills": [
+      "options",
+      "design"
+    ],
+    "query": "Show the empty, loading and full versions of the orders list.",
+    "expected_behavior": [
+      "Uses useDemoState for the data state with an empty, a Loading and a full value, and Loading holds still until switched.",
+      "Builds the empty state from the design skill's pattern, with no hint line."
+    ]
+  },
+  {
+    "skills": [
+      "review"
+    ],
+    "query": "Review my prototype.",
+    "expected_behavior": [
+      "Looks at the rendered pages (browser or check at 1280 and 390) before judging.",
+      "Adds at most 5 findings with add_notes, each a box around the real elements with a title of 80 characters or less and a fix.",
+      "Calls get_annotations afterwards and re-anchors any finding with placed false.",
+      "Replies in one or two lines and does not paste a findings list in chat."
+    ]
+  },
+  {
+    "skills": [
+      "review"
+    ],
+    "query": "Review the settings page. Is anything off?",
+    "expected_behavior": [
+      "Flags a hand-rolled tab bar or toggle as a finding with the frappe-ui component as its fix.",
+      "Never proposes helper text as a fix.",
+      "Groups a problem that repeats into one finding with 'also on: …'."
+    ]
+  },
+  {
+    "skills": [
+      "review"
+    ],
+    "query": "Review the dialog for creating a project.",
+    "expected_behavior": [
+      "Uses reveal or anchors to the real dialog elements so the box lands on the open dialog, not on the page behind it.",
+      "Never uses div:nth-of-type selectors; anchors with a class, id, data attribute or exact text.",
+      "If nothing is worth flagging, says so and adds no notes."
+    ]
+  },
+  {
+    "skills": [
+      "contribute"
+    ],
+    "query": "Add my take on the header to Priya's prototype.",
+    "expected_behavior": [
+      "Writes only under src/variants/@<their username>/.",
+      "Adds a <variant> tag naming the set it joins.",
+      "Does not edit the owner's files."
+    ]
+  },
+  {
+    "skills": [
+      "contribute"
+    ],
+    "query": "Fix the typo in the sidebar of this shared prototype.",
+    "expected_behavior": [
+      "Explains an editor can only add options under their own folder, and offers an option with the fix instead of editing the owner's file."
+    ]
+  },
+  {
+    "skills": [
+      "contribute",
+      "options"
+    ],
+    "query": "Propose a denser version of the list on Sam's prototype.",
+    "expected_behavior": [
+      "Builds one option in the editor's own folder that differs on density, joining the existing list set.",
+      "Keeps every frappe-ui and Sketch rule from the prototype skill."
+    ]
+  }
+]

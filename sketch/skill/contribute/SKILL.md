@@ -9,6 +9,10 @@ description: Adds an option to a Sketch prototype someone else owns, from the `s
 Its `slug` is `<owner>/<slug>`: pass that as `prototype` everywhere. You can add
 your take on a part of it. You cannot change the owner's page.
 
+Asked to fix something on the owner's page (a typo, a bug, a wrong colour), say
+you can't edit their files, then build the fix as an option of that part in
+your folder, so the owner can make it the default with one click.
+
 What you can do there:
 
 - Read every file (`list_files`, `read_files`) and run `check`.
