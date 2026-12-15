@@ -10,6 +10,7 @@ import { finishOpening } from './dialogs'
 import { follow } from './lift'
 import { capture, errorSnap, nextFrames } from './snapshot'
 import type { Crop, Snap } from './snapshot'
+import { track } from './settle'
 
 const props = defineProps<{
   app: any
@@ -22,6 +23,8 @@ const props = defineProps<{
   targetRef?: string | null
   // A state tile: the set grows to its full content height (lift.ts).
   grow?: boolean
+  // Live: the tile shows part of the whole page (zoom.ts), so nothing is lifted.
+  zoomed?: boolean
 }>()
 // `anchor`, live only: where the lifted set sits in the page each time it moves or resizes.
 // `painted`, live only: the frame may show now. Until then the page inside is not lifted to its set, so the tile keeps its
@@ -46,6 +49,10 @@ onErrorCaptured((err) => {
 })
 
 const target = () => (props.targetRef ? props.sandbox.reg.sets.find((s) => setId(s) === props.targetRef) ?? null : null)
+
+// Offscreen: from here on, the timeouts and fetches the page sets off are its own, and its picture waits for them
+// (settle.ts).
+const render = props.mode === 'offscreen' ? track() : null
 
 let stop = () => {}
 let gone = false
@@ -75,6 +82,7 @@ if (props.mode === 'live') {
 onBeforeUnmount(() => {
   gone = true
   stop()
+  render?.stop()
   document.removeEventListener('pointerdown', onInput, true)
   document.removeEventListener('keydown', onInput, true)
   document.removeEventListener('focusin', onFocusIn, true)
@@ -84,13 +92,13 @@ onMounted(async () => {
   await nextTick()
   // A live tile closed during those frames must not start following a page that is already gone.
   if (gone || !el.value) return
-  // The dialogs drawn open around a set: measured at full size, not mid-way through their opening scale.
-  if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
   if (props.mode === 'live') {
+    // The dialogs drawn open around a set: measured at full size, not mid-way through their opening scale.
+    if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
     // The set lifted out of the page, as the snapshot drew it, and kept there while the page changes. A set that is the
     // page shows the whole window, and a page that threw as it mounted shows its alert.
     const t = target()
-    if (reported || !t || t.page()) return emit('painted')
+    if (reported || !t || t.page() || props.zoomed) return emit('painted')
     let shown = false
     const show = () => {
       if (shown || gone) return
@@ -105,8 +113,14 @@ onMounted(async () => {
     setTimeout(show, 600)
     return
   }
-  // A page that threw as it mounted has nothing to capture.
-  if (reported) return
+  // A page that threw as it mounted has nothing to capture. One that loads first (a skeleton, a fetch) is captured once it
+  // has loaded.
+  if (reported) return render!.stop()
+  await render!.settled(el.value)
+  render!.stop()
+  if (gone || reported || !el.value) return
+  // As on the live path, now that the page has settled.
+  if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
   try {
     reported = true
     emit('ready', capture(el.value, props.sandbox.reg, target(), props.grow))

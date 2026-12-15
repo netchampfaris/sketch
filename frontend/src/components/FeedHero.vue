@@ -15,7 +15,6 @@ import GithubMark from './GithubMark.vue'
 import SketchLogo from './SketchLogo.vue'
 import { agentApps, agents } from '../agents'
 import { goToLogin } from '../store'
-import { openWhatsNew } from '../whatsnew'
 
 // The title font, loaded once from Google Fonts. Only the 500 weight is asked for. Georgia stands in until it lands,
 // and for good if it never does.
@@ -69,7 +68,7 @@ const floating = [
         <template #prefix><GithubMark class="size-4" /></template>
         Continue with GitHub
       </Button>
-      <Button label="See what's new" theme="gray" variant="outline" @click="openWhatsNew" />
+      <Button label="See what's new" theme="gray" variant="outline" route="/changelog" />
     </div>
 
     <div class="mt-6 flex justify-center gap-4 md:hidden">

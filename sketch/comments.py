@@ -192,7 +192,11 @@ def outsiders(name: str) -> list[dict]:
 	owner = sharing.username_of(sharing.owner_of(name) or "")
 	editors = {e["username"] for e in sharing.editors(name)}
 	names = full_names(authors)
-	return [{"username": u, "full_name": names[u]} for u in authors if u != owner and u not in editors]
+	return [
+		{"username": u, "full_name": names[u]}
+		for u in authors
+		if u != owner and u not in editors and u != sharing.DELETED_AUTHOR
+	]
 
 
 def conversations(username: str, user: str) -> list[str]:
@@ -303,7 +307,8 @@ def mentionable(name: str) -> list[dict]:
 	if row.is_public:
 		order += frappe.get_all(COMMENT, filters={"prototype": name}, pluck="author", order_by="creation asc", limit_page_length=0)
 
-	known = sharing.people(order)
+	# A deleted person is nobody to mention.
+	known = sharing.people(set(order) - {sharing.DELETED_AUTHOR})
 	return [known[u] for u in dict.fromkeys(order) if u in known]
 
 
@@ -343,13 +348,7 @@ def add_thread(name: str, actor: Actor, anchor, text: str) -> str:
 	text, mentions = with_mentions(name, clean_text(text))
 	anchor = clean_anchor(anchor)
 	_lock(name)
-	started = frappe.db.count(COMMENT, {"prototype": name, "author": actor.username, "thread": ["is", "not set"]})
-	if started >= MAX_THREADS:
-		frappe.throw(
-			frappe._("You have {0} threads on this prototype, the most there can be").format(MAX_THREADS),
-			TooManyThreads,
-		)
-
+	_check_thread_room(name, actor.username, actor)
 	return _insert(name, actor.username, text, anchor=json.dumps(anchor), mentions=mentions)
 
 
@@ -358,10 +357,27 @@ def add_reply(name: str, actor: Actor, thread: str, text: str) -> str:
 	text, mentions = with_mentions(name, clean_text(text))
 	_lock(name)
 	_root(name, thread)
+	_check_reply_room(name, thread)
+	return _insert(name, actor.username, text, thread=thread, mentions=mentions)
+
+
+def _check_thread_room(name: str, author: str, actor: Actor) -> None:
+	"""Refuse a thread past MAX_THREADS started by `author` on this Prototype. The caller holds the lock."""
+	started = frappe.db.count(COMMENT, {"prototype": name, "author": author, "thread": ["is", "not set"]})
+	if started < MAX_THREADS:
+		return
+
+	if author == actor.username:
+		message = frappe._("You have {0} threads on this prototype, the most there can be")
+	else:
+		message = frappe._("Its author has {0} threads on this prototype, the most there can be")
+	frappe.throw(message.format(MAX_THREADS), TooManyThreads)
+
+
+def _check_reply_room(name: str, thread: str) -> None:
+	"""Refuse a reply past MAX_REPLIES in `thread`. The caller holds the lock."""
 	if frappe.db.count(COMMENT, {"prototype": name, "thread": thread}) >= MAX_REPLIES:
 		frappe.throw(frappe._("This thread has too many replies"), TooManyThreads)
-
-	return _insert(name, actor.username, text, thread=thread, mentions=mentions)
 
 
 def edit(name: str, actor: Actor, comment: str, text: str) -> str:
@@ -409,10 +425,16 @@ def restore(name: str, actor: Actor, comment: str) -> str:
 
 	rows = held["rows"]
 	first = rows[0]
+	# The caps hold here too, or a delete, an add and an undo would go past them.
+	# The held rows stay, so the undo works once there is room again.
 	if first.get("thread"):
 		_root(name, first["thread"])
+		_check_reply_room(name, first["thread"])
+	else:
+		_check_thread_room(name, first["author"], actor)
 
 	frappe.cache.delete_value(key)
+	_forget_the_gone(rows)
 	fields = list(first.keys())
 	frappe.db.bulk_insert(COMMENT, fields, [tuple(r[f] for f in fields) for r in rows])
 	return first.get("thread") or first["name"]
@@ -477,6 +499,133 @@ def note_draft(name: str, actor: Actor, comment: str) -> dict:
 	names = full_names(r.author for r in rows)
 	lines = [f"{names[r.author]}: {' '.join(plain_mentions(r.text or '').split())}" for r in rows]
 	return {"note": "\n".join(lines), "anchor": _load(root.anchor)}
+
+
+def move_tile_option(name: str, old: str, new: str) -> int:
+	"""Point every thread pinned to a tile of option `old` at option `new`. Returns how many moved.
+
+	An invited editor's variant changes its option when the owner adopts it (`@arohi/compact`
+	becomes `adopted/compact`), and an undo changes it back. Its threads follow, or the page finds
+	no tile for them and shows them as resolved, ready for "Delete resolved".
+	"""
+	rows = frappe.get_all(
+		COMMENT,
+		filters={"prototype": name, "thread": ["is", "not set"], "anchor": ["like", '%"tile"%']},
+		fields=["name", "anchor"],
+		limit_page_length=0,
+	)
+	moved = 0
+	for row in rows:
+		anchor = _load(row.anchor)
+		tile = anchor.get("tile")
+		if not isinstance(tile, dict) or tile.get("option") != old:
+			continue
+
+		tile["option"] = new
+		frappe.db.set_value(COMMENT, row.name, "anchor", json.dumps(anchor), update_modified=False)
+		moved += 1
+
+	return moved
+
+
+def forget_author(username: str, before=None) -> int:
+	"""Hand the comments of a deleted person to `sharing.DELETED_AUTHOR`. Returns how many.
+
+	Comments authorise by username, so a later account that takes the same username would
+	otherwise be shown as their author and could edit, delete and resolve them. What a
+	Prototype's owner may do to other people's comments stays the same. With `before`,
+	only the comments made before then.
+	"""
+	if not username:
+		return 0
+
+	filters = {"author": username}
+	if before:
+		filters["creation"] = ["<", before]
+	count = frappe.db.count(COMMENT, filters)
+	if count:
+		frappe.db.set_value(COMMENT, filters, "author", sharing.DELETED_AUTHOR, update_modified=False)
+
+	return count
+
+
+def names(username: str) -> bool:
+	"""Does a comment still name `username`, as its author or in a mention? The rows `forget_author` and `forget_mentions` change."""
+	if not username:
+		return False
+
+	return bool(
+		frappe.db.exists(COMMENT, {"author": username})
+		or frappe.get_all(COMMENT, or_filters=_mentioning(username), limit=1, pluck="name")
+	)
+
+
+def _mentioning(username: str) -> list:
+	"""Filters for the comments that mention `username`, in their list or in their words."""
+	return [["mentions", "like", f'%"{username}"%'], ["text", "like", f"%@[{username}]%"]]
+
+
+def forget_mentions(username: str, before=None) -> int:
+	"""Turn every mention of a deleted person into the plain words "@Deleted user". Returns how many comments changed.
+
+	A mention is found by username (`conversations`, `badges`), so a later account that
+	takes the same username would otherwise be shown in the old words, see the
+	Prototypes as theirs to talk in and get the mention badges. With `before`, only
+	the comments made before then.
+	"""
+	if not username:
+		return 0
+
+	rows = frappe.get_all(
+		COMMENT,
+		filters={"creation": ["<", before]} if before else None,
+		or_filters=_mentioning(username),
+		fields=["name", "text", "mentions"],
+		limit_page_length=0,
+	)
+	for row in rows:
+		frappe.db.set_value(
+			COMMENT,
+			row.name,
+			{
+				"text": unmention(row.text, {username}),
+				"mentions": json.dumps([u for u in badges.mentions(row) if u != username]),
+			},
+			update_modified=False,
+		)
+
+	return len(rows)
+
+
+def unmention(text: str, gone) -> str:
+	"""Each `@[username]` of `gone` as the plain words "@Deleted user", which name nobody."""
+	said = "@" + sharing.deleted_person()["name"]
+	return MENTION.sub(lambda m: said if m.group(1) in gone else m.group(0), text or "")
+
+
+def _forget_the_gone(rows: list[dict]) -> None:
+	"""Undo puts back rows as they were, so a person deleted since, or a username taken since, is forgotten here too.
+
+	A username names the row's author or the mentioned person only while it `sharing.belongs` to them.
+	"""
+	named = {r.get("author") for r in rows}
+	for r in rows:
+		named.update(badges.mentions(frappe._dict(r)))
+
+	since = sharing.holders(named - {sharing.DELETED_AUTHOR})
+
+	def gone(username, row) -> bool:
+		return not sharing.belongs(username, row.get("creation"), since)
+
+	for r in rows:
+		if r.get("author") != sharing.DELETED_AUTHOR and gone(r.get("author"), r):
+			r["author"] = sharing.DELETED_AUTHOR
+
+		said = badges.mentions(frappe._dict(r))
+		lost = {u for u in said if gone(u, r)} | {u for u in MENTION.findall(r.get("text") or "") if gone(u, r)}
+		if lost:
+			r["text"] = unmention(r.get("text"), lost)
+			r["mentions"] = json.dumps([u for u in said if u not in lost])
 
 
 # ------------------------------------------------------------------ validation

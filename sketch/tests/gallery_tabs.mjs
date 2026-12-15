@@ -47,12 +47,6 @@ async function load(page, query = '') {
 async function settled(page) {
 	await page.locator('button', { hasText: 'New prototype' }).waitFor({ state: 'attached', timeout: BOOT_MS })
 	await sleep(600)
-	// A new browser gets "What's new" once; it covers the page, so it goes (it remembers in localStorage).
-	const gotIt = page.getByRole('dialog').getByRole('button', { name: 'Got it' })
-	if (await gotIt.isVisible().catch(() => false)) {
-		await gotIt.click()
-		await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {})
-	}
 	return page.evaluate(() => ({
 		search: location.search,
 		tabs: [...document.querySelectorAll('h1.sr-only ~ div [role="radio"]')].map((r) => r.textContent.trim().replace(/\s+/g, ' ').replace(/(\D)(\d)/, '$1 $2')),

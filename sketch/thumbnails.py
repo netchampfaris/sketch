@@ -248,7 +248,7 @@ def request_refresh(name: str) -> None:
 			enqueue_after_commit=True,
 		)
 	except Exception:
-		frappe.logger("sketch").debug(f"thumbnail refresh not queued for {name}", exc_info=True)
+		frappe.logger("sketch").error(f"thumbnail refresh not queued for {name}", exc_info=True)
 
 
 def forget(name: str) -> None:

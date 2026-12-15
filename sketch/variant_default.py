@@ -510,14 +510,8 @@ def undo_keep(doc, file: str, sequence, name: str, option: str) -> dict:
 
 	# The version names the option the way the owner saw it: "KPI strip", not "adopted/kpi-strip".
 	label = done.label or label_of(option)
-	return {
-		"file": file,
-		"name": name,
-		"set": name,
-		"option": option,
-		"label": label,
-		**versions.undo(doc, sequence, f"Undid keeping only \u201c{label}\u201d in {name}"),
-	}
+	result = versions.undo(doc, sequence, f"Undid keeping only \u201c{label}\u201d in {name}")
+	return {"file": file, "name": name, "set": name, "option": option, "label": label, **result}
 
 
 # ---------------------------------------------------------------- delete one option

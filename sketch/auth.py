@@ -97,6 +97,18 @@ def validate_sketch_token() -> None:
 	# `validate_auth()` and `get_response()` clears it.
 	frappe.local.flags[TOKEN_AUTH_FLAG] = True
 	_stamp_last_used(user)
+	_note_agent(user)
+
+
+def _note_agent(user: str) -> None:
+	"""Record which agent app sent this request (`sketch.agents`). Never raises.
+
+	Here and not in the renderer for the reason `_stamp_last_used` gives: the
+	transaction is still clean, so its commit carries nothing else.
+	"""
+	from sketch import agents
+
+	agents.observe_request(user, frappe.local.request)
 
 
 def _refuse(error: str):
@@ -151,4 +163,4 @@ def _stamp_last_used(user: str) -> None:
 		frappe.db.set_value("Sketch Token", row.name, "last_used", now_datetime(), update_modified=False)
 		frappe.db.commit()
 	except Exception:
-		frappe.logger("sketch.auth").warning("could not stamp last_used", exc_info=True)
+		frappe.logger("sketch.auth").error("could not stamp last_used", exc_info=True)

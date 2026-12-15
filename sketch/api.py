@@ -13,12 +13,15 @@ is set in hooks.py.
 
 import os
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 
 from sketch import (
+	account,
+	agents,
 	badges,
 	build_state,
 	checkd,
@@ -391,6 +394,8 @@ def get_session() -> dict:
 		"has_token": bool(row),
 		"last_used": last_used,
 		"last_used_pretty": pretty_date(last_used) if last_used else None,
+		# The sidebar counts these before the Agents panel ever loads.
+		"agents": agents.rows(user, last_used),
 		"mcp_endpoint": _public_base() + MCP_PATH,
 		"logout_url": "/api/method/logout",
 	}
@@ -565,6 +570,8 @@ def list_versions(slug: str) -> list[dict]:
 
 	Each row carries both time fields the card uses: `creation` is the absolute
 	timestamp for the hover title, `created` is the relative line the UI shows.
+	`creation` is ISO 8601 with the site's offset, so a browser in another time
+	zone reads the same moment (`_with_offset`).
 	"""
 	doc = prototype.resolve_owned(slug)
 	rows = []
@@ -584,12 +591,22 @@ def list_versions(slug: str) -> list[dict]:
 				"source": row.get("source") or None,
 				"restorable": bool(row.get("restorable")),
 				"author": _author(row.get("author")),
-				"creation": str(row.get("creation") or ""),
+				"creation": _with_offset(row.get("creation")),
 				"created": pretty_date(row.get("creation")) if row.get("creation") else "",
 			}
 		)
 
 	return rows
+
+
+def _with_offset(when) -> str:
+	"""A stored time as ISO 8601 with its offset. Frappe stores a naive time in the system time zone."""
+	if not when:
+		return ""
+
+	zone = ZoneInfo(frappe.utils.get_system_timezone())
+	# Milliseconds: every browser parses three digits, not every one parses six.
+	return get_datetime(when).replace(tzinfo=zone).isoformat(timespec="milliseconds")
 
 
 def _author(username: str | None) -> dict | None:
@@ -598,7 +615,11 @@ def _author(username: str | None) -> dict | None:
 		return None
 
 	who = sharing.people({username}).get(username)
-	return {"username": username, "full_name": who["name"] if who else username}
+	if not who:
+		return {"username": username, "full_name": username}
+
+	# "Deleted user" has no username to show.
+	return {"username": "" if who.get("deleted") else username, "full_name": who["name"]}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1134,6 +1155,7 @@ def get_agent_token() -> dict:
 		"endpoint": _public_base() + MCP_PATH,
 		"last_used": last_used,
 		"last_used_pretty": pretty_date(last_used) if last_used else None,
+		"agents": agents.rows(frappe.session.user, last_used),
 	}
 
 
@@ -1144,3 +1166,16 @@ def regenerate_agent_token() -> dict:
 		"token": sketch_token.regenerate(frappe.session.user),
 		"endpoint": _public_base() + MCP_PATH,
 	}
+
+
+@frappe.whitelist()
+def delete_account_preview() -> dict:
+	"""What deleting the signed-in person's account removes, as counts for the confirm dialog."""
+	return account.preview(frappe.session.user)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_account(confirm: str) -> dict:
+	"""Delete the signed-in person's account. `confirm` is their username, typed. Signs them out."""
+	account.delete(frappe.session.user, confirm)
+	return {"deleted": True}

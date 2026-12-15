@@ -92,7 +92,7 @@ use_json_request_body = True
 # redirect reads `get_home_page()`, which answers "sketch"; the router rewrites
 # that to `/` before the location is read.
 #
-# `/feed` and `/about` are the two routes a Guest may read. The page itself
+# `/feed`, `/about` and `/changelog` are the routes a Guest may read. The page itself
 # decides that, in `sketch/www/sketch.py` PUBLIC_PATHS, which has to name the
 # same paths.
 website_route_rules = [
@@ -100,6 +100,7 @@ website_route_rules = [
 	{"from_route": "/settings", "to_route": "sketch"},
 	{"from_route": "/feed", "to_route": "sketch"},
 	{"from_route": "/about", "to_route": "sketch"},
+	{"from_route": "/changelog", "to_route": "sketch"},
 ]
 
 # The SPA answers the site root. `website_route_rules` cannot claim "/", because
@@ -250,6 +251,14 @@ doc_events = {
 	"User": {
 		"before_insert": "sketch.oauth_hooks.set_username_for_social_signup",
 		"validate": "sketch.user_hooks.validate_username",
+		# `Sketch Agent.user` is Data, so nothing else removes a deleted user's agent rows.
+		"on_trash": ["sketch.user_hooks.on_trash", "sketch.agents.on_user_trash"],
+		"after_delete": "sketch.user_hooks.after_delete",
+		"before_rename": "sketch.user_hooks.before_rename",
+		"after_rename": "sketch.user_hooks.after_rename",
+	},
+	"Social Login Key": {
+		"on_update": "sketch.install.github_key_changed",
 	},
 }
 
@@ -317,6 +326,8 @@ scheduler_events = {
 # -----------------------------------------------------------
 
 # ignore_links_on_delete = ["Communication", "ToDo"]
+# The site's event log keeps its rows when a User goes (`sketch.user_hooks.on_trash`).
+ignore_links_on_delete = ["Sketch Event"]
 
 # Request Events
 # ----------------

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The canvas: one collection at a time (a variant set, a page's states, or one option's component states), picked in "Show".
 // The grid is laid out once per view (see layout.ts); zoom and pan only transform it.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { loadRouteLocation, useRoute, useRouter } from 'vue-router'
 import { useElementBounding, useElementSize, useEventListener, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { Button, Tooltip } from 'frappe-ui'
@@ -13,14 +13,15 @@ import { forget } from './badges'
 import { spotOn, tileExists } from '../shared/tiles'
 import { placeToasts } from './toasts'
 import type { TileHit, TileSpot } from './bridge'
-import { fullOptionId, layoutPick, refOf } from './layout'
+import { asDrawn, fullOptionId, layoutPick, refOf, setOptionId } from './layout'
 import { linePath } from './tree'
 import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
-import { drawHidden, drawnSet, listOn, listUndrawn, type How } from './hosts'
+import { drawElsewhere, drawHidden, searchDemos, zoomOn, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
-import { cache, errorSnap, needsPage, nextFrames, pagesModel, session } from './snapshot'
-import type { Snap } from './snapshot'
+import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
+import type { Settled, Snap } from './snapshot'
+import { budget, demoText, type Demo, type Now } from './demo'
 import {
   belongsTo,
   closeCanvas,
@@ -52,6 +53,8 @@ const openedOn = route.path
 const appStates = computed(() => Object.values(states).filter((s) => s.path === ''))
 const lens = () => Object.fromEntries(appStates.value.map((s) => [idOf(s.path, s.key), stateOf(s)]))
 const lensStr = computed(() => Object.values(lens()).join('+'))
+// The value a demo state has as the canvas draws: an app-wide one's from the lens, a page's own its first.
+const now: Now = (id, options) => lens()[id] ?? options[0]
 const keyOf = (cacheId: string) => `${cacheId}|${lensStr.value}|${win.w}x${win.h}`
 
 const model = shallowRef<PageModel[] | null>(null)
@@ -85,13 +88,22 @@ const countText = computed(() => {
   const n = p.page.sets.find((s) => s.key === p.key)?.options.length ?? 0
   return `${n} ${n === 1 ? 'option' : 'options'}`
 })
+// The demo value a set's tiles draw under, when its options only differ under one other than the canvas's (demo.ts).
+const demoOfSet = (path: string, key: string): Demo | null => settled[settledKey(path, key)]?.demo ?? null
+// After the count in the top-left pill: "Viewed as Swarali".
+const demoLabel = computed(() => {
+  const p = pick.value
+  const d = p?.kind === 'set' ? demoOfSet(p.page.path, p.key) : null
+  return d ? demoText(d) : ''
+})
 // One option's component states: the set and the option its states name with `of`.
 const optView = computed(() => {
   const p = pick.value
   if (p?.kind !== 'opt') return null
-  const set = p.page.sets.find((s) => s.key === p.key)
+  const set = setOf(p.page.path, p.key)
   const opt = set?.options.find((o) => o.value === p.value)
-  return set && opt ? { page: p.page, set, opt, cacheId: fullOptionId(p.page.path, set.key, opt.value) } : null
+  const demo = settled[settledKey(p.page.path, p.key)]?.demo
+  return set && opt ? { page: p.page, set, opt, cacheId: fullOptionId(p.page.path, set.key, opt.value, demo) } : null
 })
 const setViewValue = computed(() => (optView.value ? `set:${optView.value.page.slug}/${optView.value.set.key}` : ''))
 const triggerLabel = computed(() => (pick.value ? pickLabel(pick.value) : model.value ? 'Choose' : 'Loading'))
@@ -146,8 +158,93 @@ const layout = computed(() =>
       return r ? { w: r.w, h: r.h, card: r.card } : null
     },
     statesOf: statesOfOption,
+    settledOf: (path, key) => settled[settledKey(path, key)],
   }),
 )
+const settledKey = (path: string, key: string) => keyOf(`${path}|${key}`)
+// Once a set's tiles have drawn, it settles what they show, once per lens and window (`settled`): the part of the page
+// they zoom to when they look the same in their own box (hosts.ts zoomOn). A set outside every page (App.vue) draws on
+// every page: when its options change nothing on the page it is listed on, its tiles draw the first page where they do
+// (hosts.ts drawElsewhere), the page the canvas opened over, then the others in order. When nothing differs anywhere,
+// the other demo values are tried (tryDemo). True when it drew. A canvas that closes, or moves to another view or lens,
+// stops looking, and looks again next time.
+async function settleZoom() {
+  const p = pick.value
+  const view = pickValue.value
+  const lensAt = lensStr.value
+  if (p?.kind !== 'set' || !model.value) return false
+  const set = setOf(p.page.path, p.key)
+  const k = settledKey(p.page.path, p.key)
+  const was = settled[k]
+  if (!set || was?.searching || was?.zoom !== undefined) return false
+  const values = set.options.map((o) => o.value)
+  const live = () => alive && pickValue.value === view && lensStr.value === lensAt
+  const tileOf = (value: string) => ({ path: p.page.path, setKey: set.key, kind: 'set' as const, option: value })
+  // An option's render on a page, or null once the canvas closed or moved on.
+  const draw = (path: string, value: string) =>
+    live() ? runJob(path, makeSandbox(tileOf(value)), refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
+  const zoom = await zoomOn(was?.at ?? p.page.path, values, values.map((v) => cache[keyOf(setOptionId(p.page.path, set.key, v, was?.at, was?.demo))]), draw)
+  if (zoom === 'closed') return true
+  // Only a page where nothing differs looks further; a set whose tiles already draw under another demo value has nothing
+  // more to try.
+  if (zoom !== 'same' || was?.demo) {
+    settled[k] = { ...was, zoom: typeof zoom === 'object' ? zoom : null }
+    return true
+  }
+  if (set.drawn.at === '' && !set.hidden && !was) {
+    settled[k] = { searching: true }
+    const paths = [...new Set([openedOn, ...model.value.map((pg) => pg.path)])].filter((path) => path !== p.page.path)
+    const found = await drawElsewhere(paths, values, draw)
+    delete settled[k]
+    if (found === 'closed') return true
+    if (found) {
+      found.snaps.forEach((s, i) => (cache[keyOf(setOptionId(p.page.path, set.key, values[i], found.at))] = s))
+      settled[k] = { zoom: found.zoom, at: found.at }
+      return true
+    }
+  }
+  // Nothing differs on its page, nor on any other: under another demo value, perhaps.
+  return tryDemo(set, k, was, live)
+}
+// A set whose options look the same everywhere, under the canvas's demo values: the first other demo value under which
+// they differ (hosts.ts searchDemos). The set's tiles then draw under it (`settled` demo), and it settles its crop again.
+// True when it drew. `live`: false once the canvas closed or moved to another view or lens.
+async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: () => boolean) {
+  const p = pick.value
+  if (p?.kind !== 'set') return false
+  const at = was?.at
+  // An option's drawing, under the lens or under `demo`.
+  const id = (value: string, demo?: Demo) => keyOf(setOptionId(p.page.path, set.key, value, at, demo))
+  // The first option that drew: its states are the ones to try.
+  const first = set.options.find((o) => cache[id(o.value)]?.paint)?.value
+  const other = set.options.find((o) => o.value !== first)?.value
+  if (!first || !other) {
+    settled[k] = { ...was, zoom: null }
+    return false
+  }
+  const snap = cache[id(first)]
+  settled[k] = { ...was, searching: true }
+  const draw = (path: string, value: string, demo: Demo) => {
+    const sb = makeSandbox({ path: p.page.path, setKey: set.key, kind: 'set', option: value }, false, undefined, demo)
+    return live() ? runJob(path, sb, refOf(set)).then((s) => (live() ? s : null)) : Promise.resolve(null)
+  }
+  const found = await searchDemos(at ?? p.page.path, first, other, snap.reg.states, now, budget(was?.left), draw)
+  // Closed or moved on mid-search: as it was, and the next look starts again.
+  if (found === 'closed') {
+    if (was) settled[k] = was
+    else delete settled[k]
+    return true
+  }
+  if (!found) {
+    settled[k] = { ...was, zoom: null }
+    return true
+  }
+  // Every tile of the set draws under it: these two now, the rest as the canvas pumps.
+  cache[id(first, found.demo)] = found.snaps[0]
+  cache[id(other, found.demo)] = found.snaps[1]
+  settled[k] = { ...was, demo: found.demo }
+  return true
+}
 // Zooming out stops at half size, or at the zoom that fits the whole layout when that is smaller: a big set or page grid
 // can still be seen at once, but never shrinks past what it needs. It follows the layout, so a new pick or window moves it.
 const FLOOR = 0.5
@@ -182,20 +279,27 @@ let seq = 0
 let pending: ((s: Snap) => void) | null = null
 let alive = true
 
-// A tile's render: the lens, what its set takes to draw when its page hides it (hosts.ts), then the tile's own pick.
-// Discovery passes `how` for a render that looks for a hidden set.
-const makeSandbox = (t: Partial<TileBox> | null, live = false, how?: How): Sandbox => {
+// A tile's render: the lens, what its set takes to draw when its page hides it (hosts.ts), the demo value its tiles draw
+// under when its options only differ under one other than the lens's (demo.ts), then the tile's own pick. A render that
+// looks for where a set draws passes its own `how` and `demo`.
+const makeSandbox = (t: Partial<TileBox> | null, live = false, how?: How, demo?: Demo): Sandbox => {
   const set = t?.setKey ? setOf(t.path!, t.setKey) : undefined
   how ??= set?.hidden?.how
   const sb = { states: lens(), variants: {} as Record<string, string>, reg: { states: [], sets: [] }, live, around: !!how?.around, only: how?.only }
   // A component state lives where its set's render puts it: in the set's page, outside every page, or in the tag alone.
   if (t?.kind === 'state') sb.states[idOf(t.setOption && set ? set.drawn.at : t.path!, t.stateKey!)] = t.option!
+  demo ??= t?.setKey ? settled[settledKey(t.path!, t.setKey)]?.demo : undefined
+  if (demo) sb.states[demo.id] = demo.value
   if (t?.kind === 'set' && set) sb.variants[refOf(set)] = t.option!
   // A component state: the page with that option showing, and then the state.
   if (t?.setOption && set) sb.variants[refOf(set)] = t.setOption
   return reactive({ ...sb, reg: sb.reg as any })
 }
-const setOf = (path: string, key: string) => model.value?.find((p) => p.path === path)?.sets.find((s) => s.key === key)
+// A set as its tiles draw it under the lens (layout.ts asDrawn).
+const setOf = (path: string, key: string) => {
+  const set = model.value?.find((p) => p.path === path)?.sets.find((s) => s.key === key)
+  return set && asDrawn(set, settled[settledKey(path, key)])
+}
 
 function runJob(path: string, sandbox: Sandbox, targetRef?: string | null, grow = false) {
   return new Promise<Snap>((resolve) => {
@@ -212,8 +316,8 @@ function runJob(path: string, sandbox: Sandbox, targetRef?: string | null, grow 
 }
 // A render that looks for a set its page hides (hosts.ts).
 // Null once the canvas closes, even for a render in flight as it closes.
-const render = (path: string, how: How) =>
-  alive ? runJob(path, makeSandbox(null, false, how)).then((s) => (alive ? s : null)) : Promise.resolve(null)
+const render = (path: string, how: How, demo?: Demo) =>
+  alive ? runJob(path, makeSandbox(null, false, how, demo)).then((s) => (alive ? s : null)) : Promise.resolve(null)
 const onReady = (s: Snap) => pending?.(s)
 const onError = (msg: string) => pending?.(errorSnap(msg))
 const idle = () =>
@@ -303,6 +407,8 @@ async function discover() {
 
 const visible = new Set<string>()
 let pumping = false
+// Still drawing, or still looking for what a set changes (on the canvas root, for whoever measures it).
+const busy = ref(false)
 const missing = () => {
   const seen = new Set<string>()
   return layout.value.tiles.filter((t) => {
@@ -315,20 +421,24 @@ const missing = () => {
 async function pump() {
   if (pumping || !model.value) return
   pumping = true
+  busy.value = true
   try {
     while (alive) {
       const todo = missing()
       const t = todo.find((x) => visible.has(x.id)) ?? todo[0]
+      // Every tile drawn: a set that looks the same in its own box settles what it changes (settleZoom), and the view
+      // may have changed meanwhile.
+      if (!t && (await settleZoom())) continue
       if (!t) break
       const k = keyOf(t.cacheId)
-      // A set no page drew as the canvas opened: first where it draws (hosts.ts), and its tiles follow. Drawn nowhere,
-      // its tiles say it needs its page.
+      // A set no page drew as the canvas opened: first where it draws under this lens (hosts.ts), and its tiles follow.
+      // Drawn nowhere, its tiles say it needs its page. A lens that changes meanwhile looks again.
       const set = t.setKey ? setOf(t.path, t.setKey) : undefined
       const hidden = set?.hidden
       if (hidden && !hidden.how) {
-        await drawHidden(t.path, set!, render)
-        triggerRef(model)
-        triggerRef(pagesModel)
+        const lensAt = lensStr.value
+        const found = await drawHidden(t.path, set!, render, now, (path) => cache[keyOf(`${path}|default`)])
+        if (found !== 'closed' && lensStr.value === lensAt) settled[settledKey(t.path, set!.key)] = found
         continue
       }
       if (hidden?.how?.stuck) {
@@ -336,13 +446,14 @@ async function pump() {
         continue
       }
       // A state tile (one option's states) grows to the set's full content height.
-      const snap = await runJob(t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
+      const snap = await runJob(t.at ?? t.path, makeSandbox(t), t.setRef ?? null, !!t.setOption)
       if (!alive) return
       cache[k] = snap
       await idle()
     }
   } finally {
     pumping = false
+    busy.value = false
   }
 }
 const onNear = (id: string, near: boolean) => {
@@ -448,14 +559,23 @@ watch(
   { immediate: true },
 )
 
-function openPage(t: TileBox) {
+async function openPage(t: TileBox) {
   nav.pushed = false
+  // The set as its tiles drew it, read before the demo value below changes the lens: under the new lens, nothing is found
+  // yet.
+  const listed = t.setKey ? setOf(t.path, t.setKey) : undefined
+  // The demo value the tile drew under goes first: a prototype may move to its own landing page as the person it views as
+  // changes, and the page then opens over that.
+  const demo = t.setKey ? demoOfSet(t.path, t.setKey) : null
+  if (demo && stateValues[demo.id] !== demo.value) {
+    stateValues[demo.id] = demo.value
+    await nextFrames(2)
+  }
   // A new history entry on top of the canvas, so Back returns to it. The picks are set once it has landed,
   // so nothing rewrites the URL while the navigation is pending.
-  router.push({ path: t.path }).then(() => {
+  router.push({ path: t.at ?? t.path }).then(() => {
     if (t.kind === 'state') stateValues[idOf(t.path, t.stateKey!)] = t.option!
     // The set's copy in a dialog over that page follows the same pick.
-    const listed = setOf(t.path, t.setKey!)
     const set = { path: listed?.scope ?? t.path, key: listed?.drawn.key ?? t.setKey!, file: t.setFile, name: t.setName }
     if (t.kind === 'set') pickSet(router.currentRoute.value, set, t.option!)
     if (t.setOption) pickSet(router.currentRoute.value, set, t.setOption)
@@ -714,6 +834,7 @@ watch(
     role="dialog"
     aria-modal="true"
     aria-label="Canvas"
+    :data-canvas-busy="busy ? '' : undefined"
     tabindex="-1"
     class="fixed inset-0 z-[60] flex flex-col bg-surface-gray-1 outline-none"
   >
@@ -829,6 +950,7 @@ watch(
             <span class="flex w-full min-w-0 items-center gap-1.5">
               <span class="truncate text-ink-gray-8">{{ triggerLabel }}</span>
               <span v-if="countText" class="shrink-0 text-p-sm text-ink-gray-5">{{ countText }}</span>
+              <span v-if="demoLabel" data-canvas-demo class="min-w-0 truncate text-p-sm text-ink-gray-5">· {{ demoLabel }}</span>
               <span class="lucide-chevron-down size-3.5 shrink-0 text-ink-gray-5" aria-hidden="true" />
             </span>
           </Button>
@@ -836,6 +958,7 @@ watch(
         <div v-else class="flex min-w-0 items-center gap-1.5 pl-1 pr-2">
           <span class="truncate text-base text-ink-gray-8">{{ triggerLabel }}</span>
           <span v-if="countText" class="shrink-0 text-p-sm text-ink-gray-5">{{ countText }}</span>
+          <span v-if="demoLabel" data-canvas-demo class="min-w-0 truncate text-p-sm text-ink-gray-5">· {{ demoLabel }}</span>
           <span v-if="drawing" class="shrink-0 pl-1.5 text-p-sm tabular-nums text-ink-gray-5">Drawing {{ drawn }} of {{ total }}</span>
         </div>
       </div>

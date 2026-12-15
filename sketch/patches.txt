@@ -12,3 +12,7 @@ sketch.patches.v1_0.move_reader_notes_to_comments
 sketch.patches.v1_0.retire_old_runtimes
 sketch.patches.v1_0.backfill_tree_modified
 sketch.patches.v1_0.add_profile_photo_source
+sketch.patches.v1_0.forget_deleted_people
+sketch.patches.v1_0.move_deleted_peoples_variants
+sketch.patches.v1_0.give_prototype_owners_a_username
+sketch.patches.v1_0.let_system_settings_save_until_github_is_on

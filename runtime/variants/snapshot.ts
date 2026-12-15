@@ -3,6 +3,10 @@ import { shallowReactive, shallowRef } from 'vue'
 import { boxIn, lift, withCard } from './lift'
 import type { DGroup, Opt, Reg, VSet } from './state'
 import { setId } from './state'
+import { paintOf, type Paint } from './zoom'
+import type { Demo } from './demo'
+import type { How } from './hosts'
+import type { PageSet } from './layout'
 
 // Where a set sits in its page. `card` is set when the set draws its own card (lift.ts `ownCard`): the corner radius of
 // the one element that has a background and an edge, so its tile drops the frame and shows the element as it is.
@@ -25,10 +29,33 @@ export type Snap = {
   // A set no render drew, on its page, in a dialog around it or on its own: the tile says so, and offers its page when
   // one is known to draw it (hosts.ts).
   needsPage?: { known: boolean }
+  // A set tile's render: the page as it painted before the lift, to find what its options change elsewhere (zoom.ts).
+  paint?: Paint
 }
 
 // Per (tile, lens values, window size), for the session.
 export const cache = shallowReactive<Record<string, Snap>>({})
+// How a set's tiles draw, settled per lens (Canvas.vue): what is found under one lens's values never applies under another.
+// - `how`, `drawn`, `meta`: a set no page drew, once its search found where it draws (hosts.ts drawHidden): what its
+//   render takes (`how.stuck`: nothing drew it), and the id and box that render gave it.
+// - `at`: the page its tiles draw, when it is not the one it is listed on.
+// - `demo`: the demo value its tiles draw under, when its options only differ under one other than the lens's (demo.ts).
+// - `zoom`: the part of the page every tile shows (zoom.ts), null for the set's own box; absent until its tiles drew.
+// - `left`: what the search for where it draws left of its budget (demo.ts Budget), for the demo values tried on its
+//   options under the same lens.
+// - `searching`: other pages or demo values are being tried; until then the tiles keep what they have.
+export type Settled = {
+  how?: How
+  drawn?: PageSet['drawn']
+  meta?: Crop | null
+  at?: string
+  demo?: Demo
+  zoom?: Crop | null
+  left?: number
+  searching?: boolean
+}
+// Per (set, lens values, window size), for the session.
+export const settled = shallowReactive<Record<string, Settled>>({})
 // What the canvas learned about the pages, and the last pan and zoom.
 export const session = {
   model: null as any[] | null,
@@ -66,8 +93,10 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
     if (c) sets.push({ id: setId(s), ...c })
   }
   let lifted = false
+  let paint: Paint | undefined
   if (target && !target.page()) {
     const els = target.elements()
+    if (!grow) paint = paintOf(frame, els)
     if (els.length) {
       lift(frame, els, grow)
       const c = withCard(boxIn(frame, els), els)
@@ -93,6 +122,7 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
     lifted,
     scrolls,
     sets,
+    paint,
     reg: {
       states: reg.states.map((s) => ({ key: s.key, label: s.label, path: s.path, options: s.options, groups: s.groups, of: s.of })),
       sets: reg.sets.map((s) => ({ key: s.key, label: s.label, name: s.name, file: s.file, path: s.path, options: s.options() })),

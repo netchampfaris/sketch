@@ -772,6 +772,36 @@ class TestRestore(ShareCase):
 			self.assertFalse(restored["recorded"] is True and restored["files_deleted"], "no file of the editor's was deleted")
 		self.assertIn(self.folder + "compact.vue", self.tree())
 
+	def test_a_restore_that_would_go_past_the_tree_cap_with_the_editors_files_is_refused(self):
+		self._first()
+		v1 = versions.history(self.doc.name)[0]["sequence"]
+		held = len(self.tree())
+		self.ok(self.agent(self.owner, "delete_file", path="src/extra.vue"))
+		self.ok(self.agent(self.owner, "commit", prompt="room for one"))
+		with patch.object(prototype_files, "MAX_TREE_FILES", held):
+			self.add_variant()
+			with set_user(self.owner), self.assertRaisesRegex(frappe.ValidationError, "keeps the 1 files invited editors added"):
+				api.restore_version(self.doc.slug, v1)
+
+			self.assertEqual(len(self.tree()), held, "nothing was written")
+			self.ok(self.agent(self.owner, "edit_file", path="src/App.vue", old_string="RouterView", new_string="RouterView "))
+
+	def test_a_restore_that_would_go_past_the_folder_cap_with_the_editors_files_is_refused(self):
+		self.ok(self.agent(self.owner, "write_files", files=[{"path": "src/extra/one.vue", "content": "<template>e</template>"}]))
+		self.ok(self.agent(self.owner, "commit", prompt="start"))
+		v1 = versions.history(self.doc.name)[0]["sequence"]
+		self.ok(self.agent(self.owner, "delete_file", path="src/extra/one.vue"))
+		self.ok(self.agent(self.owner, "commit", prompt="room for one folder"))
+		self.add_variant()
+		held = len(prototype_files.folders_of(self.tree()))
+		with patch.object(prototype_files, "MAX_TREE_DIRS", held):
+			with set_user(self.owner), self.assertRaisesRegex(
+				frappe.ValidationError, f"keeps the 1 files invited editors added since, so the prototype would hold {held + 1} folders"
+			):
+				api.restore_version(self.doc.slug, v1)
+
+		self.assertNotIn("src/extra/one.vue", self.tree(), "nothing was written")
+
 	def _first(self):
 		self.ok(self.agent(self.owner, "write_files", files=[{"path": "src/extra.vue", "content": "<template>e</template>"}]))
 		return self.ok(self.agent(self.owner, "commit", prompt="start"))
@@ -839,6 +869,114 @@ class TestDeleteAndDefault(ShareCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.undo_delete_as(self.ed, "@d2tshed/compact", done["sequence"])
 
+	def test_undo_of_a_delete_holds_the_editor_folder_cap(self):
+		with patch.object(sharing, "MAX_EDITOR_FILES", 1):
+			self.add_variant()
+			done = self.delete_as(self.ed, "@d2tshed/compact")
+			self.ok(self.agent(self.ed, "write_files", files=[{"path": self.folder + "other.vue", "content": COMPACT}]))
+			with self.assertRaisesRegex(frappe.ValidationError, "Your folder holds at most 1 files"):
+				self.undo_delete_as(self.ed, "@d2tshed/compact", done["sequence"])
+
+		self.assertEqual([p for p in self.tree() if p.startswith(self.folder)], [self.folder + "other.vue"])
+
+	def test_the_owners_undo_names_the_editor_whose_folder_is_full(self):
+		with patch.object(sharing, "MAX_EDITOR_FILES", 1):
+			self.add_variant()
+			done = self.delete_as(self.owner, "@d2tshed/compact")
+			self.ok(self.agent(self.ed, "write_files", files=[{"path": self.folder + "other.vue", "content": COMPACT}]))
+			with self.assertRaisesRegex(frappe.ValidationError, "d2tshed's folder past its 1 files"):
+				self.undo_delete_as(self.owner, "@d2tshed/compact", done["sequence"])
+
+	def test_an_undo_that_swaps_one_file_for_another_fits_a_full_folder(self):
+		with patch.object(sharing, "MAX_EDITOR_FILES", 1):
+			self.add_variant()
+			versions._check_editor_folders(
+				self.doc.name, {self.folder + "other.vue": COMPACT}, [self.folder + "compact.vue"]
+			)
+			with self.assertRaises(frappe.ValidationError):
+				versions._check_editor_folders(self.doc.name, {self.folder + "other.vue": COMPACT}, [])
+
+	def tile_thread(self, option="@d2tshed/compact"):
+		"""The editor's thread on the canvas tile of `option`. Returns its id."""
+		anchor = {
+			"route": "/",
+			"viewport": "1440x900",
+			"offset": {"x": 0.5, "y": 0.5},
+			"tile": {"kind": "set", "page": "Home", "group": "KPI strip", "groupKey": "src/pages/Home.vue::KPI strip", "option": option},
+		}
+		with set_user(self.ed):
+			return viewer_api.comment_add(self.doc.name, anchor=json.dumps(anchor), text="Tighter?")["id"]
+
+	def tile_option(self, thread):
+		return json.loads(frappe.db.get_value("Sketch Comment", thread, "anchor"))["tile"]["option"]
+
+	def test_threads_on_an_editors_variant_follow_it_when_it_is_made_default_and_back_on_undo(self):
+		self.add_variant()
+		thread = self.tile_thread()
+		with set_user(self.owner):
+			done = api.set_variant_default(self.doc.slug, "src/pages/Home.vue", "KPI strip", "@d2tshed/compact")
+			self.assertEqual(self.tile_option(thread), "adopted/compact")
+			api.undo_variant_default(self.doc.slug, "src/pages/Home.vue", done["sequence"], "KPI strip", "adopted/compact")
+
+		self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+	def test_an_undo_moves_threads_back_to_the_editor_whose_variant_was_adopted(self):
+		"""Two editors' files share a name: the adopted one's author picks which option the threads go back to."""
+		self.add_variant()
+		with set_user(self.owner):
+			api.invite_editor(self.doc.slug, "d2tshoth")
+		prototype_files.write_files(self.doc.name, [{"path": "src/variants/@d2tshoth/compact.vue", "content": COMPACT}])
+		versions.note(self.doc.name, "src/variants/@d2tshoth/compact.vue", versions.ADDED, "d2tshoth")
+		versions.commit(self.doc, "theirs", by="d2tshoth")
+		thread = self.tile_thread("@d2tshoth/compact")
+		with set_user(self.owner):
+			done = api.keep_variant(self.doc.slug, "src/pages/Home.vue", "KPI strip", "@d2tshoth/compact")
+			self.assertEqual(self.tile_option(thread), "adopted/compact")
+			api.undo_keep_variant(self.doc.slug, "src/pages/Home.vue", done["sequence"], "KPI strip", "@d2tshoth/compact")
+
+		self.assertEqual(self.tile_option(thread), "@d2tshoth/compact")
+
+	def test_a_restore_to_before_the_adopt_moves_the_threads_back_to_the_editors_variant(self):
+		self.add_variant()
+		thread = self.tile_thread()
+		before = versions.history(self.doc.name)[0]["sequence"]
+		with set_user(self.owner):
+			done = api.set_variant_default(self.doc.slug, "src/pages/Home.vue", "KPI strip", "@d2tshed/compact")
+			self.assertEqual(
+				editor_variants.read_registry(self.doc.name)["src/variants/adopted/compact.vue"]["from"],
+				"src/variants/@d2tshed/compact.vue",
+			)
+			api.restore_version(self.doc.slug, before)
+			self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+			# Forward again: the editor's file stays (a restore never deletes an editor's work),
+			# so its tile is still there and the threads stay on it.
+			api.restore_version(self.doc.slug, done["sequence"])
+		self.assertTrue(frappe.db.exists("Sketch Comment", thread))
+		self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+	def test_threads_follow_an_adopted_variant_both_ways_between_trees(self):
+		"""`follow` itself: a tree that swaps the editor's file for the adopted one moves threads forward, and back."""
+		self.add_variant()
+		thread = self.tile_thread()
+		editor_path, adopted_path = self.folder + "compact.vue", "src/variants/adopted/compact.vue"
+		entry = {"author": "d2tshed", "default": True, "at": frappe.utils.now()}
+		blobs = {
+			"with-from": json.dumps({adopted_path: {**entry, "from": editor_path}}).encode(),
+			"without-from": json.dumps({adopted_path: entry}).encode(),
+		}
+		with_editor = {editor_path: "a"}
+		with_adopted = {adopted_path: "b", sharing.ADOPTED_FILE: "with-from"}
+		with patch.object(editor_variants.snapshots, "read_blob", side_effect=lambda _name, sha: blobs[sha]):
+			editor_variants.follow(self.doc.name, with_editor, with_adopted)
+			self.assertEqual(self.tile_option(thread), "adopted/compact")
+			editor_variants.follow(self.doc.name, with_adopted, with_editor)
+			self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
+			# An adoption recorded before `from` existed never moved its threads, so nothing moves.
+			editor_variants.follow(self.doc.name, with_editor, {**with_adopted, sharing.ADOPTED_FILE: "without-from"})
+			self.assertEqual(self.tile_option(thread), "@d2tshed/compact")
+
 	def test_make_default_copies_the_variant_into_the_owners_files_and_keeps_the_author(self):
 		self.add_variant()
 		with set_user(self.owner):
@@ -850,7 +988,7 @@ class TestDeleteAndDefault(ShareCase):
 		registry = json.loads(tree["src/variants/adopted.json"])
 		self.assertEqual(list(registry), ["src/variants/adopted/compact.vue"])
 		# `at` is when the owner adopted it: the editor's card says so until they next open the prototype.
-		self.assertEqual({k: v for k, v in registry["src/variants/adopted/compact.vue"].items() if k != "at"}, {"author": "d2tshed", "default": True})
+		self.assertEqual({k: v for k, v in registry["src/variants/adopted/compact.vue"].items() if k != "at"}, {"author": "d2tshed", "default": True, "from": "src/variants/@d2tshed/compact.vue"})
 		self.assertTrue(registry["src/variants/adopted/compact.vue"]["at"])
 		self.assertEqual(done["option"], "adopted/compact")
 		self.assertEqual(tree["src/pages/Home.vue"], HOME, "the page's source is not rewritten")
