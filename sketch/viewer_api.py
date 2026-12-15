@@ -107,6 +107,21 @@ def save_annotations(name: str, data: str = "", epoch: str = "") -> dict:
 	return {"updated": saved["updated"]}
 
 
+@frappe.whitelist(methods=["POST"])
+def load_annotations(name: str) -> dict:
+	"""The saved notes and tweaks and their epoch, for a page that learned they changed under it.
+
+	The agent's add_notes moves the epoch, and the owner's open page reads them
+	again here instead of reloading. Scoped as save_annotations is.
+	"""
+	who = _actor(name)
+	if who.role not in ("owner", "editor"):
+		raise frappe.DoesNotExistError
+
+	editor = who.user if who.role == "editor" else None
+	return {"annotations": annotations.read(name, editor=editor), "epoch": annotations.epoch(name, editor)}
+
+
 # ------------------------------------------------------------------- comments
 
 

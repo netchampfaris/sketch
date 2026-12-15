@@ -45,6 +45,9 @@ MAX_BYTES = 256 * 1024
 #: The prompt is a convenience copy of the rows, so it is capped on its own.
 MAX_PROMPT_BYTES = 64 * 1024
 
+#: `source` of a note an agent's review pinned (add_review). A note without one is the person's own.
+REVIEW = "review"
+
 ANCHORS = ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right")
 
 
@@ -188,6 +191,62 @@ def clear(name: str, ids: list[str] | None = None, editor: str | None = None) ->
 	_write(name, doc, editor)
 	_bump_epoch(name, editor)
 	return removed
+
+
+def add_review(name: str, rows: list[dict], editor: str | None = None) -> dict:
+	"""Pin one review's findings: replace the last review's notes still there with `rows`.
+
+	The person's own notes and tweaks stay as they are. A review note the person
+	deleted is gone already, and one the agent applied went with clear(), so
+	what is left of the last review is what nobody acted on.
+
+	The epoch moves, as a clear's does: an open page reloads its notes instead of
+	writing its older copy back over these (AnnotationsStale). The saved prompt
+	is the page's, built from rows it has not seen, so it goes until the page
+	writes a new one. Returns {"added": n, "replaced": n}.
+	"""
+	doc = read(name, for_update=True, editor=editor)
+	notes = _rows(doc.get("notes"))
+	kept = [n for n in notes if n.get("source") != REVIEW]
+	doc["notes"] = kept + rows
+	doc["tweaks"] = _rows(doc.get("tweaks"))
+	doc["prompt"] = ""
+	doc["updated"] = _now()
+	if len(json.dumps(doc).encode()) > MAX_BYTES:
+		frappe.throw(frappe._("Annotations are too large"), AnnotationsTooLarge)
+
+	_write(name, doc, editor)
+	_bump_epoch(name, editor)
+	return {"added": len(rows), "replaced": len(notes) - len(kept)}
+
+
+def review_note(route: str, file: str, title: str, fix: str, selector: str = "", text: str = "") -> dict:
+	"""One finding as a stored note, before any page has placed it.
+
+	It has no element yet: `find` is what the Viewer looks for (the selector, else
+	the words), and once it finds exactly one element it fills in the selector,
+	rect and the rest the way a picked note has them, and says so in `placed`.
+	"""
+	find = {k: v for k, v in (("selector", selector), ("text", text)) if v}
+	return {
+		"id": f"r{frappe.generate_hash(length=10)}",
+		"source": REVIEW,
+		"route": route,
+		"file": file,
+		"title": title,
+		"fix": fix,
+		"note": title,
+		"find": find,
+		"viewport": "",
+		"selector": "",
+		"component": "",
+		"componentChain": [],
+		"element": "",
+		"text": "",
+		"offset": {"x": 1, "y": 0},
+		"rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+		"createdAt": int(datetime.now(UTC).timestamp() * 1000),
+	}
 
 
 def epoch(name: str, editor: str | None = None) -> int:
