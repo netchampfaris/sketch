@@ -23,7 +23,7 @@ def execute():
 	for name in frappe.get_all("Sketch Token", filters={"token_hash": ("is", "not set")}, pluck="name"):
 		token = get_decrypted_password("Sketch Token", name, "token", raise_exception=False)
 		if not token:
-			frappe.logger("sketch").warning(f"Sketch Token {name} has no readable secret; no hash written")
+			frappe.logger("sketch").error(f"Sketch Token {name} has no readable secret; no hash written")
 			continue
 
 		frappe.db.set_value("Sketch Token", name, "token_hash", token_hash(token), update_modified=False)

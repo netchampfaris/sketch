@@ -362,6 +362,30 @@ class TestCaps(CommentCase):
 			self.assertEqual(caught.exception.http_status_code, 429)
 			self.start(self.other_name, "someone else is unaffected")
 
+	def test_an_undo_cannot_take_a_person_past_their_thread_cap(self):
+		with mock.patch.object(comments, "MAX_THREADS", 2):
+			first = self.start(self.reader_name, "t0")
+			self.start(self.reader_name, "t1")
+			self.call(viewer_api.comment_delete, self.reader_name, comment=first["id"])
+			self.start(self.reader_name, "t2")
+			with self.assertRaises(comments.TooManyThreads):
+				self.call(viewer_api.comment_restore, self.reader_name, comment=first["id"])
+
+		started = frappe.db.count("Sketch Comment", {"prototype": self.doc.name, "author": self.reader_name, "thread": ["is", "not set"]})
+		self.assertEqual(started, 2)
+
+	def test_an_undo_cannot_take_a_thread_past_its_reply_cap(self):
+		thread = self.start(self.owner_name)
+		with mock.patch.object(comments, "MAX_REPLIES", 2):
+			reply = self.call(viewer_api.comment_reply, self.reader_name, thread=thread["id"], text="r0")["replies"][-1]
+			self.call(viewer_api.comment_reply, self.reader_name, thread=thread["id"], text="r1")
+			self.call(viewer_api.comment_delete, self.reader_name, comment=reply["id"])
+			self.call(viewer_api.comment_reply, self.other_name, thread=thread["id"], text="r2")
+			with self.assertRaises(comments.TooManyThreads):
+				self.call(viewer_api.comment_restore, self.reader_name, comment=reply["id"])
+
+		self.assertEqual(frappe.db.count("Sketch Comment", {"prototype": self.doc.name, "thread": thread["id"]}), 2)
+
 	def test_replies_do_not_count_as_threads(self):
 		thread = self.start(self.reader_name)
 		with mock.patch.object(comments, "MAX_THREADS", 1):

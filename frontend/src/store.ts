@@ -8,6 +8,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { call, toast, useCall } from 'frappe-ui'
+import { agentRows } from './agentClients'
 import type {
   AgentToken,
   Prototype,
@@ -149,6 +150,13 @@ export const agentToken = useCall<AgentToken>({
   immediate: false,
   initialData: { token: '', endpoint: '' },
 })
+
+/**
+ * The agent apps that used this person's token, most recent first, named (`agentClients.ts`). The Agents panel's own
+ * read wins once it has answered; until then the boot session's copy keeps the list and the sidebar count from
+ * flashing empty.
+ */
+export const connectedAgents = computed(() => agentRows(agentToken.data?.agents ?? session.data?.agents ?? []))
 
 /**
  * The cookie that carries the path a visitor asked for, across sign-in.

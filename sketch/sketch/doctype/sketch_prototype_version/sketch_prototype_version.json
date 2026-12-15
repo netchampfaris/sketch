@@ -78,7 +78,7 @@
    "fieldtype": "Select",
    "hidden": 1,
    "label": "Action",
-   "options": "\nMade Default\nKept Only\nDeleted Variant\nDeleted Option",
+   "options": "\nMade Default\nKept Only\nDeleted Variant\nDeleted Option\nMoved Folder",
    "read_only": 1
   },
   {

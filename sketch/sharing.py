@@ -36,6 +36,7 @@ folder nor the file, so it cannot forge or erase an attribution.
 import json
 import posixpath
 import re
+from datetime import datetime
 
 import frappe
 
@@ -75,6 +76,16 @@ ATTR = re.compile(r"""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""
 MAX_NAME = 60
 #: An option's value: a slot's name, or a variant file under src/variants/ without .vue.
 OPTION_VALUE = re.compile(r"(?:@[a-z0-9-]+/|adopted/)?[A-Za-z0-9_][A-Za-z0-9._/-]*")
+
+#: The username a deleted person's rows name instead of theirs (`sketch.user_hooks.after_delete`): their
+#: comments, their versions as an editor, a variant the owner adopted from them. Core strips a leading
+#: "@" from every username (`User.validate_username`), so no account can ever hold it.
+#: runtime/variants/extras.ts reads the `deleted` flag of its entry in `people`, not this value.
+DELETED_AUTHOR = "@deleted"
+
+#: The folder a deleted person's variants move to in one Prototype: `src/variants/@-deleted-1/`, `@-deleted-2/` …
+#: (`sketch.variant_folders.move_out`). A username starts with a letter, so no account's folder is one.
+DELETED_FOLDER = "-deleted-"
 
 
 # ---------------------------------------------------------------------- access
@@ -299,6 +310,11 @@ def folder(username: str) -> str:
 	return f"{EDITOR_PREFIX}{username}/"
 
 
+def is_deleted_folder(folder_name: str | None) -> bool:
+	"""True for the folder of a deleted person's variants (`DELETED_FOLDER`)."""
+	return bool(folder_name) and folder_name.startswith(DELETED_FOLDER)
+
+
 def author_of_path(path: str) -> str | None:
 	"""The username whose folder holds this path, or None for the owner's own files."""
 	match = FOLDER.match(normal(path))
@@ -334,32 +350,38 @@ def check_paths(username: str, paths: list[str]) -> None:
 			frappe.throw(frappe._("Path must not contain a null byte"), frappe.ValidationError)
 
 
-def check_quota(name: str, username: str, entries: list[dict]) -> None:
-	"""One editor's folder holds a few small files. `entries` are {"path", "content"} about to be written."""
+def check_quota(name: str, username: str, entries: list[dict], removed=(), refusal=None) -> None:
+	"""One editor's folder holds a few small files.
+
+	`entries` are {"path", "content"} about to be written, `removed` paths about to be deleted in the same step.
+	`refusal(kind, count, cap)` words the message, `kind` being "files" or "bytes"; by default the
+	editor's own write is told about their folder.
+	"""
 	from sketch import prototype_files
 
 	root = folder(username)
 	sizes = {
 		row["path"]: row["size"] for row in prototype_files.list_files(name) if row["path"].startswith(root)
 	}
+	for path in removed:
+		sizes.pop(normal(path), None)
 	for entry in entries:
 		content = entry.get("content")
 		if isinstance(content, str):
 			sizes[normal(entry.get("path"))] = len(content.encode("utf-8"))
 
-	if len(sizes) > MAX_EDITOR_FILES:
-		frappe.throw(
-			frappe._("Your folder holds at most {0} files. Delete one before you add another.").format(
-				MAX_EDITOR_FILES
-			),
-			frappe.ValidationError,
-		)
+	for kind, count, cap in (
+		("files", len(sizes), MAX_EDITOR_FILES),
+		("bytes", sum(sizes.values()), MAX_EDITOR_BYTES),
+	):
+		if count > cap:
+			frappe.throw((refusal or _quota_refusal)(kind, count, cap), frappe.ValidationError)
 
-	if sum(sizes.values()) > MAX_EDITOR_BYTES:
-		frappe.throw(
-			frappe._("Your folder holds at most {0} KB.").format(MAX_EDITOR_BYTES // 1000),
-			frappe.ValidationError,
-		)
+
+def _quota_refusal(kind: str, count: int, cap: int) -> str:
+	if kind == "files":
+		return frappe._("Your folder holds at most {0} files. Delete one before you add another.").format(cap)
+	return frappe._("Your folder holds at most {0} KB.").format(cap // 1000)
 
 
 # -------------------------------------------------------------------- variants
@@ -469,25 +491,174 @@ def people(usernames, disabled: bool = False) -> dict:
 	"""{username: {"username", "name", "image"}} for the people who exist. The name falls back to the username.
 
 	A disabled person is left out, unless `disabled`: an old comment's author still shows by name.
+	`DELETED_AUTHOR`, when asked for, is the one entry every deleted person shares (`deleted_person`),
+	and so is the folder a deleted person's variants moved to (`sketch.variant_folders`).
 	"""
 	usernames = {u for u in usernames if u}
+	deleted = {u for u in usernames if u == DELETED_AUTHOR or is_deleted_folder(u)}
+	found = {u: deleted_person() for u in deleted}
+	usernames -= deleted
 	if not usernames:
-		return {}
+		return found
 
 	filters = {"username": ["in", list(usernames)]}
 	if not disabled:
 		filters["enabled"] = 1
 
 	rows = frappe.get_all("User", filters=filters, fields=["username", "full_name", "user_image"])
-	return {
-		row.username: {
+	for row in rows:
+		found[row.username] = {
 			"username": row.username,
 			"name": (row.full_name or "").strip() or row.username,
 			"image": row.user_image or "",
 		}
-		for row in rows
-	}
+
+	return found
+
+
+def deleted_person() -> dict:
+	"""How a deleted person shows: "Deleted user", no picture. `deleted` tells a page not to shorten the name."""
+	return {"username": DELETED_AUTHOR, "name": frappe._("Deleted user"), "image": "", "deleted": True}
 
 
 def adopted_authors(registry: dict) -> dict:
 	return people({v.get("author") for v in registry.values() if isinstance(v, dict)})
+
+
+def credited(name: str, tree_paths, registry: dict) -> tuple[dict, dict]:
+	"""Who the page shows as the author of each variant here: (authors, registry).
+
+	A username is free again once its person is deleted, and a later account that
+	takes it is not the person whose work is already here:
+
+	- A variant the owner adopted is the owner's to keep. One adopted from someone
+	  deleted since, or from a username another account holds now, reads as by
+	  `DELETED_AUTHOR` in the registry returned, which `authors` names "Deleted user" (`people`).
+	  The file on disk is not changed.
+	- A deleted person's own folder moved to a folder of its own when they went, and
+	  reads as by "Deleted user" (`sketch.variant_folders`, `people`). One left under
+	  their username from before that stays hidden, and a later holder is never shown
+	  as its author (`stale`).
+	"""
+	adopted_by = {e.get("author") for e in registry.values() if isinstance(e, dict)}
+	since = holders(adopted_by - {DELETED_AUTHOR})
+	shown = {}
+	for path, entry in registry.items():
+		if isinstance(entry, dict) and entry.get("author") and entry["author"] != DELETED_AUTHOR:
+			if not belongs(entry["author"], entry.get("at"), since):
+				entry = {**entry, "author": DELETED_AUTHOR}
+		shown[path] = entry
+
+	found = {**authors(tree_paths), **adopted_authors(shown)}
+	for username in stale(name, found):
+		found.pop(username, None)
+
+	return found, shown
+
+
+def holders(usernames) -> dict:
+	"""{username: when that account was made} for every account that holds one of these names, enabled or not.
+
+	A deleted person's folder (`is_deleted_folder`) is nobody's.
+	"""
+	usernames = {u for u in usernames if u and not is_deleted_folder(u)}
+	if not usernames:
+		return {}
+
+	rows = frappe.get_all("User", filters={"username": ["in", list(usernames)]}, fields=["username", "creation"])
+	return {row.username: row.creation for row in rows}
+
+
+def belongs(username: str, when, since: dict) -> bool:
+	"""Is a row made at `when` that names `username` the work of the account that holds the name now?
+
+	A username is free again once its person is deleted, and the account that takes it
+	is that name's from the moment it was made. A row older than that account was a
+	deleted person's. `since` is `holders(...)` for the names asked about. A row whose
+	time is missing or unreadable cannot show it is the holder's, so it is not.
+
+	`sketch.user_hooks.forget_username(before=...)` is this rule as a query.
+	"""
+	if username not in since:
+		return False
+
+	at = parse_time(when)
+	return at is not None and at >= since[username]
+
+
+def parse_time(value):
+	"""A stored time as a naive datetime, as Frappe keeps them, or None when there is none or it does not parse."""
+	if not value:
+		return None
+
+	try:
+		at = frappe.utils.get_datetime(value)
+	except (ValueError, TypeError, OverflowError):
+		return None
+
+	return at if isinstance(at, datetime) and at.tzinfo is None else None
+
+
+def stale(name: str, usernames) -> set:
+	"""The usernames whose folder in this Prototype is older than the account that holds the name now.
+
+	The folder's age is when the first version that held a file in it was made
+	(`variant_order.first_held`). One older than the account is a deleted person's
+	(`belongs`). A folder no version holds yet is the holder's: their agent wrote it
+	and has not committed.
+
+	A folder whose first version was pruned before its time was kept has no age. It
+	is the holder's only when that is certain (`surely_theirs`), and a deleted
+	person's otherwise, so their work is never credited to whoever took the name.
+	"""
+	from sketch import variant_order
+
+	since = holders(usernames)
+	if not since:
+		return set()
+
+	first: dict = {}
+	unknown = set()
+	for path, at in variant_order.first_held(name).items():
+		who = author_of_path(path)
+		if who not in since:
+			continue
+
+		at = parse_time(at)
+		if at is None:
+			# Pruned, so older than every time that is known.
+			unknown.add(who)
+		elif who not in first or at < first[who]:
+			first[who] = at
+
+	gone = {who for who, at in first.items() if who not in unknown and not belongs(who, at, since)}
+	return gone | {who for who in unknown if not surely_theirs(name, who, since[who])}
+
+
+def surely_theirs(name: str, username: str, joined) -> bool:
+	"""Is every folder of `username` here the work of the account that holds it now, whatever its age?
+
+	It is when that account is older than the Prototype, which no folder in it can be,
+	or when that account holds a seat on it now: a deleted person's seat goes with them.
+	A teammate the owner took off keeps their folder but not their seat, so it also is
+	when the account worked here: a version that names it, or a file its agent added to
+	the folder (`badges.stamp`), no older than the account. A deleted person's versions
+	name nobody (`versions.forget_author`), and everything they added is older than
+	whoever took the name after them (`belongs`).
+	"""
+	from sketch import badges, versions
+
+	made = frappe.db.get_value(PROTOTYPE, name, "creation")
+	if made and joined <= made:
+		return True
+
+	user = frappe.db.get_value("User", {"username": username}, "name")
+	if is_editor(name, user):
+		return True
+
+	since = ["creation", ">=", joined]
+	if frappe.get_all(versions.VERSION, filters=[["prototype", "=", name], ["author", "=", username], since], limit=1):
+		return True
+
+	added = [["prototype", "=", name], ["path", "like", f"{folder(username)}%"], since]
+	return bool(frappe.get_all(badges.STAMP, filters=added, limit=1))

@@ -19,6 +19,8 @@ export interface SketchSession {
   last_used?: string | null
   /** The same instant as "2 minutes ago". Null until the agent connects. */
   last_used_pretty?: string | null
+  /** Every agent app that used the token, most recent first. Optional for the same reason as `last_used`. */
+  agents?: ConnectedAgent[]
   mcp_endpoint: string
   logout_url: string
 }
@@ -244,6 +246,18 @@ export interface AgentToken {
   last_used?: string | null
   /** See `SketchSession.last_used_pretty`. */
   last_used_pretty?: string | null
+  /** See `SketchSession.agents`. */
+  agents?: ConnectedAgent[]
+}
+
+/**
+ * One agent app that used the token (`sketch.agents.rows`). `client` is the MCP `clientInfo.name` it sent; null for a
+ * connection from before names were recorded. `agentClients.ts` turns it into a name and an icon.
+ */
+export interface ConnectedAgent {
+  client: string | null
+  last_used: string
+  last_used_pretty: string
 }
 
 /** `sketch.api.delete_versions`, dry run or not. */
@@ -256,4 +270,17 @@ export interface PruneResult {
 export interface HistoryUsage {
   used_bytes: number
   cap_bytes: number
+}
+
+/** `sketch.api.delete_account_preview`: what deleting the account removes, and what of theirs stays elsewhere. */
+export interface DeleteAccountPreview {
+  username: string
+  prototypes: number
+  /** Of `prototypes`, how many are shared with someone, and with how many people in all. */
+  shared_prototypes: number
+  shared_people: number
+  /** Their comments and replies on other people's prototypes. They stay, by "Deleted user". */
+  comments_elsewhere: number
+  /** Their variants on other people's prototypes, adopted ones too. They stay, by "Deleted user". */
+  variants_elsewhere: number
 }

@@ -7,7 +7,8 @@
 
   Everything core's template draws for a password site is gone: the email and
   password form, the forgot-password panel, the email-link panel and the signup
-  panel. `disable_user_pass_login` is 1, so none of them could be used, and the
+  panel. Sketch signs people in with GitHub only (`disable_user_pass_login` is 1
+  once the GitHub key is enabled, `sketch/install.py`), and the
   signup panel printed a "Signups have been disabled" line that is not true of
   the GitHub button (problem 8.2). `templates/includes/login/login.js` went with
   them: it exists to switch between those panels on the URL hash, and there is
@@ -18,10 +19,6 @@
   verb in this app: the account menu says "Log out" (problem 8.3).
 #}
 {% extends "sketch/templates/sketch_page.html" %}
-
-{% block bar_actions %}
-<a class="sk-btn sk-btn--ghost sk-btn--sm text-base" href="/about">About</a>
-{% endblock %}
 
 {% block sketch_content %}
 <section class="sk-narrow">
