@@ -163,7 +163,7 @@ const menuOptions = computed(() => [
         size="xs"
       />
       <span class="min-w-0 truncate text-xs text-ink-gray-5">
-        {{ prototype.username }} &middot; {{ prototype.description }} &middot; Updated
+        {{ prototype.username }} &middot; Updated
         {{ prototype.updated }}
       </span>
     </div>
