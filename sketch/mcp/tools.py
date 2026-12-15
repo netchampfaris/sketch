@@ -1238,7 +1238,7 @@ def build_tools() -> dict[str, Tool]:
 			),
 			Tool(
 				name="get_skill",
-				description="Every Sketch skill in one text, for clients without MCP skills support: brief (check a thin request), prototype (files, imports, rules, verify), ui-basics and design (how it should look, with references), options (Variants and demo states), review, and contribute. Read it first, before you write any file. Pass `file` to read one reference file it lists, such as design/references/lists.md.",
+				description="Every Sketch skill in one text, for clients without MCP skills support: brief (check a thin request), prototype (files, imports, rules, verify), ui-basics and design (how it should look, with references), variants (Variants and demo states), review, and contribute. Read it first, before you write any file. Pass `file` to read one reference file it lists, such as design/references/lists.md.",
 				parameters={
 					"type": "object",
 					"properties": {

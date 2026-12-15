@@ -61,4 +61,4 @@ import { Badge } from 'frappe-ui'
 - A file without a `<variant>` tag is a helper your options can import.
 - Keep to 30 small files. Delete an option with `delete_file`.
 
-How to choose what your option changes: the `options` skill.
+How to choose what your option changes: the `variants` skill.

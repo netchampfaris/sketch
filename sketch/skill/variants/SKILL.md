@@ -1,9 +1,9 @@
 ---
-name: options
+name: variants
 description: Builds design options in a Sketch prototype with `<Variants>` from `sketch:variants`, and shows personas, roles, workflow phases and data states with `useDemoState`. Says how to pick options that differ on one real axis, how to name and hand them off, and how Keep notes, defaults and branches work. Use when the user asks for options, variants, alternatives, versions, directions or "a few takes" on any part of a screen, says "more like X", leaves a "Keep …" note, or needs a persona, role, phase or empty/loading/error state shown.
 ---
 
-# Options and demo states
+# Variants and demo states
 
 `sketch:variants` exports two things:
 

@@ -29,7 +29,7 @@ EXTENSION = "io.modelcontextprotocol/skills"
 
 #: The order `get_skill` concatenates the skills in: what to settle before
 #: building, how to build, how it should look, then the narrower jobs.
-GUIDE_ORDER = ("brief", "prototype", "ui-basics", "design", "options", "review", "contribute")
+GUIDE_ORDER = ("brief", "prototype", "ui-basics", "design", "variants", "review", "contribute")
 
 #: References `get_skill` inlines after their skill: the content the one-file
 #: guide carried. Every other reference is listed at the end of the guide.

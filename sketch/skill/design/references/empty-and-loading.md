@@ -4,7 +4,7 @@
 
 Every list, board, grid and panel that can hold nothing, and every screen that
 would fetch. Build them with the screen, as demo states (`useDemoState`, the
-`options` skill), using the state names First use, No results, Loading, Many
+`variants` skill), using the state names First use, No results, Loading, Many
 items and Long text.
 
 ## The decisions

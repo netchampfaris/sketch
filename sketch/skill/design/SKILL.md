@@ -73,7 +73,7 @@ text's own ink.
 Every list gets two empty states: First use (nothing exists yet; the primary
 action) and No results (a search or filter found nothing; a Clear filters
 button). Every screen that loads gets a skeleton. With
-no server, loading is a demo state (`useDemoState`, see the `options` skill)
+no server, loading is a demo state (`useDemoState`, see the `variants` skill)
 that holds the skeleton still until it is switched, never a timer.
 
 ```ts

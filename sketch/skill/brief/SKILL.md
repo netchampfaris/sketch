@@ -51,7 +51,7 @@ change the screens you build (one screen or a flow, who approves, what the
 main unit is), ask up to 3 more in the same form. A fuzzy idea ("something so
 support stops losing promises") usually needs this round: offer 2 or 3
 directions as answers, plus "Build them as options to compare" (see the
-`options` skill).
+`variants` skill).
 
 Never a third round. Partial answers are fine: default the rest.
 

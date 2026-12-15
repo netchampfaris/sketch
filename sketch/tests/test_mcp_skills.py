@@ -55,7 +55,7 @@ class TestMcpSkills(IntegrationTestCase):
 		self.assertIn(skills.EXTENSION, capabilities["extensions"])
 
 	def test_the_instructions_point_at_the_skills(self):
-		for name in ("brief", "prototype", "ui-basics", "design", "options", "review", "contribute"):
+		for name in ("brief", "prototype", "ui-basics", "design", "variants", "review", "contribute"):
 			with self.subTest(skill=name):
 				self.assertIn(name, rpc.INSTRUCTIONS)
 
@@ -107,8 +107,8 @@ class TestMcpSkills(IntegrationTestCase):
 					self.assertEqual(resource["digest"], "sha256:" + hashlib.sha256(data).hexdigest())
 
 	def test_get_returns_one_entry(self):
-		entry = self.result("skills/get", {"uri": "skill://options/SKILL.md"})["skill"]
-		self.assertEqual(entry["frontmatter"]["name"], "options")
+		entry = self.result("skills/get", {"uri": "skill://variants/SKILL.md"})["skill"]
+		self.assertEqual(entry["frontmatter"]["name"], "variants")
 		self.assertTrue(entry["resources"])
 
 	def test_resources_list_holds_every_file(self):

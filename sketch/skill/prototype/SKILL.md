@@ -72,7 +72,7 @@ Eleven specifiers resolve. A bare import of anything else fails to compile.
 | `frappe-ui/experimental` | the CommandPalette family, and nothing else |
 | `dayjs` | dates, the instance frappe-ui configured |
 | `@vueuse/core` | Vue composables, the version frappe-ui uses |
-| `sketch:variants` | `Variants`, `useDemoState`: see the `options` skill |
+| `sketch:variants` | `Variants`, `useDemoState`: see the `variants` skill |
 
 `frappe-ui/editor` and `frappe-ui/charts` are large. They download only when a
 prototype imports them, so import them only on the page that draws them.

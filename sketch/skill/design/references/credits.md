@@ -12,7 +12,7 @@ licensed, copyright Frappe Technologies Pvt. Ltd.
 ## Emil Kowalski
 
 `motion-and-feel.md` and `phone-web.md` are distilled from Emil Kowalski's
-design-engineering and mobile-native skills, and the options skill borrows
+design-engineering and mobile-native skills, and the variants skill borrows
 the shape of his prototype skill: one axis per option, the convergence check,
 and the hand-off table. Used under the MIT License:
 

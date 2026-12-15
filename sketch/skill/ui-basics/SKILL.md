@@ -26,11 +26,12 @@ taste could go either way. Apply all of them on every screen.
    buttons, list meta (due date, comments, attachments) and field labels in a
    side panel. Icons support a label; an icon-only button is for a universal
    action (close, more, search, back) and gets a tooltip.
-6. **Less text.** Don't add taglines, helper text or secondary labels (a
-   subtitle under a title, a line under a section heading or a field). If a
-   screen needs them to make sense, fix the layout instead. Less text never
-   means less structure: keep section borders, dividers and grouping as they
-   are.
+6. **Less text.** A title with a subtitle is basic and fine: a list row's name
+   and its meta, a page title and one line of context. The problem is text
+   added everywhere: taglines, helper text under every field and section,
+   captions that repeat a label. Before adding a line, ask whether the layout
+   could say it instead. Less text never means less structure: keep section
+   borders, dividers and grouping.
 7. **Reduce and fold before adding.** When something is missing or confusing,
    first try removing, merging or folding (a menu, a disclosure, a "more" row).
    Add a new element only when that fails, and say why.

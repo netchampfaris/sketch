@@ -111,7 +111,7 @@
     ],
     "query": "Build a settings page for a team workspace with sections for profile, members and billing. Keep text to a minimum.",
     "expected_behavior": [
-      "Adds no taglines, helper text or secondary labels under headings or fields.",
+      "Adds no taglines, no helper text under every field and section, and no captions that repeat a label; a title with one line of context is fine.",
       "Keeps section borders, dividers and grouping: less text does not mean less structure.",
       "Uses frappe-ui SettingsDialog/SettingsRow or Tabs and form controls rather than hand-built ones."
     ]
@@ -138,7 +138,7 @@
   },
   {
     "skills": [
-      "options"
+      "variants"
     ],
     "query": "Give me options for the pricing card.",
     "expected_behavior": [
@@ -149,7 +149,7 @@
   },
   {
     "skills": [
-      "options"
+      "variants"
     ],
     "query": "Show the page as an admin and as a regular member.",
     "expected_behavior": [
@@ -159,7 +159,7 @@
   },
   {
     "skills": [
-      "options"
+      "variants"
     ],
     "query": "I like option B of the header. More like that.",
     "expected_behavior": [
@@ -169,7 +169,7 @@
   },
   {
     "skills": [
-      "options",
+      "variants",
       "design"
     ],
     "query": "Show the empty, loading and full versions of the orders list.",
@@ -235,7 +235,7 @@
   {
     "skills": [
       "contribute",
-      "options"
+      "variants"
     ],
     "query": "Propose a denser version of the list on Sam's prototype.",
     "expected_behavior": [
