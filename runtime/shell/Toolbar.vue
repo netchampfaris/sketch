@@ -470,13 +470,64 @@ async function bringOut(a: Findable & { reveal?: RevealStep[] }, ms = 1500): Pro
 // Where a pin is drawn now (its element, else its stand-in), for a box whose element could not be brought out.
 const pinSpot = (id: string, a: { offset: Point; rect: Rect }): Point => pinAt(id, a.offset) ?? { x: a.rect.x + a.offset.x * a.rect.w, y: a.rect.y + a.offset.y * a.rect.h }
 // A pin on its element opens the box there; one sitting in for an element that has gone first opens the way to it.
-const onNotePin = (n: Note, x: number, y: number, found: boolean) => (found ? openEdit(n, x, y) : edit(n))
+const onNotePin = (n: Note, x: number, y: number, found: boolean) => hold(found && isOpen('note', n.id), () => (found ? openEdit(n, x, y) : edit(n)))
 // A marker of several notes behind one closed control opens the way to them, and each pin lands on its own element.
 async function openWay(n: Note) {
 	close()
 	await bringOut(n)
 }
-const onThreadPin = (t: Thread, x: number, y: number, found: boolean) => (found ? openThreadAt(t, x, y) : openFromList(t))
+const onThreadPin = (t: Thread, x: number, y: number, found: boolean) =>
+	hold(found && picksShown(t.anchor.picks) && isOpen('thread', t.id), () => (found ? openThreadAt(t, x, y) : openFromList(t)))
+
+// ---- Hover opens a pin's box ---------------------------------------------------------------
+// A pin's box (a note, a review's finding, a thread) opens once the pointer has rested on the pin for PEEK_MS, or the
+// keyboard lands on it, and closes UNPEEK_MS after the pointer has left both the pin and the box, so it can travel into
+// the box. A peeked box takes no focus, so whatever is being typed elsewhere goes on. It opens where the pin is and
+// never opens the way to it (a dialog, a Demo state): a click does that. A click on the pin, or a press in the box,
+// holds it open until a click elsewhere or Escape, as a click always did. A box held open, or a new note or comment
+// being written, is never replaced by a peek. Touch has no hover: the pins send no peek for it, and a tap opens the box.
+const PEEK_MS = 150
+const UNPEEK_MS = 200
+const peeking = ref(false)
+let peekTimer = 0
+let unpeekTimer = 0
+const isOpen = (kind: Editing['kind'], id: string) => draft.value?.editing?.kind === kind && draft.value.editing.id === id
+// `same`: the box open now is this pin's (the pointer came back to it from its box): it just stays.
+function peek(same: boolean, open: () => void) {
+	clearTimeout(unpeekTimer)
+	clearTimeout(peekTimer)
+	if (draft.value && (!peeking.value || same)) return
+	peekTimer = window.setTimeout(() => {
+		if (unmounted || (draft.value && !peeking.value)) return
+		open()
+		peeking.value = !!draft.value
+	}, PEEK_MS)
+}
+function unpeek() {
+	clearTimeout(peekTimer)
+	if (!peeking.value) return
+	clearTimeout(unpeekTimer)
+	unpeekTimer = window.setTimeout(() => peeking.value && close(), UNPEEK_MS)
+}
+// The pointer is in the peeked box: it stays.
+const stayPeek = () => clearTimeout(unpeekTimer)
+// A press in the peeked box holds it, as a click on its pin would.
+function holdPeek() {
+	clearTimeout(unpeekTimer)
+	peeking.value = false
+}
+// A click on a pin. The box it peeked stays, now held, and takes the focus; else the box opens as a click opened it.
+function hold(same: boolean, open: () => void) {
+	clearTimeout(peekTimer)
+	clearTimeout(unpeekTimer)
+	const was = peeking.value
+	peeking.value = false
+	if (!(was && same)) return open()
+	void nextTick(() => document.querySelector<HTMLTextAreaElement>('[data-note-popover] textarea, [data-comment-popover] textarea')?.focus())
+}
+watch(draft, (d) => !d && (peeking.value = false))
+const peekNote = (n: Note, x: number, y: number) => peek(isOpen('note', n.id), () => openEdit(n, x, y))
+const peekThread = (t: Thread, x: number, y: number) => peek(isOpen('thread', t.id), () => openThreadNow(t, x, y))
 
 function openThreadAt(t: Thread, x: number, y: number) {
 	if (!picksShown(t.anchor.picks)) return void showPicksThen(t, x, y)
@@ -851,6 +902,8 @@ onBeforeUnmount(() => {
 	clearTimeout(snapTimer)
 	clearTimeout(scrollTimer)
 	clearTimeout(confirmTimer)
+	clearTimeout(peekTimer)
+	clearTimeout(unpeekTimer)
 	post('tool', { mode: mode.value, active: false })
 	unmounted = true
 })
@@ -1329,9 +1382,20 @@ const panelBelow = computed(() => anchor.value.startsWith('top'))
 const panelStyle = computed(() => {
 	const b = barBox.value
 	const w = 320
-	const left = `${clamp((b.left + b.right) / 2 - w / 2, 8, Math.max(8, vw.value - w - 8))}px`
-	// Above the toolbar, or below it when the toolbar sits at the top.
-	return panelBelow.value ? { left, top: `${b.bottom + 8}px` } : { left, bottom: `${vh.value - b.top + 8}px` }
+	const x = clamp((b.left + b.right) / 2 - w / 2, 8, Math.max(8, vw.value - w - 8))
+	const left = `${x}px`
+	// As tall as the room it has, up to LIST_MAX, so a review's findings all show where they fit: a row hidden under the
+	// scroll made the toolbar's count look wrong.
+	const LIST_MAX = 640
+	const room = (edge: number) => `${Math.min(LIST_MAX, vh.value - edge - 12)}px`
+	// Below the toolbar when the toolbar sits at the top.
+	if (panelBelow.value) return { left, top: `${b.bottom + 8}px`, maxHeight: room(b.bottom + 8) }
+	// Above it, and above the Demo pill too where the two would meet (on a phone the pill rides just over the toolbar), so
+	// Demo stays in reach while the list is open.
+	let bottom = vh.value - b.top + 8
+	const pill = demo.stackH && x + w > vw.value - 12 - demo.pillW - 8 ? 12 + demo.stackH + 8 : 0
+	bottom = Math.max(bottom, pill)
+	return { left, bottom: `${bottom}px`, maxHeight: room(bottom) }
 })
 
 // Outside click closes it. A press in the page while a tool picks comes as a pick, which closes it too.
@@ -1389,7 +1453,7 @@ async function showReview(n: Note) {
 }
 function openReview(n: Note, x: number, y: number) {
 	listOpen.value = false
-	openEdit(n, x, y)
+	hold(isOpen('note', n.id), () => openEdit(n, x, y))
 }
 
 async function edit(n: Note) {
@@ -1448,7 +1512,7 @@ const draftReview = computed(() => {
 		>
 			<span :class="noter ? 'lucide-mouse-pointer-click' : 'lucide-message-circle'" class="size-4" aria-hidden="true" />
 			<!-- Tweaks stay applied with the toolbar closed; the dot says the page isn't as built. -->
-			<span v-if="tweakCount" class="absolute -right-1 size-2.5 rounded-full bg-surface-violet-7 ring-2 ring-surface-base" :class="unread ? '-bottom-1' : '-top-1'" aria-hidden="true" />
+			<span v-if="tweakCount" class="absolute -right-1 size-2.5 rounded-full bg-annotate ring-2 ring-surface-base" :class="unread ? '-bottom-1' : '-top-1'" aria-hidden="true" />
 			<!-- Unread comments: the dot on the door to them. -->
 			<span v-if="unread" class="absolute -right-1 -top-1 size-2.5 rounded-full bg-surface-blue-6 ring-2 ring-surface-base" role="img" aria-label="Unread comments" />
 		</button>
@@ -1458,9 +1522,16 @@ const draftReview = computed(() => {
 	<TweakLayer v-if="noter" :live="tweakLive" />
 
 	<template v-if="enabled">
-		<NotePins v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" :refs="noteRefs" @open="onNotePin" @way="openWay" />
-		<ReviewBoxes v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" @open="openReview" />
-		<CommentPins v-if="active && mode === 'comment' && !guest && !canvasOpen && !(phone && sheetOpen)" :route="key" @open="onThreadPin" @draft="reopenDraft" />
+		<NotePins v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" :refs="noteRefs" @open="onNotePin" @way="openWay" @peek="peekNote" @unpeek="unpeek" />
+		<ReviewBoxes v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" @open="openReview" @peek="peekNote" @unpeek="unpeek" />
+		<CommentPins
+			v-if="active && mode === 'comment' && !guest && !canvasOpen && !(phone && sheetOpen)"
+			:route="key"
+			@open="onThreadPin"
+			@draft="reopenDraft"
+			@peek="peekThread"
+			@unpeek="unpeek"
+		/>
 
 		<!-- The hover outline: one element that glides, fades out when picking ends. -->
 		<div
@@ -1539,6 +1610,11 @@ const draftReview = computed(() => {
 				:editing="!!draft.editing"
 				:review="draftReview"
 				:avoid="ready ? barBox : null"
+				:peek="peeking"
+				@pointerenter="stayPeek"
+				@pointerleave="unpeek"
+				@pointerdown="holdPeek"
+				@focusin="holdPeek"
 				@save="save"
 				@cancel="close"
 				@delete="remove"
@@ -1563,6 +1639,11 @@ const draftReview = computed(() => {
 				:thread="thread"
 				:avoid="ready ? barBox : null"
 				:panel="panelRect"
+				:peek="peeking"
+				@pointerenter="stayPeek"
+				@pointerleave="unpeek"
+				@pointerdown="holdPeek"
+				@focusin="holdPeek"
 				@created="onCreated"
 				@gone="close"
 				:menu-host="menuHost"
@@ -1595,7 +1676,7 @@ const draftReview = computed(() => {
 			<div
 				v-if="listOpen"
 				data-notes-panel
-				class="pointer-events-auto fixed z-[2147482995] flex max-h-96 w-80 flex-col rounded-5 bg-surface-elevation-2 shadow-lg ring-1 ring-outline-gray-2"
+				class="pointer-events-auto fixed z-[2147482995] flex w-80 flex-col rounded-5 bg-surface-elevation-2 shadow-lg ring-1 ring-outline-gray-2"
 				:style="panelStyle"
 			>
 				<div class="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -1621,13 +1702,13 @@ const draftReview = computed(() => {
 						>
 							<span
 								class="relative mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
-								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-annotate'"
 							>
 								{{ noteNumber(row.note) }}
 								<span
 									v-if="isReview(row.note)"
 									class="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full ring-2 ring-[color:var(--surface-elevation-2)]"
-									:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+									:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-annotate'"
 									aria-hidden="true"
 								>
 									<span class="lucide-sparkles size-2.5" />

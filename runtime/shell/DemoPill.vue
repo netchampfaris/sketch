@@ -99,11 +99,12 @@ const lift = computed(() => {
 watch(lift, () => nextTick(pillBox.update), { flush: 'post' })
 const shown = computed(() => count.value > 0 && !canvas.open)
 watch(
-	[height, shown, lift],
+	[height, shown, lift, pillW],
 	([h, on, bar]) => {
 		// Under the canvas the pill is hidden, as the frame's was covered: what floats keeps the room it had.
 		if (canvas.open) return
 		demo.stackH = on && h ? h + bar : 0
+		demo.pillW = on ? pillW.value : 0
 		if (demo.stackH) document.documentElement.style.setProperty('--sketch-variants-h', `${demo.stackH}px`)
 		else document.documentElement.style.removeProperty('--sketch-variants-h')
 	},

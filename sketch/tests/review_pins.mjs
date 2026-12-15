@@ -114,15 +114,15 @@ try {
 	// ---- A row hovered deepens its box ----------------------------------------------------------------------------
 	await row(page, 'Cards repeat').hover()
 	await sleep(300)
-	answer.hovered = (await boxes(page, frame))['Review 1']?.strong ?? null
+	answer.hovered = (await boxes(page, frame))['Review finding 1']?.strong ?? null
 	await page.mouse.move(5, 5)
 
 	// ---- The dialog's finding: its box on the Invite button, then on the footer once its row opens the dialog --------
-	answer.beforeDialog = (await boxes(page, frame))['Review 3'] ?? null
+	answer.beforeDialog = (await boxes(page, frame))['Review finding 3'] ?? null
 	await row(page, 'Send invites').click()
 	await frame.getByText('Add people').waitFor({ timeout: 8000 })
 	await sleep(1200)
-	answer.inDialog = (await boxes(page, frame))['Review 3'] ?? null
+	answer.inDialog = (await boxes(page, frame))['Review finding 3'] ?? null
 	answer.dialogRows = await rows(page).catch(() => [])
 	await shot(page, 'dialog-desktop-light')
 	await frame.getByRole('button', { name: 'Cancel' }).click()
@@ -135,7 +135,7 @@ try {
 	await row(page, 'Seats').click()
 	await frame.getByText('Seats: 12 of 20 used').waitFor({ timeout: 8000 }).catch(() => {})
 	await sleep(1200)
-	answer.inState = (await boxes(page, frame))['Review 4'] ?? null
+	answer.inState = (await boxes(page, frame))['Review finding 4'] ?? null
 	await saved(page)
 	answer.readBack = (await mcp('get_annotations', { prototype: slug })).notes
 		?.filter((n) => n.source === 'review')
@@ -164,6 +164,49 @@ try {
 	await page.reload({ waitUntil: 'load' })
 	await page.frames().find((x) => x.url().includes('frame=1'))?.getByText('Team members').waitFor({ timeout: BOOT_MS })
 	answer.reopened = await listShown(page, 3000)
+
+	// ---- Hover opens a pin's box: the person's own note, then a review's finding -------------------------------------
+	const live = page.frames().find((x) => x.url().includes('frame=1'))
+	const notePop = page.locator('[data-note-popover]')
+	const typingHere = () => page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA')
+	await page.keyboard.press('n')
+	await live.getByText('Everyone who can open this workspace.').click()
+	await notePop.locator('textarea').fill('Make the intro shorter')
+	await page.keyboard.press('Enter')
+	await notePop.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {})
+	await page.keyboard.press('Escape')
+	await page.mouse.move(640, 700)
+	await sleep(400)
+	const ownPin = page.locator('button[data-annotate-pin][aria-label$=": Make the intro shorter"]')
+	await ownPin.hover()
+	answer.ownPeekEarly = await notePop.isVisible()
+	await sleep(400)
+	answer.ownPeek = { open: await notePop.isVisible(), words: await notePop.locator('textarea').inputValue().catch(() => ''), focused: await typingHere() }
+	await shot(page, 'note-hover-desktop-light')
+	await page.mouse.move(640, 700)
+	await sleep(500)
+	answer.ownPeekClosed = !(await notePop.isVisible())
+
+	const reviewPin = page.locator('[data-review-chip]').nth(1)
+	answer.restingPin = { label: await reviewPin.getAttribute('aria-label'), text: (await reviewPin.innerText()).trim() }
+	await reviewPin.hover()
+	await sleep(400)
+	answer.reviewPeek = { open: await notePop.isVisible(), text: (await reviewPin.innerText()).trim(), says: (await notePop.innerText().catch(() => '')).replace(/\s+/g, ' ') }
+	await shot(page, 'review-pin-hover-desktop-light')
+	// Into the box: it stays.
+	const pop = await notePop.boundingBox()
+	await page.mouse.move(pop.x + pop.width / 2, pop.y + 20, { steps: 4 })
+	await sleep(500)
+	answer.peekStaysInBox = await notePop.isVisible()
+	await page.mouse.move(640, 700)
+	await sleep(500)
+	answer.reviewPeekClosed = !(await notePop.isVisible())
+	// A click holds it open after the pointer leaves.
+	await reviewPin.click()
+	await page.mouse.move(640, 700)
+	await sleep(500)
+	answer.clickHolds = await notePop.isVisible()
+	await page.keyboard.press('Escape')
 	await context.close()
 
 	// ---- Evidence: phone width, and dark -----------------------------------------------------------------------------

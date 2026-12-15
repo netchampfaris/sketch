@@ -15,6 +15,8 @@ const props = defineProps<{
 	avoid: { left: number; right: number; top: number; bottom: number } | null
 	// A review's finding: it reads, and the person keeps it (closes) or deletes it. Nothing to type.
 	review?: { title: string; fix: string }
+	// Opened by hovering its pin: it takes no focus, so typing elsewhere goes on. A click on the pin holds it and focuses it.
+	peek?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [text: string]; save: []; cancel: []; delete: [] }>()
 
@@ -49,6 +51,7 @@ const pos = computed(() => {
 onMounted(async () => {
 	await nextTick()
 	if (root.value) height.value = root.value.offsetHeight
+	if (props.peek) return
 	const ta = root.value?.querySelector('textarea')
 	ta?.focus()
 	ta?.setSelectionRange(ta.value.length, ta.value.length)

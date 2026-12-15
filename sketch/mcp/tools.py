@@ -767,7 +767,9 @@ def show_of(reveal: dict | None) -> dict | None:
 		return None
 
 	click = {k: v.strip() for k, v in (reveal.get("click") or {}).items() if v.strip()}
-	show = {"demo_state": reveal.get("demo_state"), "option": reveal.get("option"), "click": click}
+	dialog = reveal.get("dialog")
+	dialog = dialog.strip() if isinstance(dialog, str) else ""
+	show = {"demo_state": reveal.get("demo_state"), "option": reveal.get("option"), "click": click, "dialog": dialog}
 	return {k: v for k, v in show.items() if v} or None
 
 
@@ -1405,6 +1407,11 @@ def build_tools() -> dict[str, Tool]:
 												"type": "object",
 												"description": "The control that opens the dialog, popover, tab or section the area is in, by selector or its words.",
 												"properties": {"selector": SELECTOR, "text": WORDS},
+											},
+											"dialog": {
+												"type": "string",
+												"maxLength": 80,
+												"description": "The title of the dialog `click` opens, as shown on it, so the notes list can say where the area is before the dialog is opened.",
 											},
 										},
 									},

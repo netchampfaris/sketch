@@ -17,7 +17,14 @@ import { clearHover, pinHover } from './pinHover'
 
 const props = defineProps<{ route: string }>()
 // `found`: the pin is on its own element, so the thread opens there; else the toolbar finds the element first.
-const emit = defineEmits<{ open: [thread: Thread, x: number, y: number, found: boolean]; draft: [id: string, x: number, y: number] }>()
+// `peek`: the pointer rests on the pin, or the keyboard lands on it; the toolbar opens its thread after a moment, and
+// `unpeek` lets it close again.
+const emit = defineEmits<{
+	open: [thread: Thread, x: number, y: number, found: boolean]
+	draft: [id: string, x: number, y: number]
+	peek: [thread: Thread, x: number, y: number]
+	unpeek: []
+}>()
 
 // Pins follow the panel's filter, so a search narrows the page as well.
 // Threads on canvas tiles have their pins on the canvas.
@@ -67,8 +74,17 @@ const heldPos = computed(() => {
 })
 
 const shown = computed(() => visible.value.filter((t) => pos.value[t.id]))
-function enter(t: Thread) {
+// A mouse only: touch has no hover, a tap opens the thread as a click.
+function enter(t: Thread, e?: PointerEvent) {
+	if (e && e.pointerType !== 'mouse') return
 	pinHover.value = rects[idOf(t)] ? { id: idOf(t), box: t.anchor.box } : null
+	const p = pos.value[t.id]
+	if (p) emit('peek', t, p.x, p.y)
+}
+function leave(e?: PointerEvent) {
+	if (e && e.pointerType !== 'mouse') return
+	clearHover()
+	emit('unpeek')
 }
 function click(t: Thread, e: MouseEvent) {
 	const p = pos.value[t.id]
@@ -97,8 +113,10 @@ const label = (t: Thread) => `Comment from ${t.name}${t.replies.length ? `, ${t.
 			:class="[openThread === t.id ? 'z-[2147482997] scale-[1.15] motion-reduce:scale-100' : 'z-[2147482995] hover:scale-110 motion-reduce:hover:scale-100', (pos[t.id]?.found === false || !picksShown(t.anchor.picks)) && 'opacity-50', t.resolved && 'opacity-60']"
 			:style="{ left: `${pos[t.id].x}px`, top: `${pos[t.id].y}px` }"
 			@mousedown.prevent
-			@mouseenter="enter(t)"
-			@mouseleave="clearHover"
+			@pointerenter="enter(t, $event)"
+			@pointerleave="leave($event)"
+			@focus="enter(t)"
+			@blur="leave()"
 			@click.stop="click(t, $event)"
 		>
 			<!-- The note pin's shape, so the tip is the spot and the words beside it stay readable; the avatar sits in it.

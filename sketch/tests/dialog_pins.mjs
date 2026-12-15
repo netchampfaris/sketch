@@ -421,7 +421,7 @@ try {
 
 		// Copy prompt sends every note: each marker turns gray with its pins.
 		const piles = () =>
-			page.locator('button[data-annotate-pile]').evaluateAll((bs) => bs.map((b) => (b.classList.contains('bg-surface-gray-6') ? 'gray' : b.classList.contains('bg-surface-violet-7') ? 'violet' : '?')))
+			page.locator('button[data-annotate-pile]').evaluateAll((bs) => bs.map((b) => (b.classList.contains('bg-surface-gray-6') ? 'gray' : b.classList.contains('bg-annotate') ? 'indigo' : '?')))
 		await tool()
 		answer.pilesBefore = await piles()
 		await bar.getByRole('button', { name: 'Copy prompt' }).click()

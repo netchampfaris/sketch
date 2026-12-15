@@ -55,7 +55,10 @@ export function reviewWhere(n: Note): string {
 	if (off.length) return off[0].say
 	if (!b) return ''
 	if (b.kind === 'trigger') {
-		if (n.inside) return `Inside “${n.inside}” dialog`
+		// Named by where it is: the dialog's title, as the page read it when it was open, else as the agent named it. Only
+		// a container with no name is named by the control that opens it.
+		const dialog = n.inside || n.show?.dialog
+		if (dialog) return `Inside “${dialog}” dialog`
 		return b.way[b.way.length - 1]?.kind === 'tab' ? `In the “${b.text}” tab` : `Opens from “${b.text}”`
 	}
 	return b.kind === 'around' ? 'Around here' : 'Not placed'

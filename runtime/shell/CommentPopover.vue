@@ -49,6 +49,8 @@ const props = defineProps<{
 	// Where this box's own menus open. The canvas draws its overlays in a layer below the box, so a menu opened from the
 	// box would sit behind it; this layer is above it.
 	menuHost?: HTMLElement | null
+	// Opened by hovering its pin: it takes no focus, so typing elsewhere goes on. A click on the pin holds it and focuses it.
+	peek?: boolean
 }>()
 const emit = defineEmits<{
 	'update:modelValue': [text: string]
@@ -103,6 +105,7 @@ const pos = computed(() => {
 onMounted(async () => {
 	side.value = choose()
 	await nextTick()
+	if (props.peek) return
 	const ta = root.value?.querySelector('textarea')
 	ta?.focus()
 	ta?.setSelectionRange(ta.value.length, ta.value.length)

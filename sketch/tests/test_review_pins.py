@@ -117,7 +117,7 @@ REVIEW = [
 		SEND,
 		"Say how many invites will go out",
 		text="Send invites",
-		reveal={"click": {"text": "Invite teammates"}},
+		reveal={"click": {"text": "Invite teammates"}, "dialog": "Add people"},
 	),
 	finding(
 		SEATS,
@@ -183,7 +183,7 @@ class TestReviewPins(IntegrationTestCase):
 		return json.dumps(self.answer, indent=1)[:8000]
 
 	def box(self, n: int) -> dict:
-		return self.answer["boxes"].get(f"Review {n}") or {}
+		return self.answer["boxes"].get(f"Review finding {n}") or {}
 
 	def test_no_page_errors(self):
 		self.assertEqual(self.answer["errors"], [], self.say())
@@ -195,7 +195,7 @@ class TestReviewPins(IntegrationTestCase):
 			[
 				f"1 | {CARDS} | Fix: Show each person's role on their card",
 				f"2 | {EXPORT} | Fix: Make Export list a ghost button",
-				f"3 | {SEND} | Fix: Say how many invites will go out | Opens from “Invite teammates”",
+				f"3 | {SEND} | Fix: Say how many invites will go out | Inside “Add people” dialog",
 				f"4 | {SEATS} | Fix: Draw seats used as a bar | When Plan is “Pro”",
 				f"5 | {EDIT} | Fix: Name the person in each Edit button | Around here",
 				f"6 | {BACK} | Fix: Add a Back link to the header | Not placed",
@@ -206,7 +206,9 @@ class TestReviewPins(IntegrationTestCase):
 	def test_findings_are_boxes_and_never_pins(self):
 		self.assertEqual(self.answer["pins"], 0, self.say())
 		self.assertEqual(
-			sorted(self.answer["boxes"]), ["Review 1", "Review 2", "Review 3", "Review 5"], self.say()
+			sorted(self.answer["boxes"]),
+			["Review finding 1", "Review finding 2", "Review finding 3", "Review finding 5"],
+			self.say(),
 		)
 
 	def test_a_box_spans_every_element_its_selectors_find_plus_4px(self):
@@ -274,7 +276,29 @@ class TestReviewPins(IntegrationTestCase):
 			],
 			self.say(),
 		)
-		self.assertEqual(self.answer["liveBoxes"], ["Review 1", "Review 2"], self.say())
+		self.assertEqual(self.answer["liveBoxes"], ["Review finding 1", "Review finding 2"], self.say())
 
 	def test_a_reload_does_not_open_the_list_again(self):
 		self.assertFalse(self.answer["reopened"], self.say())
+
+	def test_a_resting_review_pin_shows_a_sparkle_and_says_its_number(self):
+		self.assertEqual(
+			self.answer["restingPin"],
+			{"label": "Review finding 2: Live: Export reads as primary", "text": ""},
+			self.say(),
+		)
+
+	def test_hovering_a_pin_opens_its_box_without_taking_the_focus(self):
+		self.assertFalse(self.answer["ownPeekEarly"], self.say())
+		self.assertEqual(
+			self.answer["ownPeek"], {"open": True, "words": "Make the intro shorter", "focused": False}, self.say()
+		)
+		self.assertTrue(self.answer["ownPeekClosed"], self.say())
+
+	def test_hovering_a_review_pin_shows_its_number_and_opens_it(self):
+		peek = self.answer["reviewPeek"]
+		self.assertEqual((peek["open"], peek["text"]), (True, "2"), self.say())
+		self.assertIn("Live: Export reads as primary", peek["says"], self.say())
+		self.assertTrue(self.answer["peekStaysInBox"], self.say())
+		self.assertTrue(self.answer["reviewPeekClosed"], self.say())
+		self.assertTrue(self.answer["clickHolds"], self.say())

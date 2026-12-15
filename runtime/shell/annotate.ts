@@ -39,7 +39,7 @@ export type Note = {
   createdAt: number
   // A finding an agent's review pinned (sketch/mcp/tools.py add_notes): `note` is its title, `fix` the change it
   // proposes, `find` the selectors and words the agent named its area by, `show` what must be on screen first (a Demo
-  // state or option, a control to click). Its element fields stay empty: the page draws a box around what it finds
+  // state or option, a control to click, and the title of the dialog that control opens). Its element fields stay empty: the page draws a box around what it finds
   // (review.ts). How that went is saved for the agent: `placed` with `placed_on` (the first element's tag and words) and
   // `inside` (the dialog it sits in), or false with `reason` and, when the box went around the nearest container,
   // `around_on`. `shown`: the notes list has opened on it once.
@@ -47,7 +47,7 @@ export type Note = {
   title?: string
   fix?: string
   find?: { selectors?: string[]; texts?: string[] }
-  show?: { demo_state?: { name: string; value: string }; option?: { set: string; option: string }; click?: { selector?: string; text?: string } }
+  show?: { demo_state?: { name: string; value: string }; option?: { set: string; option: string }; click?: { selector?: string; text?: string }; dialog?: string }
   placed?: boolean
   placed_on?: { tag: string; text: string }
   around_on?: { tag: string; text: string }

@@ -114,11 +114,12 @@ class TestAddNotes(IntegrationTestCase):
 			"demo_state": {"name": "Members", "value": "None"},
 			"option": {"set": "Header", "option": "Compact"},
 			"click": {"text": "Invite", "selector": " "},
+			"dialog": " Add people ",
 		}
 		self.add([finding(selector=["#a", " ", "#b"], text=["One", "Two"], reveal=reveal)])
 		note = self.stored()[-1]
 		self.assertEqual(note["find"], {"selectors": ["#a", "#b"], "texts": ["One", "Two"]})
-		self.assertEqual(note["show"], {**reveal, "click": {"text": "Invite"}})
+		self.assertEqual(note["show"], {**reveal, "click": {"text": "Invite"}, "dialog": "Add people"})
 
 	def test_a_new_review_replaces_the_last_reviews_notes_only(self):
 		self.add([finding(title="Old one"), finding(title="Old two")])
