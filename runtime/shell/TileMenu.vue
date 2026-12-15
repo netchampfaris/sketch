@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The live tile's ⋯ menu, drawn by the shell. The frame's ⋯ (runtime/variants/Tile.vue) only says where it is (`tile:menu`); the menu opens there with the items and copy the tile had:
-// Make default and Keep only this for the owner, Open page for everyone, States on a set's option, Delete variant on
+// Make default and Keep only this for the owner, States on a set's option, Delete variant on
 // any option of a set with another for the owner and on an editor's own (deleting.ts). Keep only this and Delete
-// variant ask first (ConfirmVariantDialog.vue). A state tile of a component only opens its page.
+// variant ask first (ConfirmVariantDialog.vue). Open page is not here: it is its own button beside the ⋯ (Tile.vue), so a
+// tile that is not a set's option has no ⋯ at all.
 //
 // The frame may post `tile:menu` whenever it likes, so the menu could open under a pointer that was aiming at the page.
 // An item acts only on a press that began on it, at least 300 ms after the menu opened (FrameAnchor.vue), so a press
@@ -84,7 +85,6 @@ const items = computed(() => {
 		...(set && owner && !t.isDefault
 			? [{ label: 'Make default', icon: 'lucide-star', onClick: guarded('Make default', () => act(() => makeDefault({ name: t.setName, file: t.setFile, was: wasOf(t) }, option, t.id), makeFailure)) }]
 			: []),
-		{ label: 'Open page', icon: 'lucide-arrow-up-right', onClick: guarded('Open page', () => post('tile:open', { tileId: t.id })) },
 		...(kind === 'set' && option ? [{ label: 'States', icon: 'lucide-layers', onClick: guarded('States', () => post('tile:states', { tileId: t.id })) }] : []),
 		...(mayKeep(t) ? [{ label: 'Keep only this', icon: 'lucide-check', onClick: guarded('Keep only this', () => askKeep(t.id)) }] : []),
 		...(mayDelete(t) ? [{ label: 'Delete variant', icon: 'lucide-trash-2', onClick: guarded('Delete variant', () => askDelete(t.id)) }] : []),

@@ -204,5 +204,5 @@ class TestKeepOnlyOnTheCanvas(IntegrationTestCase):
 		self.assertEqual(r["source"], HOME, self.say())
 
 	def test_an_editor_is_not_offered_it(self):
-		self.assertIn("Open page", self.answer["editorMenu"], self.say())
+		self.assertIn("States", self.answer["editorMenu"], self.say())
 		self.assertNotIn("Keep only this", self.answer["editorMenu"], self.say())
