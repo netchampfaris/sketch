@@ -2,7 +2,6 @@
 // JSON (sketch/viewer.py shell_payload) once, and the page names from what the frame reported: the shell never
 // holds the tree.
 import type { Router } from 'vue-router'
-import type { LikeState } from '../shared/likes'
 import { titleOfRoute } from './canvas'
 
 // The shape the server stores in `Sketch Prototype.annotations`. Lists are kept loose here:
@@ -28,9 +27,6 @@ export const host = {
   openCount: 0,
   // A memory router of the frame's pages, for their names (Shell.vue).
   router: null as Router | null,
-  // The heart's state, reactive, or null when this reader gets no heart (Shell.vue). `ownLikes`: the owner's, count only.
-  likes: null as LikeState | null,
-  ownLikes: false,
 }
 
 export const isOwner = () => host.role === 'owner'

@@ -4,7 +4,7 @@
 // Everything that acts as the reader, or shows a person's data, is drawn here, on Sketch's origin, over the
 // frame, and every write goes over the session (api.ts). The shell never scrolls; the frame's rects are the
 // shell's coordinates.
-import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { FrappeUIProvider, toast } from 'frappe-ui'
 import { fromFrame, read, type FromFrame, type Theme } from '../shared/protocol'
@@ -51,10 +51,6 @@ const toolbar = noter || !!boot.me || boot.sign_in
 if (toolbar) {
 	initApi(boot.name, boot.csrf_token)
 	Object.assign(host, { name: boot.name, title: (boot.title ?? '').trim(), role, me: boot.me?.username ?? '', openCount: Number(boot.comments_open) || 0 })
-	if (boot.likes) {
-		host.likes = reactive({ liked: boot.likes.liked, like_count: boot.likes.like_count })
-		host.ownLikes = boot.likes.own
-	}
 	initBadges(boot.badges, !!boot.me)
 	if (noter) {
 		restoreNotes(boot.annotations, boot.annotations_epoch)

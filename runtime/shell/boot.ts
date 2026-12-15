@@ -10,8 +10,6 @@ export type ShellBoot = {
 	me: Person | null
 	is_public: boolean
 	sign_in: boolean
-	// The heart (sketch/likes.py state): on a public Prototype for everyone, and always for its owner. Null hides it.
-	likes: { like_count: number; liked: boolean; own: boolean } | null
 	comments_open: number
 	badges: unknown
 	annotations: unknown

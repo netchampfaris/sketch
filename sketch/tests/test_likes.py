@@ -218,12 +218,13 @@ class TestWhoSeesTheCount(LikesCase):
 
 		self.assertEqual(self.heart(self.lia), {"like_count": 2, "liked": True, "own": False})
 
-	def test_the_viewer_boot_carries_the_heart(self):
+	def test_the_viewer_carries_no_heart(self):
+		# The heart lives on feed cards only: the prototype's own page stays free of it.
 		with set_user(self.lia):
 			renderer = SketchViewerRenderer(path=f"u/d2tlkowen/{self.doc.slug}")
 			self.assertTrue(renderer.can_render())
 			payload = renderer.shell_payload()
-		self.assertEqual(payload["likes"], {"like_count": 2, "liked": True, "own": False})
+		self.assertNotIn("likes", payload)
 
 	def test_the_feed_row_carries_the_heart(self):
 		with set_user(self.lia):
