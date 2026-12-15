@@ -18,7 +18,7 @@
 <div>
     <picture>
         <source media="(prefers-color-scheme: dark)" srcset=".github/images/hero-dark.webp">
-        <img width="1402" alt="Frappe Sketch: the public feed of prototypes" src=".github/images/hero-light.webp">
+        <img width="1402" alt="Three prototypes made in Sketch: a deals board, a help desk and a mail inbox" src=".github/images/hero-light.webp">
     </picture>
 </div>
 
@@ -40,8 +40,8 @@ Real frappe-ui components and tokens, rendered in the browser and reloaded on ev
 
 <div align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/live-dark.webp">
-    <img alt="A live prototype of a sales pipeline" src=".github/images/live-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/live-dark.webp">
+    <img alt="A live prototype of a sales pipeline" src="sketch/public/images/features/live-light.webp">
 </picture>
 </div>
 
@@ -52,8 +52,8 @@ Ask for several options of one component, branch more from the one you like, and
 
 <div align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/canvas-dark.webp">
-    <img alt="A tree of deal card options on the canvas, with Compact and Owner first branching into more options" src=".github/images/canvas-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/canvas-dark.webp">
+    <img alt="A tree of deal card options on the canvas, with Compact and Owner first branching into more options" src="sketch/public/images/features/canvas-light.webp">
 </picture>
 </div>
 
@@ -64,8 +64,20 @@ Your agent draws a component's Loading, Empty and Error states side by side on t
 
 <div align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/states-dark.webp">
-    <img alt="A component's Default, Loading, Empty and Error states side by side on the canvas" src=".github/images/states-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/states-dark.webp">
+    <img alt="A component's Default, Loading, Empty and Error states side by side on the canvas" src="sketch/public/images/features/states-light.webp">
+</picture>
+</div>
+
+<br>
+
+**Personas**<br>
+Ask for each person who uses your app — an admin, an agent, a customer — and switch between their views from the Demo pill.
+
+<div align="center">
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/personas-dark.webp">
+    <img alt="The Demo pill open on a help desk, with its Role row switching the page between an agent and a customer" src="sketch/public/images/features/personas-light.webp">
 </picture>
 </div>
 
@@ -76,8 +88,8 @@ Pin a comment anywhere on the live page, reply, @mention people and resolve the 
 
 <div align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/comments-dark.webp">
-    <img alt="Comment pins and an open thread on a prototype" src=".github/images/comments-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/comments-dark.webp">
+    <img alt="Comment pins and an open thread on a prototype" src="sketch/public/images/features/comments-light.webp">
 </picture>
 </div>
 
@@ -88,12 +100,12 @@ Leave notes on elements for your agent, or select one with the Tweak tool and ch
 
 <p align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/notes-dark.webp">
-    <img width="49%" alt="Note mode: three note pins on a deal board, one open with text for the agent" src=".github/images/notes-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/notes-dark.webp">
+    <img width="49%" alt="Note mode: three note pins on a deal board, one open with text for the agent" src="sketch/public/images/features/notes-light.webp">
 </picture>
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/tweak-dark.webp">
-    <img width="49%" alt="The Tweak tool: a deal card selected with its padding, fill and border changed" src=".github/images/tweak-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/tweak-dark.webp">
+    <img width="49%" alt="The Tweak tool: a deal card selected with its padding, fill and border changed" src="sketch/public/images/features/tweak-light.webp">
 </picture>
 </p>
 
@@ -104,8 +116,8 @@ Invite editors by GitHub username, or turn on a public link that anyone can open
 
 <div align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/share-dark.webp">
-    <img alt="The Share dialog" src=".github/images/share-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/share-dark.webp">
+    <img alt="The Share dialog" src="sketch/public/images/features/share-light.webp">
 </picture>
 </div>
 
@@ -116,8 +128,8 @@ Every commit keeps the prompt that produced it. Restore any earlier version; a r
 
 <div align="center">
 <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/history-dark.webp">
-    <img alt="The version history dialog" src=".github/images/history-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="sketch/public/images/features/history-dark.webp">
+    <img alt="The version history dialog" src="sketch/public/images/features/history-light.webp">
 </picture>
 </div>
 
@@ -136,7 +148,7 @@ Start a prototype by answering four short questions, or just describe it. Sketch
 <br>
 
 **Public feed**<br>
-Browse every public prototype on the site, newest first, each with a preview picture, as in the screenshot at the top.
+Browse every public prototype on the site, newest first, each with a preview picture.
 
 <br>
 
@@ -189,6 +201,49 @@ Copy your token from Settings. For other agents, the setup prompt in Settings ca
 There is no cap on MCP calls: read, write and check as often as you need. The hosted `check` runs one at a time per account, and each prototype has size limits on files and total size.
 
 claude.ai custom connectors cannot work yet. The dialog takes a URL only and sends no `Authorization` header.
+
+### Set up locally with your agent
+
+Paste this prompt into Claude Code, Codex, Cursor or any coding agent, and it sets up Sketch on your machine and connects itself to it.
+
+```text
+Set up Frappe Sketch (https://github.com/netchampfaris/sketch) on this machine for local use,
+then connect yourself to it over MCP. Run each step, check it worked, and stop and tell me if one fails.
+
+1. Prerequisites. Sketch needs Frappe 17, which runs on Python 3.14, Node 24 or later with Yarn 1,
+   MariaDB and Redis. Install whatever is missing, following the Frappe install guide for this OS:
+   https://docs.frappe.io/framework/user/en/installation
+   Install the bench CLI (`pipx install frappe-bench`). Ask me for the MariaDB root password if you need it.
+2. Make a bench on Frappe 17 (the develop branch) and step into it:
+     bench init sketch-bench --frappe-branch develop --python python3.14
+     cd sketch-bench
+3. Get the app. This installs its packages and runs `yarn build`, which builds the Sketch app and
+   one Runtime per frappe-ui version in runtime/versions (runtime/build-all.sh):
+     bench get-app https://github.com/netchampfaris/sketch --branch main
+   If the build step failed, fix the cause and run `bench build --app sketch`.
+4. Make a site and install Sketch on it:
+     bench new-site sketch.localhost --admin-password admin
+     bench --site sketch.localhost install-app sketch
+     bench use sketch.localhost
+5. Make me a user:
+     bench --site sketch.localhost add-user <my email> --first-name <my name> --password <a password> --add-role "Sketch User"
+6. Start it with `bench start` and leave it running. Sketch is at http://sketch.localhost:8000
+   (if that name does not resolve, run `bench --site sketch.localhost add-to-hosts`).
+7. Sign me in. Sketch's /login offers GitHub only, and GitHub sign-in stays off until a GitHub OAuth app
+   is set up (see Self-hosting), so open it signed in from the bench:
+     bench --site sketch.localhost browse --user <my email>
+   Ask me to open Settings > Agents and paste you my token. Then add Sketch as an MCP server named "sketch",
+   over streamable HTTP, at http://sketch.localhost:8000/mcp, with the header `Authorization: Bearer <token>`.
+   In Claude Code that is:
+     claude mcp add --transport http --scope user sketch http://sketch.localhost:8000/mcp --header "Authorization: Bearer <token>"
+   For any other client, merge the entry into its own MCP config without overwriting it.
+8. Restart if your client reads its config only at start, call the Sketch tool that lists my prototypes,
+   and tell me what it returned.
+
+Optional: the hosted `check` tool and gallery previews need checkd, a small Node service on 127.0.0.1:8010
+that drives a browser. From apps/sketch/checkd: `npm ci`, `npx playwright install chromium`, `node checkd.mjs`.
+Skip it if you can open pages in my browser.
+```
 
 ### Self-hosting
 
