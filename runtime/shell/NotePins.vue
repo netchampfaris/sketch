@@ -4,13 +4,15 @@
 // A pin whose element has gone (its popover, section, tab or dialog closed) waits on the deepest control on the way
 // to it that is still on the page (frame.ts nearOf), and follows that: alone, as its own faded pin; with others behind
 // the same control, as one violet "N notes" marker, which opens the way so each pin lands on its own element. A pin
-// with no way to its element is gone: no pin, and the notes list says so. While a dialog is open, a pin or marker
+// with no way to its element is gone: no pin, and the notes list says so. A review's finding has no pin: it names an
+// area, drawn as a box (ReviewBoxes.vue), but keeps its number here. While a dialog is open, a pin or marker
 // whose element sits behind it waits, hidden, until it closes. Sent notes turn gray.
 import { computed, onBeforeUnmount, reactive } from 'vue'
 import { useWindowSize } from '@vueuse/core'
 import { notes, type Note } from './annotate'
 import { behind, nearRects, rects, targetOf, track, type Target } from './frame'
 import { clearHover, pinHover } from './pinHover'
+import { isReview } from './review'
 
 const props = defineProps<{ route: string; selected?: string; refs: Map<string, string[]> }>()
 // `found`: the pin is on its own element, so the box opens there; else the toolbar finds the element first. `way`: a
@@ -20,7 +22,8 @@ const emit = defineEmits<{ open: [note: Note, x: number, y: number, found: boole
 // Notes on canvas tiles have their pins on the canvas.
 const visible = computed(() => notes.value.filter((n) => n.route === props.route && !n.tile))
 const idOf = (n: Note) => `note:${n.id}`
-onBeforeUnmount(track(() => Object.fromEntries(visible.value.map((n): [string, Target] => [idOf(n), targetOf(n, props.refs.get(n.id)?.[0])]))))
+const pinned = computed(() => visible.value.filter((n) => !isReview(n)))
+onBeforeUnmount(track(() => Object.fromEntries(pinned.value.map((n): [string, Target] => [idOf(n), targetOf(n, props.refs.get(n.id)?.[0])]))))
 onBeforeUnmount(clearHover)
 
 // Numbered by position among this page's notes, never stored: deleting one renumbers the rest.
@@ -35,7 +38,7 @@ const EDGE = 4
 const placed = computed(() => {
 	const pos: Record<string, Pos> = {}
 	const piles = new Map<string, Pile>()
-	for (const n of visible.value) {
+	for (const n of pinned.value) {
 		if (behind.has(idOf(n))) continue
 		const r = rects[idOf(n)]
 		if (r) {

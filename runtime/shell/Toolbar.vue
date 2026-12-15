@@ -54,11 +54,13 @@ import type { BoxInfo, ComponentInfo, ElInfo, Pick, Rect, Redline, RevealStep } 
 import type { DemoPick } from '../shared/picks'
 import CommentPins from './CommentPins.vue'
 import NotePins from './NotePins.vue'
+import ReviewBoxes from './ReviewBoxes.vue'
 import TweakLayer from './TweakLayer.vue'
 import { buildTweakPrompt, findRow, highlight, inspect, removeTweak, resetAll, routeOfRow, tweakCount, tweakItems } from './tweaks'
 import { findRect, isGone, labels, onFrame, onGone, onRefsGone, page, pinAt, post, rects, resolveRects, seekOf, track, type Findable, type Target } from './frame'
-import { demo } from './demo'
-import { pinHover } from './pinHover'
+import { choose, demo } from './demo'
+import { clearHover, pinHover } from './pinHover'
+import { canGo, isHere, isReview, markShown, offChoices, reviewBoxes, reviewFocus, reviewWhere, startReview, unseen } from './review'
 import { saveState } from './notes'
 import { applyPicks, canvas, picksShown, pointOf, revealTile, showView, type TileAt } from './canvas'
 import { hasUnreadThreads } from './badges'
@@ -241,7 +243,7 @@ const notesOn = (n: Note): El[] => elsOf(n, noteRefs.get(n.id))
 
 function openEdit(n: Note, x: number, y: number) {
 	text.value = n.note
-	draft.value = { x, y, els: notesOn(n), box: n.box, editing: { kind: 'note', id: n.id }, component: n.component || n.element.split(/[.\s]/)[0], extra: n.extras?.length ?? 0 }
+	draft.value = { x, y, els: isReview(n) ? [] : notesOn(n), box: n.box, editing: { kind: 'note', id: n.id }, component: n.component || n.element.split(/[.\s]/)[0], extra: n.extras?.length ?? 0 }
 	draftKey.value++
 }
 
@@ -335,6 +337,14 @@ function judged(layer: string, ok: boolean) {
 	})
 }
 onBeforeUnmount(onFrame('opener', (d) => judged(d.layer, d.ok)))
+// A review's finding seen on its page keeps its way back as a picked note does, waiting on a dialog's opener the same way.
+if (noter)
+	onBeforeUnmount(
+		startReview(key, (id, reveal) => {
+			awaitOpeners(id, reveal)
+			return savedWay(reveal)
+		}),
+	)
 // A frame that goes, or loads again, never says: what waits on it is not kept.
 const dropWaiting = () => [...waiting.keys()].forEach((l) => judged(l, false))
 onBeforeUnmount(onGone(dropWaiting))
@@ -1242,6 +1252,7 @@ const groups = computed(() => {
 // two when some have no pin now (their element is not on the page and nothing on the way to it is): "On this page",
 // then "Not on screen now". Notes of other pages are not judged: their pins are not tracked.
 type ListRow = { head: string; count?: number } | { note: Note; gone: boolean }
+// A review's finding whose element was not found: it stays in its place in the list, marked, and only reads.
 // A note whose element is not on the page is named by what it was on: its component, then the element's words, and
 // what kind of element held them ("NewProjectDialog · “Create” button").
 const KINDS: Record<string, string> = { button: 'button', a: 'link', input: 'field', textarea: 'field', select: 'field', img: 'image', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading' }
@@ -1251,11 +1262,42 @@ function goneTitle(n: Note): string {
 	const words = n.text.length > 40 ? `${n.text.slice(0, 40).trimEnd()}…` : n.text
 	return words ? `${name} · “${words}”${KINDS[tag] ? ` ${KINDS[tag]}` : ''}` : name
 }
-const rowTitle = (n: Note, gone: boolean) => (gone ? goneTitle(n) : n.component || n.element.split(/[.\s]/)[0])
+const rowTitle = (n: Note, gone: boolean) => (isReview(n) ? n.note : gone ? goneTitle(n) : n.component || n.element.split(/[.\s]/)[0])
+// A row that can bring its element into view: one with a pin to go to, or a review's finding it can show (review.ts).
+const canJump = ({ note: n, gone }: { note: Note; gone: boolean }) => (isReview(n) ? !n.tile && canGo(n) : !gone)
+// Hovering or focusing a row outlines its element, as hovering its pin does; a review's finding deepens its box.
+function hoverRow(n: Note) {
+	if (isReview(n)) {
+		reviewFocus.hover = n.id
+		pinHover.value = null
+		return
+	}
+	pinHover.value = !n.tile && n.route === key.value ? { id: `note:${n.id}`, box: n.box } : null
+}
+function leaveRow() {
+	reviewFocus.hover = ''
+	clearHover()
+}
+
+// A review's findings open the notes list on their own the first time the page shows them, in their order: the list
+// reads them all at once, where pins may be spread over the page.
+watch(
+	() => noter && page.ready && !canvasOpen.value && unseen().length > 0,
+	(arrived) => {
+		if (!arrived) return
+		setEnabled(true)
+		mode.value = 'note'
+		void nextTick(() => {
+			listOpen.value = true
+			markShown()
+		})
+	},
+	{ immediate: true },
+)
 const listRows = computed<ListRow[]>(() => {
 	const out: ListRow[] = []
 	for (const [r, list] of groups.value) {
-		const gone = r === key.value ? list.filter((n) => !n.tile && isGone(`note:${n.id}`)) : []
+		const gone = r === key.value ? list.filter((n) => !n.tile && !isReview(n) && isGone(`note:${n.id}`)) : []
 		if (!gone.length) {
 			if (groups.value.length > 1) out.push({ head: r })
 			for (const n of list) out.push({ note: n, gone: false })
@@ -1316,10 +1358,38 @@ async function reveal(n: Note, smooth: boolean): Promise<Rect | null> {
 
 async function jump(n: Note) {
 	if (n.tile) return openNoteFromList(n)
+	if (isReview(n)) return showReview(n)
 	if (!(await reveal(n, true))) return
 	flash.value = { sel: n.selector, ref: noteRefs.get(n.id)?.[0], seek: seekOf(n) }
 	clearTimeout(flashTimer)
 	flashTimer = window.setTimeout(() => (flash.value = null), 1000)
+}
+
+// A review's finding: its page, its Demo state or option, then what shows it pressed (a dialog's button, a tab), until
+// the box is on the area itself; then it comes into view and pulses once. Where a step fails, the box stays where it got.
+async function showReview(n: Note) {
+	await leaveCanvas()
+	if (!isHere(n, key.value)) await goTo(n.route)
+	for (const c of offChoices(n)) choose(c.id, c.value)
+	const box = () => reviewBoxes.get(n.id)
+	if (!(await until(() => !!box() && !offChoices(n).length && box()!.kind !== 'none', 1500)) || unmounted) return
+	const way = box()!.kind === 'trigger' ? box()!.way : []
+	for (const step of way) {
+		if (box()?.kind === 'exact') break
+		post('open', step)
+		await until(() => box()?.kind === 'exact', 1000)
+	}
+	if (unmounted || !box()) return
+	// What a press opened (a dialog, a tab's panel) sits where the list may: the list steps aside.
+	if (way.length) listOpen.value = false
+	post('review:scroll', { id: n.id })
+	reviewFocus.pulse = ''
+	await nextTick()
+	reviewFocus.pulse = n.id
+}
+function openReview(n: Note, x: number, y: number) {
+	listOpen.value = false
+	openEdit(n, x, y)
 }
 
 async function edit(n: Note) {
@@ -1354,6 +1424,11 @@ async function revealTweak(id: string) {
 }
 
 const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? draft.value.editing.id : undefined))
+// The box open on a review's finding reads it: its title and its fix.
+const draftReview = computed(() => {
+	const n = noteSelected.value ? notes.value.find((x) => x.id === noteSelected.value) : undefined
+	return n && isReview(n) ? { title: n.note, fix: n.fix ?? '' } : undefined
+})
 </script>
 
 <template>
@@ -1384,6 +1459,7 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 
 	<template v-if="enabled">
 		<NotePins v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" :refs="noteRefs" @open="onNotePin" @way="openWay" />
+		<ReviewBoxes v-if="mode === 'note' && !canvasOpen" :route="key" :selected="noteSelected" @open="openReview" />
 		<CommentPins v-if="active && mode === 'comment' && !guest && !canvasOpen && !(phone && sheetOpen)" :route="key" @open="onThreadPin" @draft="reopenDraft" />
 
 		<!-- The hover outline: one element that glides, fades out when picking ends. -->
@@ -1461,6 +1537,7 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 				:component="draft.component"
 				:extra="draft.extra"
 				:editing="!!draft.editing"
+				:review="draftReview"
 				:avoid="ready ? barBox : null"
 				@save="save"
 				@cancel="close"
@@ -1526,29 +1603,47 @@ const noteSelected = computed(() => (draft.value?.editing?.kind === 'note' ? dra
 					<template v-if="mode === 'note'">
 					<template v-for="row in listRows" :key="'head' in row ? `head:${row.head}` : row.note.id">
 						<p v-if="'head' in row" class="px-2 pt-2 pb-1 text-sm text-ink-gray-5">{{ row.head }}<span v-if="row.count !== undefined" class="tabular-nums"> · {{ row.count }}</span></p>
-						<!-- A row whose note has no pin now cannot jump to it: it only reads, and keeps its edit and delete. -->
+						<!-- A row whose note has no pin now cannot jump to it: it only reads, and keeps its edit and delete. A review's
+						     finding reads its title, then its fix, and has nothing to edit. -->
 						<div
 							v-else
-							:role="row.gone ? undefined : 'button'"
+							:role="canJump(row) ? 'button' : undefined"
 							tabindex="0"
+							:data-review-row="isReview(row.note) || undefined"
 							class="group flex gap-2 rounded-4 px-2 py-1.5"
-							:class="[row.gone ? 'outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3' : 'cursor-pointer transition-colors duration-100 hover:bg-surface-gray-2', row.note.sent && 'opacity-60']"
-							@click="row.gone || jump(row.note)"
-							@keydown.enter.self="row.gone || jump(row.note)"
+							:class="[canJump(row) ? 'cursor-pointer transition-colors duration-100 hover:bg-surface-gray-2' : 'outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3', row.note.sent && 'opacity-60']"
+							@click="canJump(row) && jump(row.note)"
+							@keydown.enter.self="canJump(row) && jump(row.note)"
+							@mouseenter="hoverRow(row.note)"
+							@mouseleave="leaveRow"
+							@focus="hoverRow(row.note)"
+							@blur="leaveRow"
 						>
 							<span
-								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
+								class="relative mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums text-white"
 								:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
-							>{{ noteNumber(row.note) }}</span>
+							>
+								{{ noteNumber(row.note) }}
+								<span
+									v-if="isReview(row.note)"
+									class="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full ring-2 ring-[color:var(--surface-elevation-2)]"
+									:class="row.note.sent ? 'bg-surface-gray-6' : 'bg-surface-violet-7'"
+									aria-hidden="true"
+								>
+									<span class="lucide-sparkles size-2.5" />
+								</span>
+							</span>
 							<div class="min-w-0 flex-1">
 								<p class="flex items-baseline gap-2">
 									<span class="truncate text-base font-medium text-ink-gray-8">{{ rowTitle(row.note, row.gone) }}</span>
 									<span v-if="row.note.sent" class="shrink-0 text-sm text-ink-gray-5">Sent</span>
 								</p>
-								<p class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}</p>
+								<p v-if="isReview(row.note)" class="text-base text-ink-gray-6">Fix: {{ row.note.fix }}</p>
+								<p v-else class="line-clamp-2 text-base text-ink-gray-6">{{ row.note.note }}</p>
+								<p v-if="isReview(row.note) && reviewWhere(row.note)" data-review-where class="mt-0.5 text-sm text-ink-gray-5">{{ reviewWhere(row.note) }}</p>
 							</div>
 							<span class="hidden shrink-0 items-start group-hover:flex group-focus-within:flex">
-								<Button variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
+								<Button v-if="!isReview(row.note)" variant="ghost" icon="lucide-pencil" aria-label="Edit note" @click.stop="edit(row.note)" />
 								<Button variant="ghost" icon="lucide-trash-2" aria-label="Delete note" @click.stop="removeNote(row.note.id)" />
 							</span>
 						</div>

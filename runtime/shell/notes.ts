@@ -87,6 +87,22 @@ async function send(keepalive: boolean): Promise<string | null> {
 	}
 }
 
+// The agent changed the saved notes under this page (add_notes and clear_annotations move the epoch, and with it the
+// revision the live reload polls): take what the server holds now, instead of a save it would refuse.
+export async function refreshNotes() {
+	let fresh: { annotations: unknown; epoch: number }
+	try {
+		fresh = await call('load_annotations')
+	} catch {
+		return
+	}
+	if (Number(fresh.epoch) === epoch) return
+	clearTimeout(timer)
+	timer = 0
+	restoreNotes(fresh.annotations, fresh.epoch)
+	saveState.value = 'saved'
+}
+
 // Save now and say why not: null once the server has it. For a note that must be on the server before the shell tells
 // the person it is (the canvas's Ask agent), so a failure leaves nothing half done.
 export function saveNow(): Promise<string | null> {

@@ -37,6 +37,23 @@ export type Note = {
   tile?: TileRef
   target?: TileTarget
   createdAt: number
+  // A finding an agent's review pinned (sketch/mcp/tools.py add_notes): `note` is its title, `fix` the change it
+  // proposes, `find` the selectors and words the agent named its area by, `show` what must be on screen first (a Demo
+  // state or option, a control to click). Its element fields stay empty: the page draws a box around what it finds
+  // (review.ts). How that went is saved for the agent: `placed` with `placed_on` (the first element's tag and words) and
+  // `inside` (the dialog it sits in), or false with `reason` and, when the box went around the nearest container,
+  // `around_on`. `shown`: the notes list has opened on it once.
+  source?: 'review'
+  title?: string
+  fix?: string
+  find?: { selectors?: string[]; texts?: string[] }
+  show?: { demo_state?: { name: string; value: string }; option?: { set: string; option: string }; click?: { selector?: string; text?: string } }
+  placed?: boolean
+  placed_on?: { tag: string; text: string }
+  around_on?: { tag: string; text: string }
+  inside?: string
+  reason?: string
+  shown?: boolean
 }
 
 // The server's copy of a list may come from an older build or a hand edit, or be written by the
@@ -112,15 +129,21 @@ export function buildPrompt(list: Note[]): string {
   for (const n of live) if (!routes.includes(n.route)) routes.push(n.route)
   for (const r of routes) {
     const group = live.filter((n) => n.route === r)
-    out.push('', `## ${r} (${group[0].viewport.replace('x', '×')})`, '')
+    const vp = group.find((n) => n.viewport)?.viewport
+    out.push('', `## ${r}${vp ? ` (${vp.replace('x', '×')})` : ''}`, '')
     // Same numbers as the pins and the list: position among all notes of this page, sent or not.
     const onPage = notes.value.filter((x) => x.route === r && !x.tile)
     group.forEach((n) => {
       const i = Math.max(0, onPage.findIndex((x) => x.id === n.id))
       const extras = n.extras ?? []
       const line = elementLine(n.element, n.text)
-      out.push(`${i + 1}. ${n.component || 'Unknown component'}${n.file ? ` (${n.file})` : ''}${extras.length ? ` +${extras.length} more` : ''}`)
-      if (n.box) {
+      out.push(`${i + 1}. ${n.component || (n.source === 'review' ? 'Review finding' : 'Unknown component')}${n.file ? ` (${n.file})` : ''}${extras.length ? ` +${extras.length} more` : ''}`)
+      if (n.source === 'review') {
+        // The agent's own anchors, so it can look again, and how the page found them.
+        const find = [...(n.find?.selectors ?? []).map((x) => `selector ${x}`), ...(n.find?.texts ?? []).map((x) => `text "${x}"`)].join(', ')
+        const how = n.placed ? 'on page' : n.around_on ? `around nearest container, ${n.reason ?? 'no match'}` : `not placed, ${n.reason ?? 'not looked for yet'}`
+        out.push(`   Area (${how}): ${find}`)
+      } else if (n.box) {
         // The container's own words would repeat what Covers says: name it by tag and classes.
         const where = `${n.component || 'page'} ${n.element}`
         if (n.box.kind === 'content') {
@@ -146,7 +169,7 @@ export function buildPrompt(list: Note[]): string {
         if (n.state) out.push(`   State: ${n.state}`)
       }
       if (n.componentChain.length > 1) out.push(`   Path: ${n.componentChain.join(' > ')}`)
-      out.push(`   Note: ${n.note.trim().replace(/\n/g, '\n         ')}`)
+      out.push(n.source === 'review' ? `   Review: ${n.note.trim()}. Fix: ${n.fix?.trim() ?? ''}` : `   Note: ${n.note.trim().replace(/\n/g, '\n         ')}`)
     })
   }
 
