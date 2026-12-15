@@ -1,94 +1,152 @@
-<script setup lang="ts">
+<script setup>
 import { RouterView } from 'vue-router'
-import {
-  Badge,
-  DesktopShell,
-  ScrollArea,
-  Sidebar,
-  SidebarCollapseToggle,
-  SidebarHeader,
-  SidebarItem,
-  SidebarLabel,
-} from 'frappe-ui'
-import { labels, mailboxes, unreadCount } from './data'
+
+// The mail app: one responsive screen for desktop and phone. A mailbox, a
+// label or a search is a path; an open conversation adds its id.
 </script>
 
 <template>
-  <div class="h-screen w-full bg-surface-base text-ink-gray-9">
-    <!-- `:scroll="false"` lets the two panes own their own scroll. -->
-    <DesktopShell :scroll="false">
-      <template #sidebar>
-        <Sidebar width="14rem" class="border-r">
-          <SidebarHeader
-            title="Northwind"
-            subtitle="support@northwind.io"
-            logo="https://api.dicebear.com/10.x/disco/svg?seed=Northwind"
-            :menu-items="[
-              { label: 'Switch mailbox', icon: 'lucide-arrow-left-right' },
-              { label: 'Settings', icon: 'lucide-settings' },
-              { label: 'Log out', icon: 'lucide-log-out' },
-            ]"
-          />
-
-          <ScrollArea class="min-h-0 flex-1" viewport-class="px-2 pt-0.5 pb-10">
-            <div class="space-y-0.5">
-              <SidebarItem>
-                <template #prefix>
-                  <span class="lucide-search size-4" aria-hidden="true" />
-                </template>
-                <span class="flex-1 truncate text-sm">Search</span>
-                <template #suffix>
-                  <Badge variant="ghost" label="⌘K" />
-                </template>
-              </SidebarItem>
-
-              <!-- One route per mailbox. The item lights up from the route. -->
-              <SidebarItem
-                v-for="box in mailboxes"
-                :key="box.key"
-                :route="box.path"
-              >
-                <template #prefix>
-                  <span :class="box.icon" class="size-4" aria-hidden="true" />
-                </template>
-                <span class="flex-1 truncate text-sm">{{ box.label }}</span>
-                <template #suffix>
-                  <Badge
-                    v-if="unreadCount(box.key)"
-                    variant="ghost"
-                    :label="String(unreadCount(box.key))"
-                  />
-                </template>
-              </SidebarItem>
-            </div>
-
-            <div class="mt-4 flex h-7 items-center">
-              <SidebarLabel>Labels</SidebarLabel>
-            </div>
-            <div class="mt-0.5 space-y-0.5">
-              <SidebarItem
-                v-for="tag in labels"
-                :key="tag.key"
-                :route="tag.path"
-              >
-                <template #prefix>
-                  <span
-                    class="lucide-tag size-4 text-ink-gray-5"
-                    aria-hidden="true"
-                  />
-                </template>
-                <span class="flex-1 truncate text-sm">{{ tag.label }}</span>
-              </SidebarItem>
-            </div>
-          </ScrollArea>
-
-          <div class="mt-auto px-2 pb-2">
-            <SidebarCollapseToggle />
-          </div>
-        </Sidebar>
-      </template>
-
-      <RouterView />
-    </DesktopShell>
-  </div>
+  <RouterView />
 </template>
+
+<style>
+/* No tooltips on a phone. A tap focuses its target and the tooltip opens and stays, saying what
+   the label already says (a truncated file name, an icon button's name). One rule covers every
+   Tooltip and every Button `tooltip` prop in the phone views: while a MobileShell is on the page,
+   a tooltip's bubble does not render. Desktop pages have no MobileShell, so they keep theirs. */
+:root:has([data-slot='mobile-shell'])
+  [data-slot='content']:has([data-slot='bubble']) {
+  display: none !important;
+}
+
+/* The checkbox column of a phone list slides in when selecting starts, and back out when it ends.
+   frappe-ui's List reveals the column as an animated start padding on every row, with a quick
+   scale on the checkbox. Here the same reveal is quieter: the column grows over 160ms, the checkbox
+   eases in from 8px to the left with a fade, no scale. Leaving takes 120ms. A list opts in with
+   the `phone-select` class and sets `data-selecting` while rows are being selected: a transition
+   runs on the style of the state it is going to, so that attribute picks the duration. */
+.phone-select [data-slot='list-row'],
+.phone-select [data-slot='list-group-header'],
+.phone-select [data-slot='list-header'] {
+  transition:
+    padding 120ms ease-out,
+    background-color 150ms;
+}
+.phone-select[data-selecting] [data-slot='list-row'],
+.phone-select[data-selecting] [data-slot='list-group-header'],
+.phone-select[data-selecting] [data-slot='list-header'] {
+  transition:
+    padding 160ms ease-out,
+    background-color 150ms;
+}
+
+.phone-select [data-slot='list-row-checkbox'],
+.phone-select [data-slot='list-header-checkbox'] {
+  transition:
+    transform 120ms ease-out,
+    opacity 120ms ease-out;
+}
+.phone-select[data-selecting] [data-slot='list-row-checkbox'],
+.phone-select[data-selecting] [data-slot='list-header-checkbox'] {
+  transition:
+    transform 160ms ease-out,
+    opacity 160ms ease-out;
+}
+/* The start and end states of the Transition: slid left and faded, never scaled. */
+.phone-select [data-slot='list-row-checkbox'].scale-0,
+.phone-select [data-slot='list-header-checkbox'].scale-0 {
+  scale: none;
+  transform: translateX(-8px);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-select [data-slot='list-row'],
+  .phone-select [data-slot='list-group-header'],
+  .phone-select [data-slot='list-header'],
+  .phone-select [data-slot='list-row-checkbox'],
+  .phone-select [data-slot='list-header-checkbox'] {
+    transition: none !important;
+  }
+}
+
+/* Every row on a phone is rounded and filled the way a desktop's hover surface is, not only the
+   interactive ones: a row is a plain div until selecting starts, so a press (or a selection) on it
+   was painting a square fill. A selected row takes gray-2 like Mail's, and its dividers step
+   aside so the fill reads as one rounded surface. */
+@media (max-width: 639px) {
+  .phone-select [data-slot='list-row'] {
+    border-radius: 10px;
+  }
+  .phone-select [data-slot='list-row'][data-selected] {
+    background-color: var(--surface-gray-2);
+  }
+  .phone-select
+    [data-slot='list-row'][data-selected]
+    [data-slot='list-divider'],
+  .phone-select
+    [data-slot='list-row'][data-selected]
+    + [data-slot='list-row']
+    [data-slot='list-divider'],
+  .phone-select [data-slot='list-row'][data-pressed] [data-slot='list-divider'],
+  .phone-select
+    [data-slot='list-row'][data-pressed]
+    + [data-slot='list-row']
+    [data-slot='list-divider'] {
+    opacity: 0;
+  }
+}
+
+/* Pressing a row. While a touch is down on it the row takes the desktop's hover fill and sinks to
+   98%: 100ms in, 150ms back out. A selected row keeps its own fill and still sinks. The press
+   starts at once and lasts until the hold turns into selecting, the finger lifts, or a scroll
+   starts. Reduced motion keeps the fill and drops the scale. */
+.phone-select [data-slot='list-row'] {
+  transition:
+    padding 120ms ease-out,
+    background-color 150ms,
+    transform 150ms ease-out;
+}
+.phone-select[data-selecting] [data-slot='list-row'] {
+  transition:
+    padding 160ms ease-out,
+    background-color 150ms,
+    transform 150ms ease-out;
+}
+.phone-select [data-slot='list-row'][data-pressed] {
+  transform: scale(0.98);
+  transition:
+    padding 160ms ease-out,
+    background-color 100ms,
+    transform 100ms ease-out;
+}
+.phone-select [data-slot='list-row'][data-pressed]:not([data-selected]) {
+  background-color: var(--surface-gray-1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-select [data-slot='list-row'][data-pressed] {
+    transform: none;
+  }
+}
+
+/* The same press on a Files grid card: it sinks to 98% and takes the hover border. */
+.phone-select-grid button[data-node] {
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    transform 150ms ease-out;
+}
+.phone-select-grid button[data-node][data-pressed] {
+  transform: scale(0.98);
+  border-color: var(--outline-gray-3);
+  transition:
+    background-color 100ms,
+    border-color 100ms,
+    transform 100ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-select-grid button[data-node][data-pressed] {
+    transform: none;
+  }
+}
+</style>

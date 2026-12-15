@@ -1,36 +1,44 @@
-// The Runtime creates the router in hash mode. A Prototype exports routes only.
-import type { RouteRecordRaw } from 'vue-router'
-import Browser from './pages/Browser.vue'
+import FilesPage from './pages/FilesPage.vue'
+import FilePreview from './pages/FilePreview.vue'
+import DocumentPage from './pages/DocumentPage.vue'
 
-// Every route is parameterless: the view key rides in as a static prop. Folder
-// drill-down stays inside the Home route, so the Breadcrumbs trail keeps
-// working without a route parameter.
-const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'Home', component: Browser, props: { view: 'home' } },
+export default [
   {
-    path: '/recents',
-    name: 'Recents',
-    component: Browser,
-    props: { view: 'recents' },
+    path: '/',
+    name: 'personal',
+    component: FilesPage,
+    props: { destination: 'personal' },
   },
   {
-    path: '/favourites',
-    name: 'Favourites',
-    component: Browser,
-    props: { view: 'favourites' },
+    path: '/shared-with-me',
+    name: 'shared',
+    component: FilesPage,
+    props: { destination: 'shared' },
   },
   {
-    path: '/shared',
-    name: 'Shared',
-    component: Browser,
-    props: { view: 'shared' },
+    path: '/recent',
+    name: 'recent',
+    component: FilesPage,
+    props: { destination: 'recent' },
+  },
+  {
+    path: '/starred',
+    name: 'starred',
+    component: FilesPage,
+    props: { destination: 'starred' },
   },
   {
     path: '/trash',
-    name: 'Trash',
-    component: Browser,
-    props: { view: 'trash' },
+    name: 'trash',
+    component: FilesPage,
+    props: { destination: 'trash' },
   },
+  {
+    path: '/f/:id/:slug?',
+    name: 'folder',
+    component: FilesPage,
+    props: (r: any) => ({ destination: 'folder', folderId: r.params.id }),
+  },
+  { path: '/file/:id', name: 'file', component: FilePreview, props: true },
+  { path: '/doc/:id', name: 'doc', component: DocumentPage, props: true },
 ]
-
-export default routes

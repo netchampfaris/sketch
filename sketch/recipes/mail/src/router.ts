@@ -1,39 +1,50 @@
-// The Runtime creates the router in hash mode. A Prototype exports routes only.
-import Mailbox from './pages/Mailbox.vue'
+// The mail app's routes. Every mailbox and every label is its own path.
+import MailPage from './pages/MailPage.vue'
+import { viewFromToken } from './suite/routes'
 
-// Upstream held the mailbox in one `ref`. Here every mailbox and every label is
-// a static route, so `check` can walk them all. The view key arrives as a prop.
+const page = (path: string, name: string, suite: string) => ({
+  path,
+  name,
+  component: MailPage,
+  props: { suite: viewFromToken(suite) },
+})
+
 export default [
-  { path: '/', name: 'Inbox', component: Mailbox, props: { view: 'inbox' } },
+  page('/', 'Inbox', 'inbox'),
+  page('/starred', 'Starred', 'starred'),
+  page('/snoozed', 'Snoozed', 'snoozed'),
+  page('/sent', 'Sent', 'sent'),
+  page('/drafts', 'Drafts', 'drafts'),
+  page('/archive', 'Archive', 'archive'),
+  page('/junk', 'Junk', 'junk'),
+  page('/trash', 'Trash', 'trash'),
+  page('/labels/work', 'Work', 'work'),
+  page('/labels/personal', 'Personal', 'personal'),
+  // Search results, and a conversation opened from them. The query rides in
+  // `?q=`, so the list stays put beside the open thread.
   {
-    path: '/starred',
-    name: 'Starred',
-    component: Mailbox,
-    props: { view: 'starred' },
-  },
-  { path: '/sent', name: 'Sent', component: Mailbox, props: { view: 'sent' } },
-  {
-    path: '/drafts',
-    name: 'Drafts',
-    component: Mailbox,
-    props: { view: 'drafts' },
-  },
-  {
-    path: '/trash',
-    name: 'Trash',
-    component: Mailbox,
-    props: { view: 'trash' },
+    path: '/search',
+    name: 'Search',
+    component: MailPage,
+    props: { suite: 'search' },
   },
   {
-    path: '/labels/work',
-    name: 'Work',
-    component: Mailbox,
-    props: { view: 'label:work' },
+    path: '/search/:threadId',
+    name: 'Search conversation',
+    component: MailPage,
+    props: (route: any) => ({
+      suite: 'search',
+      threadId: String(route.params.threadId),
+    }),
   },
   {
-    path: '/labels/personal',
-    name: 'Personal',
-    component: Mailbox,
-    props: { view: 'label:personal' },
+    // An open conversation, drawn beside or over the list.
+    path: '/view/:token/:threadId',
+    name: 'Conversation',
+    component: MailPage,
+    props: (route: any) => ({
+      suite: viewFromToken(String(route.params.token)),
+      threadId: String(route.params.threadId),
+    }),
   },
 ]
