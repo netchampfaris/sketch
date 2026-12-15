@@ -20,6 +20,11 @@
  * arrives that way gets the picker too, so the pick can be cleared. An owner
  * with nothing public is ignored and the page shows everyone.
  *
+ * Two tabs lead the page for everyone, Newest and Popular. Popular orders by
+ * likes in the last 14 days and holds only what somebody likes. The tab is in
+ * the address, `?sort=popular`, so a link keeps it; Newest is the bare address.
+ * The search and the owner picker filter either tab.
+ *
  * The cards come from `sketch.api.public_prototypes` in batches of 24
  * (`feed.ts`). The next batch loads on its own as the reader nears the end of
  * the grid: no button, no page numbers, and nothing at the end of the list.
@@ -28,7 +33,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Avatar, Button, Combobox, TextInput } from 'frappe-ui'
+import { Avatar, Button, Combobox, TabButtons, TextInput } from 'frappe-ui'
 import FeedCard from '../components/FeedCard.vue'
 import FeedCardSkeleton from '../components/FeedCardSkeleton.vue'
 import FeedHero from '../components/FeedHero.vue'
@@ -44,6 +49,7 @@ import {
   feedOwnersSettled,
   feedRestarting,
   feedSettled,
+  type FeedSort,
   hasMore,
   key,
   loadFeedOwners,
@@ -89,6 +95,21 @@ const picked = computed(() =>
 )
 
 const owner = computed(() => picked.value?.username ?? null)
+
+/** The tab, from the address: `?sort=popular`, else Newest. Anything else in `sort` is Newest too. */
+const sort = computed<FeedSort>(() => (route.query.sort === 'popular' ? 'popular' : 'newest'))
+const sortTabs = [
+  { label: 'Newest', value: 'newest' },
+  { label: 'Popular', value: 'popular' },
+]
+/** Picking a tab replaces `?sort=`; Newest drops it. Other parameters stay. */
+const sortModel = computed<FeedSort>({
+  get: () => sort.value,
+  set: (value) => {
+    const { sort: _drop, ...rest } = route.query
+    router.replace({ query: value === 'popular' ? { ...rest, sort: value } : rest })
+  },
+})
 
 /** The address is the pick: picking replaces `?owner=`, and clearing drops it. Other parameters stay. */
 function setOwner(username: string | null): void {
@@ -172,12 +193,13 @@ function applyFilters(): void {
   window.clearTimeout(typing)
   const wanted = wantedFilters()
   const shown = feedFilters.value
-  if (wanted.search === shown.search && wanted.owner === shown.owner && feedSettled.value) return
+  if (wanted.search === shown.search && wanted.owner === shown.owner && wanted.sort === shown.sort && feedSettled.value)
+    return
   restartFeed(wanted).then(fillViewport)
 }
 
-function wantedFilters(): { search: string; owner: string | null } {
-  return { search: showFilters.value ? query.value.trim() : '', owner: owner.value }
+function wantedFilters(): { search: string; owner: string | null; sort: FeedSort } {
+  return { search: showFilters.value ? query.value.trim() : '', owner: owner.value, sort: sort.value }
 }
 
 watch(query, () => {
@@ -185,6 +207,7 @@ watch(query, () => {
   typing = window.setTimeout(applyFilters, TYPING_MS)
 })
 watch(owner, applyFilters)
+watch(sort, applyFilters)
 
 // ------------------------------------------------------ the next batch
 // A sentinel under the grid. It enters the observer's box 600px before it
@@ -261,7 +284,8 @@ onMounted(async () => {
   if (addressOwner.value) await people
   // Back on the screen with the filters the address names: what was loaded stays when it answers the same ones.
   const wanted = wantedFilters()
-  if (!feedSettled.value || wanted.search !== feedFilters.value.search || wanted.owner !== feedFilters.value.owner)
+  const shown = feedFilters.value
+  if (!feedSettled.value || wanted.search !== shown.search || wanted.owner !== shown.owner || wanted.sort !== shown.sort)
     restartFeed(wanted).then(fillViewport)
   else fillViewport()
 })
@@ -291,41 +315,45 @@ watch(signedIn, (yes) => {
 
   <div class="px-3 pb-10 sm:px-5" :class="showIntro ? '' : 'pt-6'">
     <!--
-      The toolbar, signed in (or arrived with an owner picked) and whenever anything is public, on the left: a search by title,
-      then an owner picker (avatar, name, and how many they have public), both 28px. On a phone each takes its own line.
+      The toolbar. The tabs lead it for everyone, as the gallery's do (`PrototypesScreen.vue`). Signed in (or arrived
+      with an owner picked) and whenever anything is public, the filters sit at its other end: a search by title, then an
+      owner picker (avatar, name, and how many they have public), all 28px. On a phone each takes its own line.
     -->
-    <div v-if="showFilters" class="mb-4 flex flex-col gap-2 sm:flex-row">
-      <TextInput v-model="query" class="w-full sm:w-64" aria-label="Search prototypes" placeholder="Search prototypes">
-        <template #prefix><span class="lucide-search size-4 text-ink-gray-5" aria-hidden="true" /></template>
-      </TextInput>
-      <Combobox
-        v-model="pickerValue"
-        :disabled="feedOwnersFailed"
-        class="w-full sm:w-52"
-        :class="owner ? '' : '!text-ink-gray-4'"
-        :options="ownerOptions"
-        placeholder="Search people"
-        trigger="button"
-      >
-        <!-- While nobody is picked the button reads "Created by" in the muted grey of a prompt (`:class` above). -->
-        <template #item-prefix="{ item }">
-          <Avatar v-if="item.username" :image="item.image" :label="item.label" size="sm" />
-        </template>
-        <!-- The list grows to its longest name, so a long one is cut here or the list runs off a phone. -->
-        <!--
-          "Everyone" has no avatar, and its words start where the avatars do. frappe-ui still draws its prefix box,
-          empty, and the row's 8px gap after it, so `-ml-2` takes that gap back. Only the list draws this slot; the
-          button shows its pick's label on its own.
-        -->
-        <template #item-label="{ item }">
-          <span class="block max-w-60 truncate leading-tighter" :class="item.username ? '' : '-ml-2'" :title="item.listLabel ?? item.label">
-            {{ item.listLabel ?? item.label }}
-          </span>
-        </template>
-        <template #item-suffix="{ item }">
-          <span v-if="item.count" class="text-xs tabular-nums text-ink-gray-5">{{ item.count }}</span>
-        </template>
-      </Combobox>
+    <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+      <TabButtons v-model="sortModel" class="self-start" :options="sortTabs" size="sm" />
+      <div v-if="showFilters" class="flex flex-col gap-2 sm:ml-auto sm:flex-row">
+        <TextInput v-model="query" class="w-full sm:w-64" aria-label="Search prototypes" placeholder="Search prototypes">
+          <template #prefix><span class="lucide-search size-4 text-ink-gray-5" aria-hidden="true" /></template>
+        </TextInput>
+        <Combobox
+          v-model="pickerValue"
+          :disabled="feedOwnersFailed"
+          class="w-full sm:w-52"
+          :class="owner ? '' : '!text-ink-gray-4'"
+          :options="ownerOptions"
+          placeholder="Search people"
+          trigger="button"
+        >
+          <!-- While nobody is picked the button reads "Created by" in the muted grey of a prompt (`:class` above). -->
+          <template #item-prefix="{ item }">
+            <Avatar v-if="item.username" :image="item.image" :label="item.label" size="sm" />
+          </template>
+          <!-- The list grows to its longest name, so a long one is cut here or the list runs off a phone. -->
+          <!--
+            "Everyone" has no avatar, and its words start where the avatars do. frappe-ui still draws its prefix box,
+            empty, and the row's 8px gap after it, so `-ml-2` takes that gap back. Only the list draws this slot; the
+            button shows its pick's label on its own.
+          -->
+          <template #item-label="{ item }">
+            <span class="block max-w-60 truncate leading-tighter" :class="item.username ? '' : '-ml-2'" :title="item.listLabel ?? item.label">
+              {{ item.listLabel ?? item.label }}
+            </span>
+          </template>
+          <template #item-suffix="{ item }">
+            <span v-if="item.count" class="text-xs tabular-nums text-ink-gray-5">{{ item.count }}</span>
+          </template>
+        </Combobox>
+      </div>
     </div>
 
     <!-- Whose prototypes these are, and how many they have public, while an owner is picked. -->
@@ -363,6 +391,21 @@ watch(signedIn, (yes) => {
         <p class="max-w-sm text-p-sm text-ink-gray-5">Check your connection and try again.</p>
       </div>
       <Button class="mt-1" label="Try again" variant="subtle" @click="tryFirstAgain" />
+    </div>
+
+    <!-- Popular with nothing liked yet: what makes something show up here, and the way back to everything. -->
+    <div
+      v-else-if="!items.length && !filtered && feedFilters.sort === 'popular'"
+      class="flex flex-col items-center justify-center gap-3 py-16 text-center"
+    >
+      <span class="grid size-12 place-items-center rounded-full bg-surface-gray-2 text-ink-gray-5">
+        <span class="lucide-heart size-6" aria-hidden="true" />
+      </span>
+      <div class="flex flex-col items-center gap-1">
+        <p class="text-base-medium text-ink-gray-8">Nothing popular yet</p>
+        <p class="max-w-sm text-p-sm text-ink-gray-5">Like a prototype you enjoy and it shows up here.</p>
+      </div>
+      <Button class="mt-1" label="Show newest" variant="subtle" @click="sortModel = 'newest'" />
     </div>
 
     <div

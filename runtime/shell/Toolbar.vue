@@ -42,6 +42,9 @@ import { clamp, typing } from '../shared/dom'
 import type { Mode } from '../shared/protocol'
 import { heldDrafts, load, openCount, openThread, read, spotOfThread, startListening, status, stopListening, threadById, type Anchor as PinAnchor, type Thread } from './comments'
 import { host, isGuest } from './host'
+import { write } from './api'
+import LikeButton from '../shared/LikeButton.vue'
+import type { LikeState } from '../shared/likes'
 import CanvasComments from './CanvasComments.vue'
 import CanvasNotes from './CanvasNotes.vue'
 import CommentPopover from './CommentPopover.vue'
@@ -1469,11 +1472,17 @@ async function edit(n: Note) {
 	openEdit(n, p.x, p.y)
 }
 
-// A Guest: the server remembers where they were, then shows the login.
-function signIn() {
+// The heart, beside the toolbar's actions (`LikeButton.vue`). One send function for the page, so the heart keeps its toggle.
+const likes = host.likes
+const ownLikes = host.ownLikes
+const sendLike = (on: boolean) => write<LikeState>(on ? 'sketch.api.like' : 'sketch.api.unlike', { prototype: host.name })
+
+// A Guest: the server remembers where they were, then shows the login. A Guest's heart brings them back to the page as
+// it was; "Sign in to comment" brings them back in Comment mode.
+function signIn(commenting = true) {
 	// The hash is the page the visitor was on; `commenting` opens Comment mode again when they return.
 	const here = new URL(location.href)
-	here.searchParams.set('commenting', '1')
+	if (commenting) here.searchParams.set('commenting', '1')
 	const back = here.pathname + here.search + location.hash
 	location.assign(`/api/method/sketch.api.sign_in_to_comment?back=${encodeURIComponent(back)}`)
 }
@@ -1820,6 +1829,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 			<Button v-if="!canvasOpen" variant="ghost" label="12 notes" />
 			<Button v-if="phone" variant="ghost" icon="lucide-copy" aria-label="Copy prompt" />
 			<Button v-else variant="ghost" icon-left="lucide-copy" label="Copy prompt" />
+			<LikeButton v-if="likes" :state="likes" :own="ownLikes" :guest="false" :send="sendLike" />
 			<Button v-if="!canvasOpen" variant="ghost" icon="lucide-x" aria-label="Close toolbar" />
 		</div>
 
@@ -1844,7 +1854,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 			>
 				<!-- Tool switch. The current tab stays lit while its tool is on; Escape or close is the way off, and then no tab is lit
 				     ('' and not undefined: given undefined, TabButtons keeps the last tab clicked lit). -->
-				<Button v-if="guest" variant="subtle" icon-left="lucide-log-in" label="Sign in to comment" @click="signIn" />
+				<Button v-if="guest" variant="subtle" icon-left="lucide-log-in" label="Sign in to comment" @click="signIn()" />
 				<Tooltip v-else :text="noter ? tabTip : active ? 'Stop commenting (C)' : TIPS.comment" :hover-delay="600">
 					<div class="inline-flex" @pointerover="onTabHover">
 						<TabButtons :options="tabOptions" :model-value="active ? mode : ''">
@@ -1882,6 +1892,8 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 						<Button variant="ghost" :icon-left="phone ? undefined : 'lucide-copy'" :icon="phone ? 'lucide-copy' : undefined" :label="phone ? undefined : 'Copy prompt'" aria-label="Copy prompt" @click="copy" />
 					</Tooltip>
 				</template>
+
+				<LikeButton v-if="likes" :state="likes" :own="ownLikes" :guest="guest" :send="sendLike" @sign-in="signIn(false)" />
 
 				<Tooltip v-if="!guest && !canvasOpen" text="Hide toolbar" :hover-delay="600">
 					<Button class="ml-auto" variant="ghost" icon="lucide-x" aria-label="Close toolbar" @click="setEnabled(false)" />
