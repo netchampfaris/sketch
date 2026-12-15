@@ -36,6 +36,7 @@ from sketch import (
 	badges,
 	build_state,
 	comments,
+	likes,
 	prototype,
 	prototype_files,
 	prototype_theme,
@@ -216,7 +217,9 @@ class SketchViewerRenderer(BaseRenderer):
 			return False
 
 		username = sharing.username_of(frappe.session.user)
-		return bool(username) and bool(frappe.db.exists(comments.COMMENT, {"prototype": self.doc.name, "author": username}))
+		return bool(username) and bool(
+			frappe.db.exists(comments.COMMENT, {"prototype": self.doc.name, "author": username})
+		)
 
 	def response_headers(self) -> dict:
 		"""The response headers for this caller. can_render() ran first.
@@ -252,9 +255,7 @@ class SketchViewerRenderer(BaseRenderer):
 		Every caller reads the Runtime this way, because every caller is
 		sandboxed (`response_headers`).
 		"""
-		return document.replace(
-			f"{ASSET_PREFIX}{self.doc.pin}/", runtime_assets.url_prefix(self.doc.pin)
-		)
+		return document.replace(f"{ASSET_PREFIX}{self.doc.pin}/", runtime_assets.url_prefix(self.doc.pin))
 
 	def render(self):
 		"""The shell, or the pinned Runtime document with the tree in the data slot."""
@@ -470,6 +471,8 @@ class SketchViewerRenderer(BaseRenderer):
 			"me": sharing.person(frappe.session.user) if signed_in else None,
 			"is_public": bool(self.doc.is_public),
 			"sign_in": self.offers_sign_in(),
+			# The heart: on a public Prototype for everyone, and always for its owner (count only). None hides it.
+			"likes": likes.state(self.doc, frappe.session.user),
 			"comments_open": comments.open_count(self.doc.name) if commenter else 0,
 			"badges": badges.page(self.doc.name, frappe.session.user) if commenter else None,
 			"annotations": annotations.read(self.doc.name, editor=frappe.session.user)

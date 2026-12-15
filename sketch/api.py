@@ -27,6 +27,7 @@ from sketch import (
 	checkd,
 	comments,
 	feed,
+	likes,
 	profile,
 	prototype,
 	prototype_files,
@@ -264,6 +265,8 @@ def _row(doc_or_dict, username: str | None = None, new_for: str = "") -> dict:
 			for person in sharing.editors(name)
 		]
 	)
+	# The owner's own count, private or not. A shared row is somebody else's, and theirs to know.
+	like_count = 0 if username else int(doc_or_dict.get("like_count") or 0)
 	username = username or _username()
 	# Falls back to `creation`, never to `modified`. `modified` is the field
 	# that moves on a visibility toggle, which is the jump this stamp exists to
@@ -287,6 +290,7 @@ def _row(doc_or_dict, username: str | None = None, new_for: str = "") -> dict:
 		# `pin` field above, for the surfaces that print a build detail.
 		"description": f"{count} {'file' if count == 1 else 'files'}",
 		"editors": editors,
+		"like_count": like_count,
 		"modified": updated_at,
 		"updated": pretty_date(updated_at) if updated_at else "",
 		"viewer_path": f"/u/{username}/{slug}",
@@ -421,7 +425,17 @@ def list_prototypes() -> list[dict]:
 	rows = frappe.get_list(
 		"Sketch Prototype",
 		filters={"owner": frappe.session.user},
-		fields=["name", "title", "slug", "pin", "is_public", "creation", "owner", "pending_changes"],
+		fields=[
+			"name",
+			"title",
+			"slug",
+			"pin",
+			"is_public",
+			"creation",
+			"owner",
+			"pending_changes",
+			"like_count",
+		],
 		order_by="creation desc",
 		limit_page_length=0,
 	)
@@ -475,9 +489,13 @@ def _with_progress(item: dict, row, committed: bool) -> dict:
 
 @frappe.whitelist(allow_guest=True)
 def public_prototypes(
-	limit: int = feed.DEFAULT_LIMIT, cursor: str = "", search: str = "", owner: str = ""
+	limit: int = feed.DEFAULT_LIMIT,
+	cursor: str = "",
+	search: str = "",
+	owner: str = "",
+	sort: str = feed.NEWEST,
 ) -> dict:
-	"""One batch of public Prototypes, newest first. The /feed listing.
+	"""One batch of public Prototypes, newest first, or most liked lately with `sort="popular"`. The /feed listing.
 
 	`{"items": [...], "next": cursor or None}`. The feed asks for the next
 	batch with `next` as it nears the end of the list. `limit` is clamped to
@@ -506,8 +524,25 @@ def public_prototypes(
 	Ordering on the document's `modified` would send a Prototype to the head
 	of the feed for the flip of a switch (review 5.7).
 	"""
-	rows, after = feed.batch(limit, cursor, search, owner)
-	return {"items": [_public_row(row) for row in rows], "next": after}
+	if sort not in (feed.NEWEST, feed.POPULAR):
+		frappe.throw(frappe._("Unknown sort"), frappe.ValidationError)
+	read = feed.popular_batch if sort == feed.POPULAR else feed.batch
+	rows, after = read(limit, cursor, search, owner)
+	user = frappe.session.user
+	liked = likes.liked_among([row.name for row in rows], user)
+	return {"items": [_public_row(row, row.name in liked, row.owner == user) for row in rows], "next": after}
+
+
+@frappe.whitelist(methods=["POST"])
+def like(prototype: str) -> dict:
+	"""Like a public Prototype as the session user: `{"liked", "like_count"}`. Idempotent (`sketch/likes.py`)."""
+	return likes.like(prototype)
+
+
+@frappe.whitelist(methods=["POST"])
+def unlike(prototype: str) -> dict:
+	"""Take the session user's like off a public Prototype: `{"liked", "like_count"}`. Idempotent."""
+	return likes.unlike(prototype)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -516,7 +551,7 @@ def public_owners() -> list[dict]:
 	return feed.owners()
 
 
-def _public_row(row) -> dict:
+def _public_row(row, liked: bool = False, own: bool = False) -> dict:
 	"""One feed item.
 
 	`_row` cannot serve here. Its username is the session user's, and on a
@@ -543,6 +578,8 @@ def _public_row(row) -> dict:
 	updated_at, rev = _tree_stamp(row.name, files)
 	updated_at = updated_at or str(row.creation or "")
 	return {
+		# The id the heart sends to `sketch.api.like`. The Viewer's boot JSON carries the same one.
+		"name": row.name,
 		"title": row.title,
 		"username": username,
 		"full_name": row.full_name or username,
@@ -558,6 +595,10 @@ def _public_row(row) -> dict:
 		"description": f"{count} {'file' if count == 1 else 'files'}",
 		"modified": updated_at,
 		"updated": pretty_date(updated_at) if updated_at else "",
+		"like_count": int(row.like_count or 0),
+		"liked": liked,
+		# The reader's own card: the heart shows the count and cannot be pressed.
+		"own": own,
 	}
 
 

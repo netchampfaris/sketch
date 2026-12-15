@@ -21,6 +21,8 @@ import frappe
 from frappe import _
 from frappe.utils.password import delete_all_passwords_for
 
+from sketch import likes
+
 USERNAME_MIN_LENGTH = 3
 USERNAME_MAX_LENGTH = 30
 
@@ -225,7 +227,8 @@ def is_named(value: str) -> bool:
 def on_trash(doc, method=None) -> None:
 	"""The `User.on_trash` hook: what of Sketch's points at the person goes before the row.
 
-	Their token stops working at once. Their editor seats and read marks go. These
+	Their token stops working at once. Their editor seats, read marks and likes go, and
+	what they liked is counted again. These
 	rows are cheap and roll back with the delete if core refuses it (a link
 	elsewhere). Their Prototypes and comments wait for `after_delete`, past every check,
 	because a Prototype's files go when its row does.
@@ -239,6 +242,7 @@ def on_trash(doc, method=None) -> None:
 
 	frappe.db.delete("Sketch Prototype Editor", {"user": doc.name})
 	frappe.db.delete("Sketch Seen", {"user": doc.name})
+	likes.forget_user(doc.name)
 
 
 def after_delete(doc, method=None) -> None:
@@ -296,8 +300,9 @@ def before_rename(doc, method=None, old: str = "", new: str = "", merge: bool = 
 	"""The `User.before_rename` hook: on a merge, what the person merged into already holds wins.
 
 	Core moves every Link from `old` to `new` before `after_rename`, and a token's `user`
-	and an editor seat's (prototype, user) are unique, so the old person's copy would
-	stop the merge with a duplicate-key error. Their other token stops working.
+	and an editor seat's and a like's (prototype, user) are unique, so the old person's copy
+	would stop the merge with a duplicate-key error. Their other token stops working, and
+	a like of the merged-into person's own Prototype goes, since nobody likes their own.
 	"""
 	if not merge:
 		return
@@ -310,6 +315,8 @@ def before_rename(doc, method=None, old: str = "", new: str = "", merge: bool = 
 	held = frappe.get_all("Sketch Prototype Editor", filters={"user": new}, pluck="prototype")
 	if held:
 		frappe.db.delete("Sketch Prototype Editor", {"user": old, "prototype": ["in", held]})
+
+	likes.drop_duplicates_on_merge(old, new)
 
 
 def after_rename(doc, method=None, old: str = "", new: str = "", merge: bool = False) -> None:
