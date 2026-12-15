@@ -463,6 +463,9 @@ const phase = useDemoState('Cycle phase', ['Self', '360', 'Manager', 'Results'])
   in the page that uses it.
 - A page's state is that page's own: the same name on two pages is two values,
   unless `App.vue` declares it the same way; then it is the app-wide one.
+- The pill marks a persona row with a person icon. A state named Role, View as,
+  Persona or User is one; for any other name pass `{ kind: 'role' }` as the
+  third argument (`{ kind: 'state' }` turns it off).
 - A demo flow can move it, for example `phase.value = '360'` on submit.
 - A long list of options goes in groups: pass an object instead of an array, and
   the pill shows a heading for each group. The first option of the first group

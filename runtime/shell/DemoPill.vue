@@ -21,6 +21,8 @@ const [DefineRow, RowOf] = createReusableTemplate<{ s: Row }>({
 })
 
 const isState = (s: Row): s is ModelState => !('key' in s)
+// The row's icon, in the label's ink. A state the frame did not type (an older runtime) is a plain state.
+const iconOf = (s: Row) => (!isState(s) ? 'lucide-layers' : s.kind === 'role' ? 'lucide-user-round' : 'lucide-toggle-right')
 const setRows = computed(() => demo.sets)
 const appRows = computed(() => demo.states.filter((s) => s.path === ''))
 const pageStateRows = computed(() => demo.states.filter((s) => s.path !== ''))
@@ -157,7 +159,12 @@ function openHere() {
 			@mouseenter="hover(isState(s) ? null : (s as ModelSet))"
 			@mouseleave="hover(null)"
 		>
-			<span class="flex min-w-0 items-center pl-2 text-p-sm text-ink-gray-5 max-md:max-w-[7rem]">
+			<span class="flex min-w-0 items-center pl-2 text-p-sm text-ink-gray-5 max-md:max-w-[8.5rem]">
+				<!-- What the row is: a person, a Variants set, or another state. One line tall, so it sits on the title's first
+				line when the title wraps on a phone. -->
+				<span class="mr-1.5 flex h-[1lh] shrink-0 items-center self-start" aria-hidden="true">
+					<span class="size-4" :class="iconOf(s)" />
+				</span>
 				<span class="whitespace-nowrap max-md:whitespace-normal">{{ s.label }}</span>
 				<span
 					v-if="freshOf(s)"
