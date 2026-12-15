@@ -47,6 +47,7 @@ export const changes: Change[] = [
     kind: 'feature',
     title: 'Reviews on the page',
     line: 'Ask your agent to review a prototype and each finding shows as a box on the page, with the list beside it. Pins now open when you hover them.',
+    ...clip('review-on-page', '420 / 600'),
   },
   {
     id: 'profile-photo',
