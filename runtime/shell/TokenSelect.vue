@@ -227,8 +227,8 @@ onBeforeUnmount(() => {
 			</template>
 			<span class="min-w-0 flex-1 truncate text-left" :class="mixed ? 'text-ink-gray-5' : muted && 'text-ink-gray-4'">{{ text }}</span>
 		</button>
-		<!-- Changed: a violet dot, which turns into a reset button on hover. -->
-		<span v-if="changed" class="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-surface-violet-7 group-hover:hidden" aria-hidden="true" />
+		<!-- Changed: an indigo dot, which turns into a reset button on hover. -->
+		<span v-if="changed" class="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-annotate group-hover:hidden" aria-hidden="true" />
 		<button
 			v-if="changed"
 			type="button"

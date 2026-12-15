@@ -105,6 +105,7 @@ export function demoModel(router: any) {
     states: pageStates.map((s) => ({
       id: `state:${idOf(s.path, s.key)}`,
       label: s.label,
+      kind: s.kind ?? 'state',
       path: s.path,
       value: stateOf(s),
       options: [...s.options],

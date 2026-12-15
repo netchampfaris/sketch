@@ -16,7 +16,7 @@ import { initActions, placeToasts } from './actions'
 import { initApi } from './api'
 import { freshOptions, initBadges } from './badges'
 import { frameGone, page, post, receive, setFrameWindow } from './frame'
-import { restoreNotes, startSaving } from './notes'
+import { refreshNotes, restoreNotes, startSaving } from './notes'
 import CanvasLayer from './CanvasLayer.vue'
 import ConfirmVariantDialog from './ConfirmVariantDialog.vue'
 import DemoPill from './DemoPill.vue'
@@ -149,6 +149,12 @@ function onBuilding(next: boolean) {
 	if (WORDED.includes(frameStatus)) sendCopy()
 }
 
+// The revision moved: the agent wrote files, or changed the saved notes (their epoch is part of it).
+function onRevision() {
+	reloadFrame()
+	if (noter) void refreshNotes()
+}
+
 let live: LiveReload | null = null
 // The variant writes (Make default, Keep only this, Delete variant) reload the frame and hold the live reload meanwhile.
 initActions({
@@ -166,7 +172,7 @@ onMounted(() => {
 	window.addEventListener('hashchange', onHashChange)
 	// Only the owner has an agent writing to the tree, and only the owner's page carries a baseline.
 	if (props.boot.role === 'owner' && props.boot.rev)
-		live = startLiveReload(props.boot.slug, props.boot.rev, reloadFrame, building, onBuilding)
+		live = startLiveReload(props.boot.slug, props.boot.rev, onRevision, building, onBuilding)
 	// Only the owner's boot carries `moved`. It stays until they dismiss it (MovedNotice.vue).
 	if (boot.moved)
 		toast.custom(markRaw(MovedNotice), {

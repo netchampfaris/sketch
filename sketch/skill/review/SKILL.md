@@ -67,10 +67,14 @@ Call `add_notes` once with every finding:
   covers (all three misaligned cards, not one). Use selectors you confirmed in
   the page: a class, an id or a data attribute, never a `div:nth-of-type`
   chain. `text` is an element's exact visible text, the fallback anchor.
-- `reveal` names the demo state (`{name, value}`) or `<Variants>` option
-  (`{set, option}`) the problem lives in. Leave it out for the default view.
-- A problem inside a dialog or a tab: anchor the real elements inside it.
-  Sketch boxes the trigger until the person clicks the finding, then opens it.
+- `reveal` says what shows the area when it is not on screen on load: the
+  demo state (`demo_state: {name, value}`), the `<Variants>` option
+  (`option: {set, option}`), or the control to click (`click: {selector}` or
+  `click: {text}`: a dialog's button, a tab). Leave it out for the default view.
+- A problem inside a dialog or a tab: anchor the real elements inside it, name
+  its button or tab in `reveal.click`, and for a dialog give its title as
+  shown in `reveal.dialog`. Sketch boxes that control until the person clicks
+  the finding, then opens it.
 - Each call replaces earlier review findings the person has not applied yet.
   At most 15 per call.
 
@@ -78,11 +82,16 @@ Call `add_notes` once with every finding:
 
 Call `get_annotations` and read `placed` on each review note.
 
-- `placed: true`: done. Still check its tag and text are the elements you meant.
-- `placed: "around"`: it fell back to the nearest container. Accept it when
-  that container is the area the problem is about; otherwise re-anchor.
-- `placed: false`, or the wrong elements: re-anchor with another `add_notes`
-  call carrying every finding, using better selectors or exact visible text.
+- `placed: true`: done. Still check `placed_on` (its tag and text) is the
+  elements you meant.
+- `placed: false` with `around_on`: it fell back to the nearest container.
+  Accept it when that container is the area the problem is about; otherwise
+  re-anchor.
+- `placed: false` with `reason` "behind a click" or "in another state": the
+  area is not on screen yet, and Sketch boxes what shows it. Nothing to fix.
+- `placed: false` with any other `reason` ("no match", "hidden", "more than
+  one match"), or the wrong elements: re-anchor with another `add_notes` call
+  carrying every finding, using better selectors or exact visible text.
 - `placed` missing: the page has not been opened since. Tell the person to open
   it; the findings list opens on its own.
 

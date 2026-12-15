@@ -6,7 +6,7 @@
 import { computed, defineComponent, h, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Variants from './Variants.vue'
-import { applyStateLink, hookRouter, humanise, idOf, mirrorStates, pageKeyOf, readOptions, sandboxKey, stateKeyOf, stateValues, states } from './state'
+import { applyStateLink, hookRouter, humanise, idOf, kindOf, mirrorStates, pageKeyOf, readOptions, sandboxKey, stateKeyOf, stateValues, states } from './state'
 
 export { Variants }
 export { default as Chrome } from './Chrome.vue'
@@ -23,9 +23,11 @@ const appWide = new Map<string, string>()
 
 // A demo value (a persona, a workflow phase). The first option is the default. Options are a list, or an object of
 // groups ({ Data: ['Default', 'Loading'], Access: ['Read-only'] }). `of` ("Supplier card/Compact", a set's label and
-// an option's label) makes it a component state: drawn on the canvas, never in the Demo pill or the URL.
-export function useDemoState<T extends string>(name: string, input: readonly T[] | Record<string, readonly T[]>, config: { of?: string } = {}) {
+// an option's label) makes it a component state: drawn on the canvas, never in the Demo pill or the URL. `kind` sets the
+// Demo pill's icon: 'role' for a persona, 'state' for anything else; left out, a person's name ("Role", "View as") is a role.
+export function useDemoState<T extends string>(name: string, input: readonly T[] | Record<string, readonly T[]>, config: { of?: string; kind?: 'role' | 'state' } = {}) {
   const { options, groups } = readOptions(input)
+  const kind = kindOf(name, config.kind)
   const of = config.of?.trim() || undefined
   const key = stateKeyOf(name, of)
   // A page that declares an app-wide state again (Role, written the same) shares it: one row, one value.
@@ -40,7 +42,7 @@ export function useDemoState<T extends string>(name: string, input: readonly T[]
 
   // In a frame (a canvas tile): forced values only. Nothing reaches the live registry or the URL.
   if (sb) {
-    sb.reg.states.push({ key, label: name, path, options: [...options], count: 1, groups, of })
+    sb.reg.states.push({ key, label: name, path, options: [...options], count: 1, groups, of, kind })
     return computed<T>({
       get: () => (options.includes(sb.states[id] as T) ? (sb.states[id] as T) : options[0]),
       set: (v) => {
@@ -71,7 +73,7 @@ export function useDemoState<T extends string>(name: string, input: readonly T[]
   onMounted(() => {
     const e = states[id]
     if (e) e.count++
-    else states[id] = { key, label: name, path, options: [...options], count: 1, groups }
+    else states[id] = { key, label: name, path, options: [...options], count: 1, groups, kind }
     mirrorStates(router)
   })
   onBeforeUnmount(() => {

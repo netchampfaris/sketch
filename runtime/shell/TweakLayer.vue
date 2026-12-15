@@ -482,24 +482,24 @@ watch(live, (on) => {
 	<div
 		v-for="(r, i) in outlines.hl"
 		:key="'h' + i"
-		class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-outline-violet-6"
+		class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-annotate"
 		:style="boxStyle(r)"
 	>
-		<span class="absolute inset-0 rounded-[3px] bg-surface-violet-7 opacity-[0.06]" />
+		<span class="absolute inset-0 rounded-[3px] bg-annotate opacity-[0.06]" />
 	</div>
 
 	<div v-if="live" class="contents" :class="peek && 'invisible'">
 		<!-- Hover outline: the same style as the selection at 60%, gliding between elements. -->
 		<template v-if="outlines.hover">
 			<div
-				class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-outline-violet-6 opacity-60 transition-[transform,width,height] duration-[90ms] ease-out motion-reduce:transition-none"
+				class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-annotate opacity-60 transition-[transform,width,height] duration-[90ms] ease-out motion-reduce:transition-none"
 				:style="boxStyle(outlines.hover)"
 			>
-				<span class="absolute inset-0 rounded-[3px] bg-surface-violet-7 opacity-[0.06]" />
+				<span class="absolute inset-0 rounded-[3px] bg-annotate opacity-[0.06]" />
 			</div>
 			<div
 				v-if="outlines.hoverName"
-				class="pointer-events-none fixed z-[2147483000] whitespace-nowrap rounded-[4px] bg-surface-violet-7 px-1.5 py-0.5 text-xs font-medium text-white opacity-80"
+				class="pointer-events-none fixed z-[2147483000] whitespace-nowrap rounded-[4px] bg-annotate px-1.5 py-0.5 text-xs font-medium text-white opacity-80"
 				:style="tagStyle(outlines.hover)"
 			>
 				{{ outlines.hoverName }}
@@ -510,20 +510,20 @@ watch(live, (on) => {
 		<div
 			v-for="(r, i) in outlines.faint"
 			:key="'f' + i"
-			class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border border-dashed border-outline-violet-6 opacity-40"
+			class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border border-dashed border-annotate opacity-40"
 			:style="boxStyle(r)"
 		/>
 		<div
 			v-for="(r, i) in outlines.others"
 			:key="'o' + i"
-			class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-outline-violet-6"
+			class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-annotate"
 			:style="boxStyle(r)"
 		>
-			<span class="absolute inset-0 rounded-[3px] bg-surface-violet-7 opacity-[0.06]" />
+			<span class="absolute inset-0 rounded-[3px] bg-annotate opacity-[0.06]" />
 		</div>
 		<div
 			v-if="say"
-			class="pointer-events-none fixed z-[2147483000] whitespace-nowrap rounded-[4px] bg-surface-violet-7 px-1.5 py-0.5 text-xs font-medium text-white"
+			class="pointer-events-none fixed z-[2147483000] whitespace-nowrap rounded-[4px] bg-annotate px-1.5 py-0.5 text-xs font-medium text-white"
 			:style="{ left: `${say.x + 12}px`, top: `${say.y + 12}px` }"
 		>
 			{{ say.text }}
@@ -531,13 +531,13 @@ watch(live, (on) => {
 
 		<template v-if="selRect">
 			<div
-				class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-outline-violet-6"
+				class="pointer-events-none fixed left-0 top-0 z-[2147483000] rounded-[4px] border-[1.5px] border-solid border-annotate"
 				:style="boxStyle(selRect)"
 			>
-				<span class="absolute inset-0 rounded-[3px] bg-surface-violet-7 opacity-[0.06]" />
+				<span class="absolute inset-0 rounded-[3px] bg-annotate opacity-[0.06]" />
 			</div>
 			<div
-				class="pointer-events-none fixed z-[2147483000] whitespace-nowrap rounded-[4px] bg-surface-violet-7 px-1.5 py-0.5 text-xs font-medium text-white"
+				class="pointer-events-none fixed z-[2147483000] whitespace-nowrap rounded-[4px] bg-annotate px-1.5 py-0.5 text-xs font-medium text-white"
 				:style="tagStyle(selRect)"
 			>
 				{{ model?.name }}

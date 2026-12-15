@@ -97,7 +97,10 @@ const rows = computed(() => (view.value === 'Empty' ? [] : ISSUES))
 Before you build a new screen, read the ones that match its decisions (a list
 page needs at least `lists.md` and `toolbars-and-filters.md`). Each says when to use
 the pattern, the decisions that make it look right, and a short excerpt from
-a frappe-ui app built that way. They transfer to any domain.
+a frappe-ui app built that way. They transfer to any domain. Take a layout for
+its structure, not its content: fill its sections with what suits the request
+(a record page needs no activity timeline). Keep the reference's content when
+it fits better.
 
 | File | Read when you decide |
 |---|---|

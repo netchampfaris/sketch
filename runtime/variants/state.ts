@@ -33,7 +33,13 @@ export type DGroup = { title: string; options: string[] }
 // `path` is the matched route record's path for a page state, and '' for an app-wide state. `options` is always the
 // flat list, first one the default; `groups` is there only when the caller wrote them in groups. `of` is set on a
 // component state ("Supplier card/Compact"): it is drawn on the canvas and never listed in the live registry.
-export type DState = { key: string; label: string; path: string; options: string[]; count: number; groups?: DGroup[]; of?: string }
+// `kind` says what the Demo pill's row stands for: a person the page is seen as (`role`), or any other condition (`state`).
+export type DKind = 'role' | 'state'
+export type DState = { key: string; label: string; path: string; options: string[]; count: number; groups?: DGroup[]; of?: string; kind?: DKind }
+
+// A state named for a person ("Role", "View as", "Persona") is a role unless the caller says otherwise.
+const PERSON = /^(roles?|personas?|users?|(view(ing)?|signed in|logged in|acting|seen) as|as|viewer|audience|perspective|who)$/i
+export const kindOf = (name: string, kind?: unknown): DKind => (kind === 'role' || kind === 'state' ? kind : PERSON.test(name.trim()) ? 'role' : 'state')
 
 // What a frame (an offscreen or live render of a page) is told, and where it reports.
 // `inDialogs`, only where a frame asks for it (Discover.vue): the sets with a copy inside a frappe-ui Dialog.

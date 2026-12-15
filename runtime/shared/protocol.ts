@@ -38,6 +38,9 @@ export const CAPS = {
 	tokens: 200,
 } as const
 
+// The most findings one review pins (sketch/mcp/tools.py MAX_REVIEW_NOTES), with room for a page's older ones.
+export const MAX_REVIEW = 30
+
 export type Rect = { x: number; y: number; w: number; h: number }
 type Obj = Record<string, unknown>
 
@@ -178,6 +181,60 @@ const seek = (v: unknown): Seek | null => {
 	)
 }
 
+// A review's finding (sketch/mcp/tools.py add_notes), as the frame looks for it (runtime/agent/review.ts): the selectors
+// and words the agent named its area by, the file whose template draws it, the control the agent said shows it, and the
+// way back to it the page learned once it was on screen (a note's `reveal`).
+export type ReviewItem = { id: string; selectors: string[]; texts: string[]; file: string; click?: { selector: string; text: string }; way: RevealStep[] }
+const reviewItem = (v: unknown): ReviewItem | null => {
+	if (!isObj(v)) return null
+	const base = all({
+		id: str(v.id, 40),
+		selectors: strings(v.selectors ?? [], 10, CAPS.selector),
+		texts: strings(v.texts ?? [], 10, CAPS.text),
+		file: str(v.file ?? '', CAPS.route),
+		way: revealPath(v.way ?? []),
+	})
+	const click = isObj(v.click) ? all({ selector: str(v.click.selector ?? '', CAPS.selector), text: str(v.click.text ?? '', CAPS.text) }) : null
+	return base && (click ? { ...base, click } : base)
+}
+// Why a finding's area is not exact: nothing fits, more than one thing does, or what fits is not drawn.
+export const REVIEW_MISSES = ['no match', 'more than one match', 'hidden'] as const
+export type ReviewMiss = (typeof REVIEW_MISSES)[number]
+// Where a finding's box is now, in the page's viewport (no `rect`: not drawn). `exact`: around every element its selectors and words found, one
+// each; `around`: around the nearest container of what they matched; `trigger`: around the control that shows it (a
+// dialog's button, a tab), with the `way` to press; `none`: no box. `miss`: why it is not exact ('' when every anchor
+// was). `tag` and `text`: what the box is on (its first element). `count`: the exact elements. `inside`: the title of
+// the dialog an exact area sits in. `behind`: under the page's open dialog.
+export const REVIEW_KINDS = ['exact', 'around', 'trigger', 'none'] as const
+export type ReviewBox = {
+	id: string
+	kind: (typeof REVIEW_KINDS)[number]
+	rect?: Rect
+	miss: ReviewMiss | ''
+	tag: string
+	text: string
+	count: number
+	inside: string
+	behind: boolean
+	way: RevealStep[]
+}
+const reviewBox = (v: unknown): ReviewBox | null => {
+	if (!isObj(v)) return null
+	const base = all<Omit<ReviewBox, 'rect'>>({
+		id: str(v.id, 40),
+		kind: oneOf(v.kind, REVIEW_KINDS),
+		miss: v.miss === '' ? '' : oneOf(v.miss, REVIEW_MISSES),
+		tag: str(v.tag ?? '', 40),
+		text: str(v.text ?? '', 80),
+		count: num(v.count ?? 0),
+		inside: str(v.inside ?? '', 80),
+		behind: bool(v.behind ?? false),
+		way: revealPath(v.way ?? []),
+	})
+	const at = v.rect === undefined ? undefined : rect(v.rect)
+	return base && at !== null ? { ...base, ...(at ? { rect: at } : {}) } : null
+}
+
 // One step of the way back to an element inside something that closes (runtime/agent/dom.ts revealOf): the control
 // that opened it and how it shows it is open. A path is outermost first, at most MAX_REVEAL steps.
 // `press` is a plain control seen opening a floating layer (runtime/agent/openers.ts), with nothing on it that says
@@ -297,6 +354,10 @@ export type FromFrame = {
 	// A floating layer a pick saw open has closed: `ok` when focus went back to the control seen opening it, so that
 	// control is its opener (a `press` RevealStep with this `layer`); else it is not.
 	opener: { layer: string; ok: boolean }
+	// Where the boxes of the review findings the shell tracks (ToFrame `review:track`) are now, every one, whenever any
+	// moves or changes. The shell saves how each landed on its note, for the agent to read back: the one message besides
+	// `theme:choose` that leads to a write, and it only ever says where an area is, about findings the shell asked after.
+	'review:boxes': { boxes: ReviewBox[] }
 	// The canvas as it is drawn: what it shows (`view`), the pan and zoom, how wide the zoom pill in the bottom-right
 	// corner is, and the boxes of the title and zoom pills (`pills`, with their corner radius), which the pins go under. `tiles` (in the canvas's own coordinates, before pan and zoom), `pages` and `items` (the Show list's rows)
 	// come only when they changed: the pan and zoom alone come once per frame while they move.
@@ -413,7 +474,7 @@ export type ModelSet = {
 	options: ModelOption[]
 }
 // `groups` is there only when the state was declared in groups ({ Data: ['Default', 'Loading'], Access: [...] }).
-export type ModelState = { id: string; label: string; path: string; value: string; options: string[]; groups?: { title: string; options: string[] }[] }
+export type ModelState = { id: string; label: string; kind?: 'role' | 'state'; path: string; value: string; options: string[]; groups?: { title: string; options: string[] }[] }
 // `rect` is in the canvas's own coordinates: the screen point is pan + rect * zoom.
 // A set's tile also says which `<Variants>` it is (its name and file) and how many options the set has: what Make default
 // and Keep only this ask the server for. A lying frame can only name another option for the owner's real click.
@@ -496,7 +557,7 @@ const stateGroup = (v: unknown) => (isObj(v) ? all<{ title: string; options: str
 const modelState = (v: unknown): ModelState | null => {
 	if (!isObj(v)) return null
 	const base = all<Omit<ModelState, 'groups'>>({ id: str(v.id), label: str(v.label), path: str(v.path, CAPS.route), value: str(v.value), options: strings(v.options, CAPS.options) })
-	return base && some<ModelState>({ ...base, groups: v.groups === undefined ? null : list(v.groups, CAPS.options, stateGroup) })
+	return base && some<ModelState>({ ...base, kind: v.kind === undefined ? null : oneOf(v.kind, ['role', 'state'] as const), groups: v.groups === undefined ? null : list(v.groups, CAPS.options, stateGroup) })
 }
 const canvasTile = (v: unknown): CanvasTile | null =>
 	isObj(v)
@@ -648,6 +709,7 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 	rects: (d) => all({ req: str(d.req, 40), map: rectMap(d.map) }),
 	track: (d) => all({ map: rectMap(d.map), labels: record(d.labels ?? {}, CAPS.tracked, (x) => str(x)), near: record(d.near ?? {}, CAPS.tracked, rect), behind: strings(d.behind ?? [], CAPS.tracked) }),
 	opener: (d) => all({ layer: str(d.layer, 40), ok: bool(d.ok) }),
+	'review:boxes': (d) => all({ boxes: list(d.boxes, MAX_REVIEW, reviewBox) }),
 	canvas: (d) => {
 		const base = all({
 			open: bool(d.open),
@@ -797,6 +859,10 @@ export type ToFrame = {
 	// and again whenever the agent starts or stops building.
 	copy: { owner: boolean; building: boolean }
 	scrollTo: { selector: string; smooth: boolean; seek?: Seek }
+	// The review findings of this page: the frame keeps their boxes measured, as it does a pin's element, and answers
+	// with `review:boxes`. An empty list stops it. `review:scroll` brings one's area into view.
+	'review:track': { items: ReviewItem[] }
+	'review:scroll': { id: string }
 	// Escape pressed in the shell while a page menu, popover or list is open: the page's own layer takes it.
 	escape: Obj
 	// A press on the Demo pill: the page's open menus, popovers and dialog close as on a press outside them.
@@ -921,6 +987,8 @@ export const toFrame: { [K in keyof ToFrame]: (d: Obj) => ToFrame[K] | null } = 
 		const base = all({ selector: str(d.selector, CAPS.selector), smooth: bool(d.smooth ?? false) })
 		return base && some({ ...base, seek: d.seek === undefined ? null : seek(d.seek) })
 	},
+	'review:track': (d) => all({ items: list(d.items, MAX_REVIEW, reviewItem) }),
+	'review:scroll': (d) => all({ id: str(d.id, 40) }),
 	escape: () => ({}),
 	outside: () => ({}),
 	'tweak:inspect': (d) => {
