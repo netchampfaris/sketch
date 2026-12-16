@@ -299,7 +299,7 @@ class SketchViewerRenderer(BaseRenderer):
 		carrying the signature, so `is_owner` is false for it, and without this
 		test every check would be counted as a stranger reading a public link.
 		"""
-		from sketch import events
+		from sketch import events, visits
 
 		if not frappe.form_dict.get("sig"):
 			# An invited editor who opens it has seen the invitation and any default made of their variant.
@@ -308,8 +308,20 @@ class SketchViewerRenderer(BaseRenderer):
 			# invitation stays news for ever.
 			frappe.db.commit()
 
-		who = "check" if frappe.form_dict.get("sig") else ("owner" if self.is_owner else "public")
-		events.record(events.VIEWER_OPEN, prototype=self.doc.name, detail=who)
+		if frappe.form_dict.get("sig"):
+			events.record(events.VIEWER_OPEN, prototype=self.doc.name, detail="check")
+			return
+
+		# A link preview (LinkedInBot, Slackbot, ...) is not a reader.
+		request = getattr(frappe.local, "request", None)
+		if request is not None and visits.is_bot(request.headers.get("User-Agent")):
+			return
+
+		# `user` is the session user, so a `public` row with no user is a guest
+		# and one with a user is someone signed in who is not the owner.
+		visits.track("viewer", prototype=self.doc.name)
+		who = "owner" if self.is_owner else "public"
+		events.record(events.VIEWER_OPEN, prototype=self.doc.name, detail=who, **visits.context())
 
 	def render_shell(self):
 		"""Sketch's own page around the Prototype's iframe.

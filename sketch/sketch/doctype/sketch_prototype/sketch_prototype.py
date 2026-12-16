@@ -52,9 +52,16 @@ class SketchPrototype(Document):
 
 		`check_room` undoes a refused row, so it is gone whoever catches the error.
 		"""
-		from sketch import prototype
+		from sketch import events, prototype
 
 		prototype.check_room(self.owner)
+		first = not frappe.db.exists("Sketch Prototype", {"owner": self.owner, "name": ("!=", self.name)})
+		events.record(
+			events.PROTOTYPE_CREATED,
+			user=self.owner,
+			prototype=self.name,
+			detail="first" if first else "more",
+		)
 
 	def validate(self):
 		from sketch import prototype

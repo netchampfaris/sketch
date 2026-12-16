@@ -12,7 +12,13 @@
   "prototype",
   "ok",
   "detail",
-  "ms"
+  "ms",
+  "visitor",
+  "source",
+  "referrer",
+  "medium",
+  "campaign",
+  "device"
  ],
  "fields": [
   {
@@ -66,12 +72,54 @@
    "fieldtype": "Int",
    "label": "Ms",
    "read_only": 1
+  },
+  {
+   "description": "Anonymous id from a first-party cookie. Page loads only.",
+   "fieldname": "visitor",
+   "fieldtype": "Data",
+   "label": "Visitor",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "Where the visitor first came from (first touch).",
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "label": "Source",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The host this page load came from, normalised.",
+   "fieldname": "referrer",
+   "fieldtype": "Data",
+   "label": "Referrer",
+   "read_only": 1
+  },
+  {
+   "fieldname": "medium",
+   "fieldtype": "Data",
+   "label": "UTM medium",
+   "read_only": 1
+  },
+  {
+   "fieldname": "campaign",
+   "fieldtype": "Data",
+   "label": "UTM campaign",
+   "read_only": 1
+  },
+  {
+   "description": "phone or desktop",
+   "fieldname": "device",
+   "fieldtype": "Data",
+   "label": "Device",
+   "read_only": 1
   }
  ],
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-09-02 00:00:00.000000",
+ "modified": "2026-12-16 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Sketch",
  "name": "Sketch Event",

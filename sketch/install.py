@@ -23,6 +23,31 @@ def after_install() -> None:
 	setup_site_settings()
 	setup_github_login()
 	setup_profile_fields()
+	setup_source_field()
+
+
+def setup_source_field() -> None:
+	"""Add `User.sketch_source`: where a person first came from, set once at signup (`sketch.visits`).
+
+	Empty for every account made before it existed; the funnel reads that as `unknown`.
+	"""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	from sketch import profile, visits
+
+	create_custom_fields(
+		{
+			"User": [
+				{
+					"fieldname": visits.SOURCE_FIELD,
+					"label": "Sketch Source",
+					"fieldtype": "Data",
+					"insert_after": profile.PHOTO_SOURCE_FIELD,
+					"read_only": 1,
+				}
+			]
+		}
+	)
 
 
 def setup_profile_fields() -> None:

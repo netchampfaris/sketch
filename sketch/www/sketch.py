@@ -69,7 +69,22 @@ AFTER_LOGIN_COOKIE = "sketch_after_login"
 AFTER_LOGIN_MAX_AGE = 600
 
 
+#: The page kind a visit to each SPA path is filed under (`sketch.visits`).
+#: Anything else here (`/settings`, `/sketch/...`) is the app itself.
+PAGE_KINDS = {
+	"": "home",
+	"/index": "home",
+	"/feed": "feed",
+	"/about": "feed",
+	"/features": "features",
+	"/changelog": "changelog",
+}
+
+
 def get_context():
+	# Before the Guest redirect below: `/?utm_source=...` loses its query on the
+	# way to /feed, and the first touch must be read here or never.
+	_track_visit()
 	if frappe.session.user == "Guest":
 		# Returns only for a path in PUBLIC_PATHS. Every other Guest leaves
 		# this page, so no Guest is handed the bundle for a screen that needs
@@ -84,6 +99,14 @@ def get_context():
 	frappe.db.commit()
 	# The page serves Guests too, so the boot holds the CSRF token and nothing about the server.
 	return frappe._dict(boot=frappe._dict(csrf_token=csrf_token))
+
+
+def _track_visit() -> None:
+	from sketch import visits
+
+	request = getattr(frappe.local, "request", None)
+	path = (getattr(request, "path", "/") or "/").rstrip("/")
+	visits.track(PAGE_KINDS.get(path, "app"))
 
 
 def _redirect_guest() -> None:
