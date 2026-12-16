@@ -1,0 +1,44 @@
+# Sign-in and onboarding
+
+## When to use
+
+The first minutes: signing in, creating a workspace, inviting a team, getting
+to the first useful thing. Its job is the first result, not a tour.
+
+## Components
+
+- A centred card with no app shell: `FormControl`/`TextInput`/`Password` for
+  fields, `Button` `variant="solid"` full width for the action, `Divider` with
+  "or" before a "Continue with Google" `variant="outline"` `Button`.
+- Steps: plain step labels or `Progress`; `RadioGroup` or a grid of option
+  tiles for a choice (tiles are bordered `button`s with a `lucide-*` icon).
+- `Alert` for a sign-in error.
+- In the app afterwards: a setup checklist on the first page (a bordered
+  section of rows with a `lucide-circle` / `lucide-circle-check` icon and a
+  `Progress`), not a modal tour.
+
+## The decisions
+
+- **Page**: `min-h-screen grid place-items-center bg-surface-gray-1 px-4`; the
+  card `w-full max-w-sm rounded-6 bg-surface-base p-6 shadow-sm` (a floating
+  card earns its shadow) with the logo, a `text-xl-semibold` title, one line
+  of `text-p-base text-ink-gray-5`, then fields `space-y-4`.
+- **Steps**: at most four, each one question. Show "Step 2 of 3" and a Back.
+  Skip is allowed on everything optional.
+- **The last step lands in the app** with something already there: sample
+  data or the thing they just made, plus the checklist.
+
+## States
+
+- **Error**: wrong password as the field's `error`, not a toast.
+- **Loading**: the action `Button` `loading`, fields disabled.
+
+## Leave to the app
+
+Which steps exist, the copy, whether there is a workspace at all.
+
+## Pitfalls
+
+- A carousel of feature slides.
+- Asking for things the app can learn later.
+- The app shell around a sign-in card.

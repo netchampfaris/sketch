@@ -36,7 +36,7 @@ each one built.
 | read and change one record | Record page | tabs and activity on the left, a `w-[22rem] border-s` field panel on the right |
 | browse visual items | Grid | cards with a preview, `grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-3` |
 | write | Compose | focused page, no sidebar, `Editor` plus `EditorFixedMenu`, `max-w-[770px]` |
-| see how things stand | Dashboard | centred `max-w-4xl space-y-6`, KPI strip as `divide-x divide-outline-gray-2` |
+| see how things stand | Dashboard | centred `max-w-5xl space-y-6`, a row of `NumberCard`s, charts from `frappe-ui/charts` |
 | change settings | Settings | `SettingsDialog`, nav groups, `space-y-11 pt-6` sections of `SettingsRow` |
 
 A list and its detail are two routes with the id as a parameter, not one
@@ -48,7 +48,7 @@ Never a plain title or a heading there.
 
 Sidebar `14rem`. Page header `min-h-12`. Gutters `px-3 sm:px-5`, the same pair
 on header and body. Reading pages `max-w-[940px]` centred, prose
-`max-w-[770px]`, dashboards `max-w-4xl`. Stacks: sections `space-y-6`, form
+`max-w-[770px]`, dashboards `max-w-5xl`. Stacks: sections `space-y-6`, form
 fields `space-y-4`, sidebar nav `space-y-0.5`, inline actions `gap-2`. Page top
 `pt-5`, scroll-area bottom `pb-10` or more. The layout swaps for phone below
 768px (`max-md:`, or `useMediaQuery('(min-width: 768px)')`), not at `sm`. On a phone,
@@ -92,10 +92,33 @@ const rows = computed(() => (view.value === 'Empty' ? [] : ISSUES))
 </div>
 ```
 
+## Which reference for which screen
+
+Before you write a screen, read its reference. Every app also needs
+`app-shell.md` and `empty-and-loading.md`.
+
+| Screen | Read |
+|---|---|
+| List | `lists.md`, `toolbars-and-filters.md` |
+| Table | `lists.md` (table rows), `toolbars-and-filters.md` |
+| Detail page | `record-page.md` |
+| Dashboard | `dashboard.md` |
+| Form or wizard | `forms-and-wizards.md` |
+| Settings | `settings.md` |
+| Kanban board | `cards-and-boards.md` |
+| Calendar | `calendar.md` |
+| Chat or inbox | `chat-and-inbox.md` |
+| Sign-in or onboarding | `onboarding.md` |
+| Landing page | `landing.md` |
+| Something else | the closest two above, plus `status-and-colour.md` |
+
+A reference fixes the structure, the components and the polish. The content,
+what to emphasise and the product's personality are yours.
+
 ## References
 
-Before you build a new screen, read the ones that match its decisions (a list
-page needs at least `lists.md` and `toolbars-and-filters.md`). Each says when to use
+Each file below says when to use the pattern, the decisions that make it look
+right, and a short excerpt. Each says when to use
 the pattern, the decisions that make it look right, and a short excerpt from
 a frappe-ui app built that way. They transfer to any domain. Take a layout for
 its structure, not its content: fill its sections with what suits the request
@@ -115,5 +138,12 @@ it fits better.
 | [references/motion-and-feel.md](references/motion-and-feel.md) | press and hover states, transitions, easing, reduced motion |
 | [references/phone-web.md](references/phone-web.md) | phone fixes: tap, scroll, viewport height, inputs that zoom |
 | [references/whole-files.md](references/whole-files.md) | a complete small app to start from: router, shell, list, detail |
+| [references/dashboard.md](references/dashboard.md) | a dashboard: KPI row, charts, what needs action |
+| [references/settings.md](references/settings.md) | settings: the SettingsDialog family, panels, rows |
+| [references/forms-and-wizards.md](references/forms-and-wizards.md) | a create dialog, a long form, a wizard |
+| [references/calendar.md](references/calendar.md) | a month, week or agenda view |
+| [references/chat-and-inbox.md](references/chat-and-inbox.md) | an inbox or chat: thread list, thread, composer |
+| [references/onboarding.md](references/onboarding.md) | sign-in, first-run steps, a setup checklist |
+| [references/landing.md](references/landing.md) | a public page that explains the product |
 
 Sources and licences: [references/credits.md](references/credits.md).
