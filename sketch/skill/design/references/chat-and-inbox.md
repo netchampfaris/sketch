@@ -22,8 +22,10 @@
 
 ## The decisions
 
-- **Split**: list `w-[22rem] shrink-0 border-e border-outline-gray-1`, the
-  thread fills the rest. Under 768px, two routes: `/inbox` and `/inbox/:id`.
+- **Split**: a panes route (app-shell.md), so both sides reach the bottom.
+  List `w-[22rem] shrink-0 border-e border-outline-gray-1`, the thread
+  `flex min-w-0 flex-1 flex-col` with the messages in a `min-h-0 flex-1`
+  `ScrollArea` and the composer under it.
 - **Row**: `h-auto py-2.5`, three lines: name and time (`text-sm
   text-ink-gray-5`, right aligned, fixed width), subject in `text-base
   text-ink-gray-8 truncate`, a one-line preview in `text-sm text-ink-gray-5
@@ -47,9 +49,15 @@
   up"), different from First use.
 - **Long text**: previews truncate; message bodies wrap (`break-words`).
 
-## Leave to the app
+## On a phone
 
-Who talks to whom, the scopes, whether threads have status. Keep the frame.
+Two routes, `/inbox` and `/inbox/:id`: the list full width, then the thread with
+Back in `PageHeaderMobile` and the composer pinned above the keyboard.
+
+## Make it yours
+
+Who talks to whom, the scopes, whether threads have status, inbox or chat
+voice. Keep the frame, the row's three lines and the docked composer.
 
 ## Pitfalls
 

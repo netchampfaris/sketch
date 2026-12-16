@@ -33,9 +33,18 @@ to the first useful thing. Its job is the first result, not a tour.
 - **Error**: wrong password as the field's `error`, not a toast.
 - **Loading**: the action `Button` `loading`, fields disabled.
 
-## Leave to the app
+- **First use** is this screen; **Long text**: a long workspace or product
+  name wraps in the title, never widens the card.
 
-Which steps exist, the copy, whether there is a workspace at all.
+## On a phone
+
+The same card, `px-4` from the edges and no shadow; the actions stay full
+width. Nothing else changes.
+
+## Make it yours
+
+Which steps exist, the copy, the logo, whether there is a workspace at all.
+Keep the card, its width and one action per step.
 
 ## Pitfalls
 

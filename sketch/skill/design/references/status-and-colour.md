@@ -82,3 +82,8 @@ state dots, deadlines that are close or late, unread dots and avatars.
 Everything else is gray. If the user asks for more colour, add it to one of
 those meaningful places (a category dot, a chart series), never to surfaces,
 headers or buttons.
+
+## Make it yours
+
+Which states exist and which of them are coloured, the deadline thresholds, the
+category set. Keep one lookup per kind and gray for everything at rest.

@@ -26,7 +26,9 @@ def template_of(text: str) -> str:
 	return text[start:end] if start != -1 and end != -1 else ""
 
 
-CHART_TAG = re.compile(r"^(Bar|Line|Area|Donut|Funnel|PercentageBar|Heatmap|CalendarHeatmap|Scatter|Sankey)Chart$")
+CHART_TAG = re.compile(
+	r"^(Bar|Line|Area|Donut|Funnel|PercentageBar|Heatmap|CalendarHeatmap|Scatter|Sankey)Chart$"
+)
 TAG = re.compile(r"<(/?)([A-Za-z][\w.-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>")
 
 
@@ -57,33 +59,70 @@ def lint_file(path: str, text: str) -> list[str]:
 		found.append(f"{path}: {message}")
 
 	if "<table" in tpl:
-		add("a <table>. Use the List family from frappe-ui/list (List, ListHeader, ListRows, ListRow, ListCell). Read design/references/lists.md.")
+		add(
+			"a <table>. Use the List family from frappe-ui/list (List, ListHeader, ListRows, ListRow, ListCell). Read design/references/lists.md."
+		)
 	if re.search(r"fixed inset-0|bg-black/\d", tpl):
-		add("a hand-built overlay. Use Dialog with v-model:open, or dialog.confirm / dialog.prompt, or BottomSheet on a phone.")
+		add(
+			"a hand-built overlay. Use Dialog with v-model:open, or dialog.confirm / dialog.prompt, or BottomSheet on a phone."
+		)
 	raw = re.findall(r"<(input|select|textarea)\b", tpl)
 	if raw:
-		add(f"{len(raw)} raw <{'/'.join(sorted(set(raw)))}>. Use FormControl, TextInput, Select, Textarea, Checkbox or Switch (design/references/forms-and-wizards.md; a composer: chat-and-inbox.md).")
+		add(
+			f"{len(raw)} raw <{'/'.join(sorted(set(raw)))}>. Use FormControl, TextInput, Select, Textarea, Checkbox or Switch (design/references/forms-and-wizards.md; a composer: chat-and-inbox.md)."
+		)
 	buttons = len(re.findall(r"<button\b", tpl))
 	if buttons > 3:
-		add(f"{buttons} raw <button>. Use Button (variant ghost/subtle/solid) for actions; a whole clickable row may stay a button.")
-	if re.search(r"absolute[^\"]*\bz-\d+[^\"]*shadow-(md|lg|xl)|shadow-(md|lg|xl)[^\"]*absolute[^\"]*\bz-\d+", tpl) and "Dropdown" not in text and "Popover" not in text:
+		add(
+			f"{buttons} raw <button>. Use Button (variant ghost/subtle/solid) for actions; a whole clickable row may stay a button."
+		)
+	if (
+		re.search(
+			r"absolute[^\"]*\bz-\d+[^\"]*shadow-(md|lg|xl)|shadow-(md|lg|xl)[^\"]*absolute[^\"]*\bz-\d+", tpl
+		)
+		and "Dropdown" not in text
+		and "Popover" not in text
+	):
 		add("a hand-built floating menu or panel. Use Dropdown, Popover or HoverCard.")
 	if RAW_PALETTE.search(text) or re.search(r"#[0-9a-fA-F]{6}\b", tpl):
-		add("raw colours (hex or bg-gray-100 style). Use tokens: text-ink-*, bg-surface-*, border-outline-* (prototype/references/tokens.md).")
-	big_numbers = len(re.findall(r'class="[^"]*\btext-(?:xl|2xl|3xl|4xl)\b[^"]*\btabular-nums\b|class="[^"]*\btabular-nums\b[^"]*\btext-(?:xl|2xl|3xl|4xl)\b', tpl))
+		add(
+			"raw colours (hex or bg-gray-100 style). Use tokens: text-ink-*, bg-surface-*, border-outline-* (prototype/references/tokens.md)."
+		)
+	big_numbers = len(
+		re.findall(
+			r'class="[^"]*\btext-(?:xl|2xl|3xl|4xl)\b[^"]*\btabular-nums\b|class="[^"]*\btabular-nums\b[^"]*\btext-(?:xl|2xl|3xl|4xl)\b',
+			tpl,
+		)
+	)
 	if big_numbers and "NumberCard" not in text:
-		add("a hand-built KPI or stat tile. Use NumberCard from frappe-ui/charts. Read design/references/dashboard.md.")
-	if re.search(r':style="\{\s*(height|width):[^}]*%', tpl) and "frappe-ui/charts" not in text and "Progress" not in text:
-		add("bars drawn from divs. Use BarChart (or LineChart, DonutChart) from frappe-ui/charts inside a ChartCard. Read design/references/dashboard.md.")
+		add(
+			"a hand-built KPI or stat tile. Use NumberCard from frappe-ui/charts. Read design/references/dashboard.md."
+		)
+	if (
+		re.search(r':style="\{\s*(height|width):[^}]*%', tpl)
+		and "frappe-ui/charts" not in text
+		and "Progress" not in text
+	):
+		add(
+			"bars drawn from divs. Use BarChart (or LineChart, DonutChart) from frappe-ui/charts inside a ChartCard. Read design/references/dashboard.md."
+		)
 	bare = bare_charts(tpl)
 	if bare:
-		add(f"{bare} chart(s) drawn bare on the page. Put each in <ChartCard class=\"h-72\"> from frappe-ui/charts, with the title as the chart's own title prop, inside the card. Read design/references/dashboard.md.")
-	if re.search(r"(^|/)pages/[^/]*settings", path, re.I) and not re.search(r"\bSettings(Dialog|Panel|Row)\b", text):
-		add("a settings screen without the SettingsDialog family. Use the SettingsDialog family. Read design/references/settings.md.")
-	if re.search(r"\bw-72\b", tpl) and "shrink-0" in tpl:
+		add(
+			f'{bare} chart(s) drawn bare on the page. Put each in <ChartCard class="h-72"> from frappe-ui/charts, with the title as the chart\'s own title prop, inside the card. Read design/references/dashboard.md.'
+		)
+	if re.search(r"(^|/)pages/[^/]*settings", path, re.I) and not re.search(
+		r"\bSettings(Dialog|Panel|Row)\b", text
+	):
+		add(
+			"a settings screen without the SettingsDialog family. Use the SettingsDialog family. Read design/references/settings.md."
+		)
+	if re.search(r'shrink-0[^"]*bg-surface-gray-1|bg-surface-gray-1[^"]*shrink-0', tpl):
 		cards = re.findall(r'class="([^"]*\bp-3\b[^"]*)"', tpl)
 		if any(re.search(r"(?<![:\w-])shadow(-sm|-md)?(?![-\w])", c) and "rotate" not in c for c in cards):
-			add("a board card with a shadow at rest. Per design/references/cards-and-boards.md a card is `rounded-6 border bg-surface-elevation-1 p-3`, `hover:shadow-sm` only.")
+			add(
+				"a board card with a shadow at rest. Per design/references/cards-and-boards.md a card is `rounded-6 border bg-surface-elevation-1 p-3`, `hover:shadow-sm` only."
+			)
 	return found
 
 
@@ -105,4 +144,7 @@ def lint_tree(name: str) -> list[str]:
 def note(found: list[str]) -> str:
 	if not found:
 		return ""
-	return "\n\nDesign lints (a frappe-ui component or a Sketch reference covers these; fix them or say why not):\n" + "\n".join(f"- {line}" for line in found)
+	return (
+		"\n\nDesign lints (a frappe-ui component or a Sketch reference covers these; fix them or say why not):\n"
+		+ "\n".join(f"- {line}" for line in found)
+	)

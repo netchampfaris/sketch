@@ -19,7 +19,10 @@ built from sections and switches, and never a hand-built two-pane dialog.
 - In a panel: `SettingsHeader title` (with `#actions` for a panel's one button,
   such as "Invite"), then `SettingsBody`.
 - `SettingsRow title description` with the control in its default slot:
-  `Switch`, `Select`, `TextInput`, `Button`. One setting per row.
+  `Switch`, `Select`, `Button`, or a `TextInput class="w-56"`. One setting
+  per row. A row keeps its title readable: a control wider than `w-56` (a
+  long text field, a textarea, an editor) is not a row; it goes in the section
+  as a `FormControl` with its own label above it.
 - Lists inside settings (members, stages, integrations) use the `List` family
   or `divide-y` rows with `Avatar`, a `Badge` for the role and a `Dropdown`
   for row actions.
@@ -45,6 +48,8 @@ built from sections and switches, and never a hand-built two-pane dialog.
   team" row with the action.
 - **Limited permissions**: rows stay, controls are `disabled`, and one line in
   the header's description says who can change them.
+- **Long text**: a long title wraps under its own width; the control never
+  shrinks it to a sliver.
 
 ## Excerpt
 
@@ -86,13 +91,7 @@ From the discussions recipe (`AppSettings.vue`, `NotificationsPanel.vue`):
 The dialog fills the screen and puts its nav above the content by itself. Do
 nothing extra.
 
-## Leave to the app
+## Make it yours
 
 Which groups and settings exist, their wording, the defaults. Keep descriptions
-to one short line or none.
-
-## Pitfalls
-
-- A Settings route with a page of cards and switches.
-- A description under every row that repeats its title.
-- A Save button for switches.
+to one short line or none, never a repeat of the title. Keep the dialog, the rows and the spacing.

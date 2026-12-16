@@ -7,7 +7,9 @@
 - Body: work on the left, facts on the right
 - The field panel
 - Activity and composer
+- States
 - On a phone
+- Make it yours
 
 ## When to use
 
@@ -108,9 +110,22 @@ stand, what happened, what do I do next".
   reply"), an expand icon, and a separate button to switch to a comment. It
   grows into an editor when focused.
 
+## States
+
+Loading: the field panel's rows as `Skeleton class="h-7"` bars, the activity as
+three skeleton blocks. First use: an activity tab with nothing in it says so in
+one gray line, and the composer is still there. Long text: the last crumb
+truncates; a long title wraps in the body, never in the header.
+
 ## On a phone
 
-One column in reading order: title, the key fields in a card
+Under 768px the field panel is not beside the content: one column: title, the key fields in a card
 (`rounded-5 bg-surface-elevation-1 p-4 shadow-sm`, no border), then the
 description, then activity. The header is Back, the short id, and a menu. Tabs
 scroll sideways. See phone-layouts.md.
+
+## Make it yours
+
+Which tabs exist (a record may have no activity at all), which facts head the
+panel, what the state button holds. Keep the header, the two columns and the
+value-as-control fields.

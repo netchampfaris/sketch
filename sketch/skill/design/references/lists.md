@@ -8,7 +8,9 @@
 - Grouping
 - Selection and bulk actions
 - Keyboard
+- States
 - On a phone
+- Make it yours
 
 ## When to use which
 
@@ -122,9 +124,21 @@ A list people work through all day takes `J`/`K` to move, `Enter` to open,
 (`description` and `group` set, so a shortcuts dialog can list them). The
 keyboard row is drawn `bg-surface-gray-3`; it hides again when the mouse moves.
 
+## States
+
+First use, No results and Loading follow empty-and-loading.md: the header and
+toolbar stay, the empty state or 8 skeleton rows sit where the rows would be.
+Many items: 40 rows, not 5, so the sticky header and scrolling get tested.
+Long text: the title truncates on one line; the record page shows it all.
+
 ## On a phone
 
 Rows become stacked blocks: title (two lines allowed, `line-clamp-2`), meta
 line, then one line of the two properties that matter most as small badges or
 icon-and-word, with the time on the right. Selection starts with a long press
 and the count replaces the header title. See phone-layouts.md.
+
+## Make it yours
+
+Which columns exist and which one leads, what the meta line says, how rows
+group. Keep the row heights, the alignment and the one flexible column.

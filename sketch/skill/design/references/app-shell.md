@@ -25,6 +25,12 @@ a tab bar of the four or five places people go most, plus "You".
 - **The active item is the only filled row.** No coloured accent bar.
 - **The page beside it has no title row of its own**: its `PageHeader` holds
   the crumb and the actions.
+- **Pages that own their scrolling** (a board, an inbox split, a calendar)
+  carry `meta: { panes: true }` in the router, and the shell stops scrolling
+  for them: `<DesktopShell :scroll="!route.meta.panes">`. Their root is
+  `flex min-h-0 flex-1 flex-col`, so columns and composers reach the bottom.
+- **Bare pages** (sign-in, onboarding, landing) carry `meta: { bare: true }`
+  and App renders them without the shell: `<RouterView v-if="route.meta.bare" />`.
 
 ## Excerpt: a sidebar section with counts
 
@@ -79,9 +85,16 @@ screens; a detail page hides it and shows Back instead.
 </MobileNav>
 ```
 
+## States
+
+First use: a count of 0 shows no suffix. Long text: names truncate.
+
+## Make it yours
+
+The places, their grouping, which counts show. Keep the width, the order and the labels.
+
 ## Pitfalls
 
 - A sidebar with fifteen flat items: group them, or move the rare ones into
   the workspace menu.
 - Counts on every item including totals nobody acts on: count what needs work.
-- A page title repeated in a heading under the top bar: the crumb is the title.

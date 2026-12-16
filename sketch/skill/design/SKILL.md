@@ -112,15 +112,15 @@ Before you write a screen, read its reference. Every app also needs
 | Landing page | `landing.md` |
 | Something else | the closest two above, plus `status-and-colour.md` |
 
-A reference fixes the structure, the components and the polish. The content,
-what to emphasise and the product's personality are yours.
+A reference fixes the structure, the components and the polish. Each ends
+with "Make it yours": the content, what is largest, which column or metric
+leads, and the tone are yours, so two apps never look the same.
 
 ## References
 
 Each file below says when to use the pattern, the decisions that make it look
-right, and a short excerpt. Each says when to use
-the pattern, the decisions that make it look right, and a short excerpt from
-a frappe-ui app built that way. They transfer to any domain. Take a layout for
+right, a short excerpt from a frappe-ui app built that way, the states, the
+phone layout, and what to make your own. They transfer to any domain. Take a layout for
 its structure, not its content: fill its sections with what suits the request
 (a record page needs no activity timeline). Keep the reference's content when
 it fits better.

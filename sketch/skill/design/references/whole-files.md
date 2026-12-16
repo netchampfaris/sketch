@@ -27,13 +27,17 @@ export default [
 
 ```vue
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import { DesktopShell, Sidebar, SidebarHeader, SidebarItem, ScrollArea } from 'frappe-ui'
+
+// meta.bare: no shell (sign-in, landing). meta.panes: the page scrolls its own panes (board, inbox).
+const route = useRoute()
 </script>
 
 <template>
-  <div class="h-screen w-full bg-surface-base text-ink-gray-9">
-    <DesktopShell>
+  <RouterView v-if="route.meta.bare" />
+  <div v-else class="h-screen w-full bg-surface-base text-ink-gray-9">
+    <DesktopShell :scroll="!route.meta.panes">
       <template #sidebar>
         <Sidebar width="14rem" class="border-r">
           <SidebarHeader title="Tracker" subtitle="Acme" />
@@ -55,7 +59,7 @@ import { DesktopShell, Sidebar, SidebarHeader, SidebarItem, ScrollArea } from 'f
 ```vue
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Badge, Breadcrumbs, Button, Dialog, FormControl, PageHeader, toast } from 'frappe-ui'
+import { Breadcrumbs, Button, Dialog, FormControl, PageHeader, toast } from 'frappe-ui'
 import { useDemoState } from 'sketch:variants'
 import {
   List,
@@ -88,8 +92,9 @@ function toggleSort() {
   items.value = [...items.value].sort((a, b) => factor * a.modified.localeCompare(b.modified))
 }
 
-const themeFor = (s: string) =>
-  ({ open: 'blue', done: 'green', error: 'red' })[s] ?? 'gray'
+// State is a dot and a word (status-and-colour.md): one lookup.
+const statusDot = (s: string) =>
+  ({ open: 'bg-surface-blue-7', done: 'bg-surface-green-7', error: 'bg-surface-red-7' })[s] ?? 'bg-surface-gray-4'
 
 const showNew = ref(false)
 const form = ref({ title: '', status: 'open' })
@@ -134,10 +139,13 @@ function create() {
             <span class="truncate text-base text-ink-gray-8">{{ item.title }}</span>
           </ListCell>
           <ListCell>
-            <Badge :label="item.status" :theme="themeFor(item.status)" variant="subtle" />
+            <span class="flex items-center gap-2 text-base capitalize text-ink-gray-7">
+              <span class="size-2 shrink-0 rounded-full" :class="statusDot(item.status)" aria-hidden="true" />
+              {{ item.status }}
+            </span>
           </ListCell>
           <ListCell class="justify-end">
-            <span class="text-sm text-ink-gray-5">{{ dayjs(item.modified).fromNow() }}</span>
+            <span class="text-sm tabular-nums text-ink-gray-5">{{ dayjs(item.modified).format('MMM D') }}</span>
           </ListCell>
         </ListRow>
       </ListRows>
@@ -147,12 +155,12 @@ function create() {
       <div class="rounded-full bg-surface-gray-2 p-3 text-ink-gray-5">
         <span class="lucide-inbox size-6" aria-hidden="true" />
       </div>
-      <p class="text-base text-ink-gray-7">No issues yet</p>
-      <p class="text-sm text-ink-gray-5">Create one to get started.</p>
+      <p class="text-base-medium text-ink-gray-8">No issues yet</p>
+      <Button variant="solid" theme="gray" icon-left="lucide-plus" label="New issue" class="mt-2" @click="showNew = true" />
     </div>
   </div>
 
-  <Dialog v-model:open="showNew" title="New issue">
+  <Dialog v-model:open="showNew" title="New issue" :actions="[{ label: 'Create', variant: 'solid', onClick: create }]">
     <div class="space-y-4">
       <FormControl v-model="form.title" label="Title" required />
       <FormControl
@@ -164,10 +172,6 @@ function create() {
           { label: 'Done', value: 'done' },
         ]"
       />
-      <div class="flex justify-end gap-2 pt-2">
-        <Button label="Cancel" @click="showNew = false" />
-        <Button variant="solid" theme="gray" label="Create" @click="create" />
-      </div>
     </div>
   </Dialog>
 </template>
@@ -179,7 +183,7 @@ function create() {
 
 ```vue
 <script setup lang="ts">
-import { Badge, Breadcrumbs, PageHeader } from 'frappe-ui'
+import { Breadcrumbs, PageHeader } from 'frappe-ui'
 
 defineProps<{ id: string }>()
 </script>
@@ -192,7 +196,9 @@ defineProps<{ id: string }>()
   <div class="mx-auto max-w-[940px] px-3 pt-5 pb-10 sm:px-5">
     <div class="flex items-center gap-3">
       <h1 class="text-2xl text-ink-gray-9">Sidebar collapses on reload</h1>
-      <Badge label="open" theme="blue" variant="subtle" />
+      <span class="flex items-center gap-2 text-base text-ink-gray-7">
+        <span class="size-2 rounded-full bg-surface-blue-7" aria-hidden="true" />Open
+      </span>
     </div>
     <p class="mt-3 text-p-base text-ink-gray-7">
       Collapsing the sidebar and reloading brings it back expanded.

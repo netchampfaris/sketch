@@ -24,28 +24,32 @@ sidebar, no app shell.
   font-semibold text-ink-gray-9` (the type scale stops at 26px; a hero is the one place to go past it), one sentence of `text-lg text-ink-gray-6`,
   then the two actions `gap-2`. The product picture under it, `rounded-6
   border shadow-xl` (it floats; this is where a big shadow earns its place).
-- **Sections**: `py-16 space-y-10`, each a short heading and either a
-  three-column feature grid (`grid gap-6 sm:grid-cols-3`, a `lucide-*` icon
-  `size-5`, a `text-base-semibold` title and two lines) or one picture with
-  text beside it. Three or four sections, then a closing call to action and a
-  quiet footer `text-sm text-ink-gray-5`.
+- **Sections**: `border-t border-outline-gray-1 py-16`, each a heading
+  `text-[26px] leading-tight font-semibold text-ink-gray-9 max-w-2xl` and, `mt-8`
+  under it, either a three-column feature grid (`grid gap-8 sm:grid-cols-3`, a
+  `lucide-*` icon `size-5 text-ink-gray-6`, a `text-base-semibold` title, two
+  lines of `text-p-base text-ink-gray-6`) or one picture with text beside it.
+  Three or four sections, then a closing call to action (the hero's heading
+  size, its two buttons) and a quiet footer `border-t py-8 text-sm
+  text-ink-gray-5`.
 - Gray first still holds: one accent, used on the main action or a single
   highlight.
 
 ## States
 
 A landing page has none of the app's states; check Long text (a long product
-name, a translated headline) and the phone layout.
+name, a translated headline wraps within `max-w-2xl`).
 
 ## On a phone
 
 One column; the hero picture scales down (`w-full`), never crops the UI to
 illegibility; the top bar keeps the logo and the main action only.
 
-## Leave to the app
+## Make it yours
 
-The voice, the headline, the story order, the picture. This page carries more
-personality than any app screen.
+The voice, the headline, the story order, the picture, the one accent. This
+page carries more personality than any app screen. Keep the widths, the type
+sizes and the section rhythm.
 
 ## Pitfalls
 

@@ -23,9 +23,12 @@ inside it.
 
 ## The decisions
 
-- **Month grid**: `grid grid-cols-7`, the weekday header `text-sm
-  text-ink-gray-5` with `h-8`, day cells `min-h-28 border-b border-e
-  border-outline-gray-1 p-1.5`. Days outside the month `bg-surface-gray-1
+- **Page**: a panes route (app-shell.md); the grid fills the height,
+  `grid flex-1 grid-cols-7 grid-rows-[auto_repeat(5,minmax(7rem,1fr))]
+  border-s border-t border-outline-gray-1`, inside `px-3 pb-5 sm:px-5`.
+- **Month grid**: the weekday header `text-sm text-ink-gray-5` with `h-8 px-1.5`
+  and a `border-b border-e`, day cells `border-b border-e
+  border-outline-gray-1 p-1.5` with the date as `text-sm tabular-nums`. Days outside the month `bg-surface-gray-1
   text-ink-gray-4`. Today: the date number in a `size-6 rounded-full
   bg-surface-gray-3 text-ink-gray-9 font-semibold` circle.
 - **Event chip**: `truncate rounded-2 px-1.5 py-0.5 text-sm`, the colour from
@@ -49,9 +52,10 @@ inside it.
 Month becomes the agenda by default; a week strip (`grid grid-cols-7`, the
 day letters and dots) above the agenda list. Week view shows three days.
 
-## Leave to the app
+## Make it yours
 
-What an event shows, its kinds and colours, which view opens first.
+What an event shows, its kinds and colours, which view opens first. Keep the
+grid, the chips and the one lookup for colour.
 
 ## Pitfalls
 

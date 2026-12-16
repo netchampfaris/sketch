@@ -12,7 +12,8 @@
 ## Components
 
 - `Dialog` with `v-model:open`, `title`, and `actions` (the primary first,
-  `variant: 'solid'`). Never a hand-built overlay.
+  `variant: 'solid'`). The fields go in its default slot (frappe-ui 1.3.0 has
+  no `#body-content`). Never a hand-built overlay.
 - `FormControl` for every field (`type="text" | "textarea" | "select"`), or
   the specific input: `Select`, `Combobox`, `MultiSelect`, `DatePicker`,
   `TimePicker`, `Switch`, `Checkbox`, `RadioGroup`, `FileUploader`. Each takes
@@ -20,7 +21,7 @@
   separate `<label>`.
 - `Editor` from `frappe-ui/editor` with `RichTextKit` for long text.
 - Wizard steps: `TabButtons` (read-only progress) or a row of step labels, and
-  `Progress` for a long one. There is no `Stepper` component.
+  `Progress` for a long one. frappe-ui has no stepper component.
 - On a phone, a dialog form becomes a `BottomSheet`.
 
 ## The decisions
@@ -37,31 +38,42 @@
 
 ## States
 
-- **Error**: the field's `error` prop, and the submit `Button` `loading` while
+- **Error**: the field's `error` prop, and the submit action's `loading` while
   saving.
 - **Long text**: textareas grow; titles truncate with `truncate`, never wrap
   the dialog wider.
+- **First use**: defaults filled in, so the form never opens blank.
 
 ## Excerpt
 
 ```vue
 <Dialog v-model:open="open" title="New job" :actions="[{ label: 'Post job', variant: 'solid', onClick: post }]">
-  <template #body-content>
-    <div class="space-y-4">
-      <FormControl v-model="job.title" label="Title" required :error="errors.title" />
-      <div class="grid grid-cols-2 gap-4">
-        <FormControl v-model="job.team" type="select" label="Team" :options="teams" />
-        <FormControl v-model="job.location" label="Location" />
-      </div>
-      <FormControl v-model="job.summary" type="textarea" label="Summary" />
+  <div class="space-y-4">
+    <FormControl v-model="job.title" label="Title" required :error="errors.title" />
+    <div class="grid grid-cols-2 gap-4">
+      <FormControl v-model="job.team" type="select" label="Team" :options="teams" />
+      <FormControl v-model="job.location" label="Location" />
     </div>
-  </template>
+    <FormControl v-model="job.summary" type="textarea" label="Summary" :rows="4" />
+  </div>
 </Dialog>
 ```
 
-## Leave to the app
+A wizard step is the same body inside a focused page (`mx-auto max-w-xl px-5
+pt-10`): "Step 2 of 4" in `text-sm text-ink-gray-5` above a `text-xl-semibold`
+question, the fields, then a footer `mt-8 flex justify-end gap-2` with Back
+(`subtle`) and Continue (`solid`).
 
-Which fields, their order, the words. Ask only what the next screen needs.
+## On a phone
+
+A dialog form becomes a `BottomSheet` with the same fields, one column (the
+two-up `grid-cols-2` becomes `grid-cols-1`); the action stays full width at
+the bottom.
+
+## Make it yours
+
+Which fields, their order, the words, and whether it is one dialog or steps.
+Ask only what the next screen needs.
 
 ## Pitfalls
 
