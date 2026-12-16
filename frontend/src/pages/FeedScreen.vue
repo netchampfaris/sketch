@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * /feed: every public Prototype on the site, newest first.
+ * /feed: every public Prototype on the site, most liked first.
  *
  * It is the front door. `sketch/www/sketch.py` sends a signed-out visitor at
  * `/` here, so a Guest is served the bundle for the public routes and for no
@@ -20,10 +20,11 @@
  * arrives that way gets the picker too, so the pick can be cleared. An owner
  * with nothing public is ignored and the page shows everyone.
  *
- * Two tabs lead the page for everyone, Newest and Popular. Popular orders by
- * likes in the last 14 days and holds only what somebody likes. The tab is in
- * the address, `?sort=popular`, so a link keeps it; Newest is the bare address.
- * The search and the owner picker filter either tab.
+ * Two tabs lead the page for everyone, Popular and Newest. Both list the same
+ * Prototypes: Popular orders them by likes, the number on each card's heart,
+ * then newest first. Popular is the bare address; Newest is `?sort=newest`, so
+ * a link keeps it (`feedSort.ts`). The search and the owner picker filter
+ * either tab.
  *
  * The cards come from `sketch.api.public_prototypes` in batches of 24
  * (`feed.ts`). The next batch loads on its own as the reader nears the end of
@@ -49,7 +50,6 @@ import {
   feedOwnersSettled,
   feedRestarting,
   feedSettled,
-  type FeedSort,
   hasMore,
   key,
   loadFeedOwners,
@@ -58,6 +58,7 @@ import {
   retryFirst,
   retryMore,
 } from '../feed'
+import { type FeedSort, sortFromQuery, withSort } from '../feedSort'
 
 const items = computed(() => feedItems.value)
 
@@ -96,19 +97,16 @@ const picked = computed(() =>
 
 const owner = computed(() => picked.value?.username ?? null)
 
-/** The tab, from the address: `?sort=popular`, else Newest. Anything else in `sort` is Newest too. */
-const sort = computed<FeedSort>(() => (route.query.sort === 'popular' ? 'popular' : 'newest'))
+/** The tab, from the address. */
+const sort = computed<FeedSort>(() => sortFromQuery(route.query.sort))
 const sortTabs = [
-  { label: 'Newest', value: 'newest' },
   { label: 'Popular', value: 'popular' },
+  { label: 'Newest', value: 'newest' },
 ]
-/** Picking a tab replaces `?sort=`; Newest drops it. Other parameters stay. */
+/** Picking a tab replaces `?sort=`; Popular drops it. Other parameters stay. */
 const sortModel = computed<FeedSort>({
   get: () => sort.value,
-  set: (value) => {
-    const { sort: _drop, ...rest } = route.query
-    router.replace({ query: value === 'popular' ? { ...rest, sort: value } : rest })
-  },
+  set: (value) => router.replace({ query: withSort(route.query, value) }),
 })
 
 /** The address is the pick: picking replaces `?owner=`, and clearing drops it. Other parameters stay. */
@@ -391,21 +389,6 @@ watch(signedIn, (yes) => {
         <p class="max-w-sm text-p-sm text-ink-gray-5">Check your connection and try again.</p>
       </div>
       <Button class="mt-1" label="Try again" variant="subtle" @click="tryFirstAgain" />
-    </div>
-
-    <!-- Popular with nothing liked yet: what makes something show up here, and the way back to everything. -->
-    <div
-      v-else-if="!items.length && !filtered && feedFilters.sort === 'popular'"
-      class="flex flex-col items-center justify-center gap-3 py-16 text-center"
-    >
-      <span class="grid size-12 place-items-center rounded-full bg-surface-gray-2 text-ink-gray-5">
-        <span class="lucide-heart size-6" aria-hidden="true" />
-      </span>
-      <div class="flex flex-col items-center gap-1">
-        <p class="text-base-medium text-ink-gray-8">Nothing popular yet</p>
-        <p class="max-w-sm text-p-sm text-ink-gray-5">Like a prototype you enjoy and it shows up here.</p>
-      </div>
-      <Button class="mt-1" label="Show newest" variant="subtle" @click="sortModel = 'newest'" />
     </div>
 
     <div

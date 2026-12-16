@@ -10,7 +10,8 @@
  * Module state, not screen state, so leaving /feed and coming back keeps what
  * was loaded, the way the single listing did before.
  *
- * Two orders, the screen's two tabs: Newest pages by cursor, Popular by offset
+ * Two orders over the same Prototypes, the screen's two tabs: Popular, the
+ * default, by likes, and Newest. Newest pages by cursor, Popular by offset
  * (`sketch/feed.py`). Popular's order moves as people like things, so a card
  * can come round twice; the key check in `loadMoreFeed` drops the second.
  *
@@ -22,10 +23,9 @@ import { ref } from 'vue'
 import { method } from './store'
 import type { PublicFeedPage, PublicOwner, PublicPrototype } from './types'
 import type { LikeState } from '../../runtime/shared/likes'
+import type { FeedSort } from './feedSort'
 
 export const BATCH = 24
-
-export type FeedSort = 'newest' | 'popular'
 
 export interface FeedFilters {
   search: string
@@ -36,7 +36,7 @@ export interface FeedFilters {
 /** The cards loaded so far, in feed order. */
 export const feedItems = ref<PublicPrototype[]>([])
 /** The filters `feedItems` answers. The screen's inputs can run ahead of them while a batch is out. */
-export const feedFilters = ref<FeedFilters>({ search: '', owner: null, sort: 'newest' })
+export const feedFilters = ref<FeedFilters>({ search: '', owner: null, sort: 'popular' })
 /** True once the first answer landed, either way. It latches, so a re-read never swaps the grid for skeletons. */
 export const feedSettled = ref(false)
 /** True while a first batch for new filters is out. The old cards stay until it lands. */
@@ -59,7 +59,7 @@ let generation = 0
 /** The first batch in flight, so a second ask for the same filters joins it. */
 let restarting: { filters: FeedFilters; done: Promise<void> } | null = null
 /** The first batch that failed, for the error empty state's "Try again". */
-let failedFilters: FeedFilters = { search: '', owner: null, sort: 'newest' }
+let failedFilters: FeedFilters = { search: '', owner: null, sort: 'popular' }
 
 export function hasMore(): boolean {
   return Boolean(next) && !feedFailed.value
@@ -166,11 +166,11 @@ export function key(item: PublicPrototype): string {
 }
 
 function readPage(filters: FeedFilters, cursor: string): Promise<PublicFeedPage> {
-  const query = new URLSearchParams({ limit: String(BATCH) })
+  // `sort` always, because the API's own default is Newest.
+  const query = new URLSearchParams({ limit: String(BATCH), sort: filters.sort })
   if (cursor) query.set('cursor', cursor)
   if (filters.search) query.set('search', filters.search)
   if (filters.owner) query.set('owner', filters.owner)
-  if (filters.sort !== 'newest') query.set('sort', filters.sort)
   return read<PublicFeedPage>('public_prototypes', query)
 }
 

@@ -3,8 +3,9 @@
 
 """/feed loads its next batch as the reader scrolls, in a real browser.
 
-Sixty public Prototypes, three batches, whose stamp is a day ahead, so they lead the feed
-whatever else the shared test site holds. `feed_scroll.mjs` opens /feed signed
+Sixty public Prototypes, three batches, whose stamp is a day ahead, so they lead Newest
+whatever else the shared test site holds. Popular, the default tab, puts anything liked
+above them, so the checks count cards and never read their order. `feed_scroll.mjs` opens /feed signed
 in, scrolls, holds one batch to see its placeholders, fails one to see the
 retry row, and searches for a card that was never on screen.
 
