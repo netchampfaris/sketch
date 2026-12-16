@@ -18,8 +18,8 @@ sidebar, no app shell.
 ## The decisions
 
 - **Width**: content `mx-auto max-w-5xl px-5`; text blocks `max-w-2xl`.
-- **Top bar**: `h-14`, logo left, two or three ghost links and the main action
-  right. Sticky with `bg-surface-base border-b`.
+- **Top bar**: `h-14`, logo left, two or three ghost links (`max-sm:hidden`)
+  and the main action right. Sticky with `bg-surface-base border-b`.
 - **Hero**: `pt-20 pb-16`, the headline `text-[32px] sm:text-[44px] leading-tight
   font-semibold text-ink-gray-9` (the type scale stops at 26px; a hero is the one place to go past it), one sentence of `text-lg text-ink-gray-6`,
   then the two actions `gap-2`. The product picture under it, `rounded-6
