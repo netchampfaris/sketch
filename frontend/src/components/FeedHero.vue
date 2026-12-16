@@ -86,7 +86,7 @@ const floating = [
       comparing, commenting and collaborating.
     </p>
     <div class="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-      <Button theme="gray" variant="solid" @click="goToLogin">
+      <Button theme="gray" variant="solid" @click="goToLogin('feed_hero')">
         <template #prefix><GithubMark class="size-4" /></template>
         Continue with GitHub
       </Button>

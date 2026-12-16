@@ -127,7 +127,7 @@ function goBackToWhereTheyWere(): void {
       size="sm"
       :dismissible="false"
       :show-close-button="false"
-      :actions="[{ label: 'Sign in', variant: 'solid', onClick: goToLogin }]"
+      :actions="[{ label: 'Sign in', variant: 'solid', onClick: () => goToLogin('signed_out') }]"
     />
   </FrappeUIProvider>
 </template>

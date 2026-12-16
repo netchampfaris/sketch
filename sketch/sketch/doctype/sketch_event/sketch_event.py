@@ -13,6 +13,7 @@ A Sketch User cannot read this table. It is operator data: it holds one row per
 tool call across every account, so any read of it is a read across users.
 """
 
+import frappe
 from frappe.model.document import Document
 
 
@@ -40,3 +41,9 @@ class SketchEvent(Document):
 	# end: auto-generated types
 
 	pass
+
+
+def on_doctype_update():
+	"""Every report reads one event over a window of days (`sketch.analytics`),
+	so (event, creation) answers it from the index at 100k rows and more."""
+	frappe.db.add_index("Sketch Event", ["event", "creation"])

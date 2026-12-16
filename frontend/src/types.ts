@@ -23,6 +23,8 @@ export interface SketchSession {
   agents?: ConnectedAgent[]
   mcp_endpoint: string
   logout_url: string
+  /** The account menu offers Reports to a System Manager only. */
+  is_system_manager?: boolean
 }
 
 /** Someone who made something new on a prototype. `sketch.badges.card`. */

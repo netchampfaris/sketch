@@ -283,11 +283,19 @@ const SIGN_IN_TRIED_MAX_AGE = 60
 /**
  * The server hands out the provider's address, because it carries a single-use state token (`sketch.api.sign_in_url`).
  */
-const signInUrl = useCall<string | null>({
+const signInUrl = useCall<string | null, { place?: SignInPlace }>({
   url: method('sign_in_url'),
   method: 'POST',
   immediate: false,
 })
+
+/**
+ * Which button was pressed. The server counts the press with it (`sign_in_clicked`, `sketch.visits.SIGN_IN_PLACES`)
+ * before the browser leaves, so a person who gives up on GitHub's page still shows in Reports. No place: not a press,
+ * e.g. a private page opened signed out.
+ */
+export type SignInPlace = 'feed_hero' | 'top_bar' | 'signed_out'
+
 
 /**
  * Sign a visitor in and bring them back to where they were: every Sign in button, the feed's "Continue with GitHub",
@@ -296,9 +304,9 @@ const signInUrl = useCall<string | null>({
  * The provider's own page when the site has exactly one, else /login, which lists what there is. A failed read is not
  * an error to show: /login is the same way in, one page longer.
  */
-export async function goToLogin(): Promise<void> {
+export async function goToLogin(place?: SignInPlace): Promise<void> {
   rememberAfterLogin(window.location.pathname + window.location.search)
-  window.location.href = await signInLocation()
+  window.location.href = await signInLocation(typeof place === 'string' ? place : undefined)
 }
 
 /**
@@ -308,18 +316,20 @@ export async function goToLogin(): Promise<void> {
  */
 let pendingSignIn: Promise<string> | null = null
 
-function signInLocation(): Promise<string> {
-  pendingSignIn ??= findSignInLocation().finally(() => {
+function signInLocation(place?: SignInPlace): Promise<string> {
+  pendingSignIn ??= findSignInLocation(place).finally(() => {
     pendingSignIn = null
   })
   return pendingSignIn
 }
 
-async function findSignInLocation(): Promise<string> {
-  if (readCookie(SIGN_IN_TRIED_COOKIE) !== undefined) return '/login'
+async function findSignInLocation(place?: SignInPlace): Promise<string> {
+  // A press is asked about even when the loop guard decides, so it is counted either way.
+  const tried = readCookie(SIGN_IN_TRIED_COOKIE) !== undefined
+  if (tried && !place) return '/login'
 
-  const url = await signInUrl.reload()
-  if (signInUrl.error || typeof url !== 'string' || !url) return '/login'
+  const url = await signInUrl.submit(place ? { place } : {}).catch(() => null)
+  if (tried || signInUrl.error || typeof url !== 'string' || !url) return '/login'
 
   writeCookie(SIGN_IN_TRIED_COOKIE, '1', SIGN_IN_TRIED_MAX_AGE)
   return url

@@ -102,6 +102,7 @@ website_route_rules = [
 	{"from_route": "/about", "to_route": "sketch"},
 	{"from_route": "/changelog", "to_route": "sketch"},
 	{"from_route": "/features", "to_route": "sketch"},
+	{"from_route": "/reports", "to_route": "sketch"},
 ]
 
 # The SPA answers the site root. `website_route_rules` cannot claim "/", because

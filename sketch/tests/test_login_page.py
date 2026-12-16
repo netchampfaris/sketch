@@ -134,10 +134,20 @@ class TestLoginPage(IntegrationTestCase):
 		self.assertNotIn("Login with GitHub", body)
 
 	def test_the_button_goes_to_the_providers_authorize_url(self):
-		"""The label is Sketch's; the href is core's, unchanged."""
+		"""The label is Sketch's. The button goes through
+		`sketch.api.continue_sign_in`, which counts the press and then sends the
+		browser to the authorize URL core would have printed."""
 		self.lend_github_credentials()
 
-		self.assertIn("github.com/login/oauth/authorize", self.get_login())
+		self.assertIn('href="/api/method/sketch.api.continue_sign_in?provider=github"', self.get_login())
+		response = utils.request(
+			"GET",
+			"/api/method/sketch.api.continue_sign_in?provider=github",
+			headers={"User-Agent": "Mozilla/5.0 (Macintosh) Chrome/131.0 Safari/537.36"},
+			allow_redirects=False,
+		)
+		self.assertIn(response.status_code, (301, 302))
+		self.assertIn("github.com/login/oauth/authorize", response.headers["Location"])
 
 	def test_a_configured_provider_hides_the_not_set_up_block(self):
 		"""One state at a time. Both would read as a broken page."""

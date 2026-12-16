@@ -22,6 +22,7 @@ from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 from sketch import (
 	account,
 	agents,
+	analytics,
 	badges,
 	build_state,
 	checkd,
@@ -321,8 +322,12 @@ def _social_logins() -> list[str]:
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def sign_in_url() -> str | None:
+def sign_in_url(place: str = "") -> str | None:
 	"""Where signing in goes, when the site has exactly one way in.
+
+	`place` names the button that was pressed (`sketch.visits.SIGN_IN_PLACES`).
+	The SPA always sends it, so this is where a press is counted, before the
+	browser leaves; the server's own calls send none and count nothing.
 
 	The provider's authorize URL, the one /login prints on its button. Every
 	Sign in button and the feed's "Continue with GitHub" skip the login page
@@ -338,10 +343,36 @@ def sign_in_url() -> str | None:
 	"""
 	from frappe.utils.oauth import get_oauth2_authorize_url
 
+	if place:
+		from sketch import visits
+
+		visits.sign_in_clicked(place)
+
 	providers = _social_logins()
 	if len(providers) != 1:
 		return None
 	return get_oauth2_authorize_url(providers[0], "")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def continue_sign_in(provider: str = "") -> None:
+	"""/login's "Continue with GitHub": count the press, then go to the provider.
+
+	The button used to link straight to the provider's authorize URL, so a press
+	there left no trace. It links here instead, and this answers with the same
+	URL core would have printed (no `redirect-to`, as before). A provider the
+	site does not offer goes back to /login.
+	"""
+	from frappe.utils.oauth import get_oauth2_authorize_url
+
+	from sketch import visits
+
+	visits.sign_in_clicked("login")
+	location = "/login"
+	if provider in _social_logins():
+		location = get_oauth2_authorize_url(provider, "")
+	frappe.local.response["type"] = "redirect"
+	frappe.local.response["location"] = location
 
 
 def _signed_in_user() -> str:
@@ -398,7 +429,21 @@ def get_session() -> dict:
 		"agents": agents.rows(user, last_used),
 		"mcp_endpoint": _public_base() + MCP_PATH,
 		"logout_url": "/api/method/logout",
+		# The account menu offers Reports to a System Manager only.
+		"is_system_manager": "System Manager" in frappe.get_roles(user),
 	}
+
+
+@frappe.whitelist(methods=["GET"])
+def reports(days: int = 7, source: str = "") -> dict:
+	"""Everything the Reports page (/reports) draws: who came, from where, who
+	signed in, made something and came back (`sketch.analytics.report`).
+
+	System Manager only. The numbers read across every account, so a Sketch
+	User gets the same refusal as a Guest.
+	"""
+	frappe.only_for("System Manager")
+	return analytics.report(int(days or 0), source)
 
 
 @frappe.whitelist()
@@ -746,6 +791,9 @@ def sign_in_to_comment(back: str = "/") -> None:
 	"""
 	from sketch.www import sketch as sketch_page
 
+	from sketch import visits
+
+	visits.sign_in_clicked("comment")
 	if back.startswith("/u/") and sketch_page.is_safe_path(back):
 		sketch_page._remember_path(back)
 

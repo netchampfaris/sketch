@@ -68,6 +68,12 @@ export const router = createRouter({
       component: () => import('./pages/ChangelogScreen.vue'),
       meta: { public: true },
     },
+    // System Manager only: `sketch/www/sketch.py` answers anybody else with the not-found page.
+    {
+      path: '/reports',
+      name: 'Reports',
+      component: () => import('./pages/ReportsScreen.vue'),
+    },
     {
       path: '/features',
       name: 'Features',
