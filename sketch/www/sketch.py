@@ -105,7 +105,15 @@ def get_context():
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()
 	# The page serves Guests too, so the boot holds the CSRF token and nothing about the server.
-	return frappe._dict(boot=frappe._dict(csrf_token=csrf_token))
+	return frappe._dict(boot=frappe._dict(csrf_token=csrf_token), link_preview=_link_preview())
+
+
+def _link_preview() -> str:
+	"""The <meta> tags a crawler reads. `frontend/vite.config.ts` puts the slot in <head>."""
+	from sketch import link_preview
+
+	path = _path()
+	return link_preview.head_html("/" if path in ROOT_PATHS else path)
 
 
 def _refuse_reports() -> None:
