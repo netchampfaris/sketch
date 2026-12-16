@@ -48,7 +48,7 @@ TREE = {"src/App.vue": "<template><h1>hello</h1></template>\n"}
 #: A tree that actually mounts and has one static route. `TREE` above is enough
 #: for the two classes that never open a browser, but a capture walks the
 #: router: a Prototype with no `src/router.ts` reports no routes, so there is no
-#: home route to take a picture of.
+#: route to take a picture of.
 MOUNTING_TREE = {
 	"src/App.vue": (
 		"<script setup lang='ts'>\nimport { RouterView } from 'vue-router'\n</script>\n\n"

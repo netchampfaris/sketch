@@ -90,6 +90,41 @@ class TestCheckOptions(IntegrationTestCase):
 		with patch.object(checkd, "URL", self.url):
 			self.assertTrue(thumbnails.capture(self.doc.name))
 
+	def card_routes(self, router: str) -> list[tuple[str, str]]:
+		"""The route each card image was taken at, light then dark."""
+		from sketch import prototype_files
+
+		prototype_files.write_files(self.doc.name, [{"path": "src/router.ts", "content": router}])
+		frappe.db.commit()
+		with patch.object(checkd, "URL", self.url):
+			report = checkd.run(self.doc, thumbnails=True)
+		self.assertEqual(report["status"], "ok", report)
+		return [(shot["theme"], shot["route"]) for shot in report["thumbnails"]]
+
+	def test_the_card_shows_root_even_when_other_routes_come_first(self):
+		"""The card is the page the Viewer opens on, not the first route listed."""
+		routes = self.card_routes(
+			"import Page from './Page.vue'; export default ["
+			"{path: '/demo/interview-reviews', component: Page}, {path: '/', component: Page}]"
+		)
+		self.assertEqual(routes, [("light", "/"), ("dark", "/")])
+
+	def test_the_card_follows_a_redirect_from_root(self):
+		routes = self.card_routes(
+			"import Page from './Page.vue'; export default ["
+			"{path: '/demo', component: Page}, {path: '/', redirect: '/inbox'}, {path: '/inbox', component: Page}]"
+		)
+		self.assertEqual(routes, [("light", "/inbox"), ("dark", "/inbox")])
+
+	def test_a_router_without_root_falls_back_to_its_first_static_route(self):
+		"""Opening `/` would land on the catch-all, which is no picture of the app."""
+		routes = self.card_routes(
+			"import Page from './Page.vue'; export default ["
+			"{path: '/items/:id', component: Page}, {path: '/settings', component: Page},"
+			" {path: '/:pathMatch(.*)*', component: Page}]"
+		)
+		self.assertEqual(routes, [("light", "/settings"), ("dark", "/settings")])
+
 	def test_mobile_full_page_capture_visits_a_concrete_detail_route(self):
 		reply = self.check(
 			screenshot=True,

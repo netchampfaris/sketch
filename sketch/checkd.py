@@ -116,7 +116,7 @@ def run(
 
 	`screenshot` returns light PNGs for visited routes. Optional routes and
 	viewport select the captures; full_page includes content below the fold.
-	`thumbnails` is the card images: the home route, once per theme. They are
+	`thumbnails` is the card images: the `/` route, once per theme. They are
 	independent, and a caller that wants neither pays for neither.
 
 	The claim `claim_slot` took is released here, on every way out. A run that
