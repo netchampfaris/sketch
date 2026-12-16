@@ -79,6 +79,16 @@ export function delta(key: keyof ReportSummary, report: Pick<Report, 'summary' |
   return report.previous ? report.summary[key] - report.previous[key] : null
 }
 
+/**
+ * A card's change against the period before, signed so it can't be read as a total: "+75", "−12", or null for no
+ * change. `tone` colours it: up is good for every card on the page.
+ */
+export function change(diff: number | null): { text: string; tone: 'up' | 'down' | 'flat' } | null {
+  if (diff === null) return null
+  if (diff === 0) return { text: 'No change', tone: 'flat' }
+  return diff > 0 ? { text: `+${diff}`, tone: 'up' } : { text: `−${Math.abs(diff)}`, tone: 'down' }
+}
+
 /** Minutes as a person says them: "under a minute", "42 min", "3 h 5 min", "2 days". "—" for no number. */
 export function duration(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return '—'
@@ -91,25 +101,6 @@ export function duration(minutes: number | null | undefined): string {
     return rest ? `${hours} h ${rest} min` : `${hours} h`
   }
   return `${Math.round(whole / (24 * 60))} days`
-}
-
-/** The funnel's bars: each step's count, its width against the top step, and its share of the top, "34%". */
-export function funnelRows(steps: { step: string; count: number }[]): {
-  step: string
-  count: number
-  width: number
-  share: string
-}[] {
-  const top = steps[0]?.count ?? 0
-  // The top is not always the widest: visits count from the day they landed, so on all time "Signed in" can beat
-  // "Visited". The bars scale against the widest so none runs off the track.
-  const widest = Math.max(1, ...steps.map((row) => row.count))
-  return steps.map((row) => ({
-    step: row.step,
-    count: row.count,
-    width: (row.count / widest) * 100,
-    share: percent(row.count, top),
-  }))
 }
 
 /** The Source picker: everyone first, then every source seen in the period with its visitors, busiest first. */

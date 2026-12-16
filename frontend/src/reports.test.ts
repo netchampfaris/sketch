@@ -1,7 +1,7 @@
 // Run with `yarn test` (Node's own runner; Node 22.6+ strips the types).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { delta, deltaCaption, duration, funnelRows, longDate, percent, sourceOptions } from './reports.ts'
+import { change, delta, deltaCaption, duration, longDate, percent, sourceOptions } from './reports.ts'
 
 test('a share of nothing is 0%, and a sliver is <1%', () => {
   assert.equal(percent(3, 0), '0%')
@@ -27,22 +27,11 @@ test('durations read the way a person says them', () => {
   assert.equal(duration(3 * 24 * 60), '3 days')
 })
 
-test('the funnel shares are of the top step, and no bar runs past the track', () => {
-  const rows = funnelRows([
-    { step: 'Visited', count: 50 },
-    { step: 'Signed in', count: 10 },
-    { step: 'Came back', count: 0 },
-  ])
-  assert.deepEqual(
-    rows.map((row) => [row.share, row.width]),
-    [['100%', 100], ['20%', 20], ['0%', 0]],
-  )
-  const flipped = funnelRows([
-    { step: 'Visited', count: 2 },
-    { step: 'Signed in', count: 8 },
-  ])
-  assert.ok(flipped.every((row) => row.width <= 100))
-  assert.deepEqual(funnelRows([{ step: 'Visited', count: 0 }])[0], { step: 'Visited', count: 0, width: 0, share: '0%' })
+test('a change is signed, so it never reads as a total', () => {
+  assert.deepEqual(change(75), { text: '+75', tone: 'up' })
+  assert.deepEqual(change(-12), { text: '\u221212', tone: 'down' })
+  assert.deepEqual(change(0), { text: 'No change', tone: 'flat' })
+  assert.equal(change(null), null)
 })
 
 test('the source picker lists every source, and keeps a picked one the period lost', () => {

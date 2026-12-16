@@ -17,13 +17,13 @@
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Select, Skeleton, TabButtons, useCall } from 'frappe-ui'
-import { BarChart, ChartCard, LineChart, NumberCard } from 'frappe-ui/charts'
+import { BarChart, ChartCard, FunnelChart, NumberCard } from 'frappe-ui/charts'
 import { errorText, method, session, sessionSettled } from '../store'
 import {
+  change,
   delta,
   deltaCaption,
   duration,
-  funnelRows,
   longDate,
   percent,
   PERIODS,
@@ -94,11 +94,11 @@ const cards = computed(() => {
       share: `${percent(totals.signed_in, totals.visitors)} of visitors`,
     },
     {
-      title: 'Made a first prototype',
+      title: 'First prototype',
       value: totals.first_prototype,
       delta: change('first_prototype'),
       share: `${percent(totals.first_prototype, totals.signed_in)} of signups`,
-      hint: 'Within a day of signing up',
+      hint: 'Made a first prototype within a day of signing up',
     },
     {
       title: 'Came back',
@@ -111,7 +111,7 @@ const cards = computed(() => {
 })
 
 const sources = computed(() => sourceOptions(data.value?.sources ?? [], source.value))
-const funnel = computed(() => funnelRows(data.value?.funnel ?? []))
+const funnel = computed(() => data.value?.funnel ?? [])
 const grain = computed(() => (data.value?.charts.grain === 'week' ? 'week' : 'day'))
 const visitorSeries = computed(() => data.value?.charts.sources ?? [])
 const tableRows = computed(() => data.value?.sources ?? [])
@@ -122,11 +122,18 @@ const visitorLabels = computed(() => Object.fromEntries(visitorSeries.value.map(
 /** People come in whole numbers: no 0.5 tick. */
 const COUNT_AXIS = { echartOptions: { minInterval: 1 } }
 
+/**
+ * Opens of a Prototype's Viewer, split by who opened it. "Signed in" and "Guests" are both people other than the
+ * owner, which is who the Most viewed list counts.
+ */
 const VIEW_KINDS = [
-  { label: 'Owner', key: 'owner' },
-  { label: 'Others', key: 'others' },
+  { label: 'By the owner', key: 'owner' },
+  { label: 'Others, signed in', key: 'others' },
   { label: 'Guests', key: 'guests' },
 ] as const
+
+const TONES = { up: 'text-ink-green-7', down: 'text-ink-red-7', flat: 'text-ink-gray-6' }
+const ARROWS = { up: 'lucide-arrow-up-right', down: 'lucide-arrow-down-right', flat: '' }
 
 const PEOPLE_SERIES = {
   signups: { label: 'Signups' },
@@ -169,7 +176,6 @@ const PEOPLE_SERIES = {
           :key="card.title"
           :title="card.title"
           :value="card.value"
-          :delta="card.delta"
           :delta-caption="card.delta === null ? '' : caption"
           :loading="loading"
         >
@@ -183,10 +189,22 @@ const PEOPLE_SERIES = {
               <span class="hidden sm:inline">{{ card.share }}</span>
             </span>
           </template>
+          <!-- The change is signed ("+75", "−12", "No change") so it never reads as a second total. -->
           <template #caption="{ caption: text }">
-            <span v-if="text" :title="text" class="truncate text-ink-gray-5">
-              <span class="sm:hidden">vs previous</span>
-              <span class="hidden sm:inline">{{ text }}</span>
+            <span v-if="text && change(card.delta)" :title="`${change(card.delta)!.text} ${text}`" class="flex min-w-0 items-center gap-1">
+              <span
+                v-if="ARROWS[change(card.delta)!.tone]"
+                class="size-4 shrink-0"
+                :class="[ARROWS[change(card.delta)!.tone], TONES[change(card.delta)!.tone]]"
+                aria-hidden="true"
+              />
+              <span class="shrink-0 whitespace-nowrap text-sm-medium tabular-nums" :class="TONES[change(card.delta)!.tone]">
+                {{ change(card.delta)!.text }}
+              </span>
+              <span class="truncate text-ink-gray-5">
+                <span class="sm:hidden">vs previous</span>
+                <span class="hidden sm:inline">{{ text }}</span>
+              </span>
             </span>
           </template>
         </NumberCard>
@@ -212,7 +230,7 @@ const PEOPLE_SERIES = {
           />
         </ChartCard>
         <ChartCard class="h-80">
-          <LineChart
+          <BarChart
             title="Signups and first prototypes"
             :subtitle="grain === 'week' ? 'Per week' : 'Per day'"
             :data="data?.charts.people ?? []"
@@ -227,31 +245,22 @@ const PEOPLE_SERIES = {
         </ChartCard>
       </div>
 
-      <div class="mt-3 grid gap-3 lg:grid-cols-2">
-        <!-- The funnel: each step's bar against the widest, its count, and its share of the top step. -->
-        <ChartCard>
-          <h2 class="text-p-base text-ink-gray-8">Funnel</h2>
-          <p class="text-p-sm text-ink-gray-5">{{ periodLabel }}, share of visitors</p>
-          <ol class="mt-3 space-y-2.5">
-            <template v-if="loading">
-              <li v-for="index in 6" :key="index"><Skeleton class="h-7 w-full rounded-4" /></li>
-            </template>
-            <li v-for="row in funnel" v-else :key="row.step" class="grid grid-cols-[8.5rem_1fr] items-center gap-3">
-              <span class="truncate text-sm text-ink-gray-7">{{ row.step }}</span>
-              <div class="flex min-w-0 items-center gap-2">
-                <div class="h-6 min-w-0 flex-1 overflow-hidden rounded-3 bg-surface-gray-2">
-                  <div
-                    class="h-full rounded-3 bg-[color:var(--chart-categorical-1)]"
-                    :style="{ width: `${row.width}%` }"
-                  />
-                </div>
-                <span class="w-10 shrink-0 text-right text-sm-medium tabular-nums text-ink-gray-9">{{ row.count }}</span>
-                <span class="w-10 shrink-0 text-right text-sm tabular-nums text-ink-gray-5">{{ row.share }}</span>
-              </div>
-            </li>
-          </ol>
-        </ChartCard>
+      <!-- The funnel, full width so every step's name, count and share of visitors stay readable; a phone scrolls it. -->
+      <ChartCard class="mt-3 overflow-x-auto">
+        <div class="h-64 min-w-[780px]">
+          <FunnelChart
+            title="Funnel"
+            :subtitle="`${periodLabel}. Under each step: its share of visitors`"
+            :data="funnel"
+            category="step"
+            value="count"
+            :loading="loading"
+            :card="false"
+          />
+        </div>
+      </ChartCard>
 
+      <div class="mt-3">
         <!-- Sources: every source in the period, whatever the picker holds; the picked one is lit. -->
         <ChartCard>
           <h2 class="text-p-base text-ink-gray-8">Sources</h2>
@@ -317,7 +326,7 @@ const PEOPLE_SERIES = {
           :loading="loading"
         />
         <ChartCard>
-          <div class="text-sm text-ink-gray-5">Prototype views</div>
+          <div class="text-sm text-ink-gray-5">Prototype opens</div>
           <div v-if="loading" class="mt-2"><Skeleton class="h-9 w-full rounded-4" /></div>
           <dl v-else class="mt-1.5 grid grid-cols-3 gap-2">
             <div v-for="kind in VIEW_KINDS" :key="kind.key">
@@ -331,14 +340,14 @@ const PEOPLE_SERIES = {
       <!-- The ten public prototypes people other than the owner opened most. Each opens its Viewer in a new tab. -->
       <ChartCard class="mt-3">
         <h2 class="text-p-base text-ink-gray-8">Most viewed public prototypes</h2>
-        <p class="text-p-sm text-ink-gray-5">Opens by people other than the owner</p>
+        <p class="text-p-sm text-ink-gray-5">Opens by anyone but the owner: others signed in and guests together</p>
         <div class="-mx-4 mt-2 overflow-x-auto px-4">
           <table class="w-full min-w-[480px] text-sm">
             <thead>
               <tr class="text-left text-ink-gray-5">
                 <th class="py-2 pr-3 font-normal">Prototype</th>
                 <th class="py-2 pr-3 font-normal">Owner</th>
-                <th class="py-2 pr-3 text-right font-normal">Views</th>
+                <th class="py-2 pr-3 text-right font-normal">Opens</th>
                 <th class="py-2 text-right font-normal">Unique viewers</th>
               </tr>
             </thead>
