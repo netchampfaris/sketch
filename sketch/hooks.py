@@ -250,7 +250,11 @@ fixtures = [{"dt": "Role", "filters": [["name", "in", ["Sketch User"]]]}]
 
 doc_events = {
 	"User": {
-		"before_insert": "sketch.oauth_hooks.set_username_for_social_signup",
+		"before_insert": [
+			"sketch.oauth_hooks.set_username_for_social_signup",
+			"sketch.visits.stamp_signup",
+		],
+		"after_insert": "sketch.visits.record_signup",
 		"validate": "sketch.user_hooks.validate_username",
 		# `Sketch Agent.user` is Data, so nothing else removes a deleted user's agent rows.
 		"on_trash": ["sketch.user_hooks.on_trash", "sketch.agents.on_user_trash"],

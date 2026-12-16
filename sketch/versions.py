@@ -30,7 +30,7 @@ import re
 import frappe
 from frappe.query_builder import Order
 
-from sketch import badges, sharing, snapshots, thumbnails
+from sketch import badges, events, sharing, snapshots, thumbnails
 
 ADDED = "added"
 MODIFIED = "modified"
@@ -257,6 +257,7 @@ def commit(
 		label=label,
 	)
 	_set_pending(doc.name, [r for r in pending(doc.name, everyone=True) if r.get("by") != by])
+	events.record(events.VERSION_COMMITTED, prototype=doc.name, detail=source or "Agent")
 	return version
 
 

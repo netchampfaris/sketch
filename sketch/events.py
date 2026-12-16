@@ -23,12 +23,29 @@ not states:
   not build, which is the quality signal for the whole product.
 - **viewer_open**, owner against public. A public link that nobody opens is a
   share feature nobody uses.
+- **visit**, a page load by anyone, signed in or not (`sketch.visits`), with
+  an anonymous cookie id and where the visitor came from.
+- **signed_up**, **prototype_created**, **version_committed**: states Sketch
+  keeps anyway, recorded as moments too so Pulse (below) sees them.
+
+## Pulse
+
+`flush` also hands every row to Frappe's own telemetry
+(`frappe.utils.telemetry.capture`, app `sketch`), the way other Frappe apps
+report to Pulse. Frappe gates it: nothing is sent unless the site config holds
+`pulse_api_key`, System Settings has telemetry on, and developer mode is off.
+The `Sketch Event` table is written either way, because Pulse lives outside
+Sketch and answers only where Frappe Cloud set it up. Pulse is handed the same
+fields as the row; the user goes through Pulse's own salted hash, and a guest
+goes as `Guest` with the anonymous visitor id in the properties.
 
 ## What is not stored
 
 No prompt text, no file content, no token, no request body, no IP, no user
 agent. A row is a name, a user, a Prototype id, a boolean, one short
-discriminator and a duration. The prompt a user typed is already in
+discriminator and a duration. A row from a page load adds a random visitor id,
+a normalised source and referrer host, UTM medium and campaign, and phone or
+desktop (`sketch.visits` lists exactly what). The prompt a user typed is already in
 `sketch.versions`, per Prototype, where it is readable in context and where the
 owner can delete it by deleting the Prototype.
 
@@ -79,6 +96,26 @@ CHECK = "check"
 #: real reader is told apart from the browser Sketch drives itself.
 VIEWER_OPEN = "viewer_open"
 
+#: A page load by anyone (`sketch.visits.track`). `detail` is the page kind:
+#: `home`, `feed`, `features`, `changelog`, `login`, `profile`, `viewer`, `app`.
+VISIT = "visit"
+
+#: A self-signup. `detail` is the first-touch source copied onto the account.
+SIGNED_UP = "signed_up"
+
+#: A Prototype row was inserted. `detail` is `first` for the owner's first one
+#: ever, `more` after that.
+PROTOTYPE_CREATED = "prototype_created"
+
+#: A version was committed. `detail` is who filed it: `Agent` or `App`.
+VERSION_COMMITTED = "version_committed"
+
+#: The request fields a page-load row may carry, beside the core ones.
+CONTEXT_FIELDS = ("visitor", "source", "referrer", "medium", "campaign", "device")
+
+#: The app name Pulse files Sketch's events under.
+PULSE_APP = "sketch"
+
 #: Where `record` puts a row until the request ends.
 BUFFER = "sketch_events"
 
@@ -107,12 +144,16 @@ def record(
 	ok: bool = True,
 	detail: str | None = None,
 	ms: int = 0,
+	**context,
 ) -> None:
 	"""Buffer one event. Written when the request ends, never before.
 
 	`user` defaults to the session user. Pass it explicitly only when the
 	session is not the subject, which is every `auth_failed` row: those pass
 	`user=""` because no user was resolved.
+
+	`context` is the page-load fields (`CONTEXT_FIELDS`), from
+	`sketch.visits.context`. Anything else in it is ignored.
 	"""
 	try:
 		if user is None:
@@ -147,6 +188,7 @@ def record(
 				"ok": 1 if ok else 0,
 				"detail": (detail or "")[:140] or None,
 				"ms": int(ms or 0),
+				**{key: (str(context[key])[:140] if context.get(key) else None) for key in CONTEXT_FIELDS},
 			}
 		)
 	except Exception:
@@ -170,6 +212,8 @@ def flush() -> None:
 
 	pending, rows[:] = list(rows), []
 	setattr(frappe.local, BUFFER_FULL, False)
+	for row in pending:
+		to_pulse(row)
 	try:
 		for row in pending:
 			frappe.get_doc(row).insert(ignore_permissions=True)
@@ -198,6 +242,27 @@ def flush_after_request(response=None, request=None) -> None:
 		flush()
 	except Exception:
 		frappe.logger("sketch.events").error("could not flush events", exc_info=True)
+
+
+def to_pulse(row: dict) -> None:
+	"""Hand one row to Frappe's telemetry. A no-op unless the site has Pulse on.
+
+	Pulse queues in Redis and sends from a scheduled job, so this is one cheap
+	push per row and no network call on the request.
+	"""
+	try:
+		from frappe.utils.telemetry import capture
+
+		properties = {
+			key: row.get(key)
+			for key in ("prototype", "detail", "ms", *CONTEXT_FIELDS)
+			if row.get(key) not in (None, "")
+		}
+		properties["ok"] = bool(row.get("ok"))
+		properties["signed_in"] = bool(row.get("user"))
+		capture(row["event"], PULSE_APP, user=row.get("user") or "Guest", properties=properties)
+	except Exception:
+		frappe.logger("sketch.events").error("could not send an event to Pulse", exc_info=True)
 
 
 def trim() -> None:

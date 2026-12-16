@@ -14,6 +14,10 @@ running total cannot.
 
 `Of signups` is the share of that row's own all-time cohort, so it reads as the
 funnel's shape rather than as a raw count.
+
+The `source` filter keeps the people who first came from one place
+(`linkedin`, `direct`, ...). Accounts from before sources were recorded are
+`unknown`. The Sketch Traffic report lists every source with its counts.
 """
 
 import frappe
@@ -25,16 +29,19 @@ from sketch import analytics
 def execute(filters=None):
 	frappe.only_for("System Manager")
 	days = window(filters)
+	source = ((filters or {}).get("source") or "").strip().lower() or None
 
-	all_time = analytics.funnel(analytics.DAWN)
-	recent = analytics.funnel(analytics.since_days(days))
+	all_time = analytics.funnel(analytics.DAWN, source)
+	recent = analytics.funnel(analytics.since_days(days), source)
 	signups = all_time["users"] or 0
+	# "Visited" is not a signup, so it gets no share: on an all-time window it
+	# starts later than the accounts do.
 
 	data = [
 		{
 			"step": _(label),
 			"all_time": all_time[key],
-			"share": (all_time[key] / signups * 100) if signups else 0,
+			"share": (all_time[key] / signups * 100) if signups and key != "visitors" else None,
 			"recent": recent[key],
 		}
 		for label, key in analytics.STEPS
@@ -49,7 +56,7 @@ def columns(days: int) -> list:
 		{"fieldname": "share", "label": _("Of signups"), "fieldtype": "Percent", "width": 110},
 		{
 			"fieldname": "recent",
-			"label": _("Signed up in last {0}d").format(days),
+			"label": _("Signed up (or visited) in last {0}d").format(days),
 			"fieldtype": "Int",
 			"width": 170,
 		},

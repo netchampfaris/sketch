@@ -44,6 +44,9 @@ class ProfileLinkRenderer(BaseRenderer):
 		return bool(self.location)
 
 	def render(self):
+		from sketch import visits
+
+		visits.track("profile")
 		return self.build_response("", 302, {"Location": self.location, "Cache-Control": "no-store"})
 
 

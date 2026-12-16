@@ -46,6 +46,9 @@ def get_context(context):
 	`Website Settings.title_prefix` turns it into "Sketch - Sign in"
 	(`frappe/website/page_renderers/base_template_page.py:43`).
 	"""
+	from sketch import visits
+
+	visits.track("login")
 	get_core_context(context)
 
 	context.title = "Sign in"

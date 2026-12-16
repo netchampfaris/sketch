@@ -10,6 +10,12 @@ frappe.query_reports["Sketch Funnel"] = {
 			default: 7,
 			reqd: 1,
 		},
+		{
+			fieldname: "source",
+			label: __("First came from"),
+			fieldtype: "Data",
+			description: __("linkedin, direct, unknown, ... Empty for everyone."),
+		},
 	],
 	// The step is the row's identity, so the eye should land on it first. Grey
 	// the rows that are not the funnel itself.

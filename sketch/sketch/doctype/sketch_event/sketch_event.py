@@ -25,12 +25,18 @@ class SketchEvent(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		campaign: DF.Data | None
 		detail: DF.Data | None
+		device: DF.Data | None
 		event: DF.Data
+		medium: DF.Data | None
 		ms: DF.Int
 		ok: DF.Check
 		prototype: DF.Data | None
+		referrer: DF.Data | None
+		source: DF.Data | None
 		user: DF.Link | None
+		visitor: DF.Data | None
 	# end: auto-generated types
 
 	pass
