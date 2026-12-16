@@ -92,6 +92,28 @@ const rows = computed(() => (view.value === 'Empty' ? [] : ISSUES))
 </div>
 ```
 
+## Working code for each screen
+
+Sketch's recipes are finished frappe-ui apps. Before you write one of these
+screens, read its files with `get_skill` and `{"file": "recipes/<path>"}`,
+copy them, then adapt: rename, re-word, cut what the request does not need,
+and rewrite their `../lib` and `../shell` imports. Keep the structure, the
+components and the classes; change the content.
+
+| Screen | Read and adapt |
+|---|---|
+| App shell | `recipes/deals/src/App.vue` |
+| List or table | `recipes/deals/src/components/DealsListPage.vue`, `recipes/deals/src/components/DealsRows.vue`, `recipes/deals/src/components/DealsToolbar.vue`, `recipes/deals/src/components/DealsEmpty.vue` |
+| Ticket or queue list | `recipes/tickets/src/components/TicketListFrame.vue`, `recipes/tickets/src/components/TicketRows.vue`, `recipes/tickets/src/components/TicketToolbar.vue` |
+| Detail page | `recipes/deals/src/components/DealPage.vue`, `recipes/deals/src/components/DealHeader.vue`, `recipes/deals/src/components/DealSidePanel.vue` |
+| Kanban board | `recipes/deals/src/components/DealsBoard.vue`, `recipes/deals/src/components/DealCard.vue` |
+| Settings | `recipes/discussions/src/components/AppSettings.vue`, `recipes/discussions/src/components/settings/NotificationsPanel.vue`, `recipes/discussions/src/components/settings/UsersPanel.vue` |
+| Create form | `recipes/deals/src/components/DealNewDialog.vue` |
+| Chat, inbox or thread | `recipes/discussions/src/components/DiscussionList.vue`, `recipes/discussions/src/pages/Thread.vue`, `recipes/discussions/src/components/ThreadPost.vue` |
+
+No recipe covers a dashboard, a calendar, onboarding or a landing page: build
+those from the rules above and the references below.
+
 ## References
 
 Before you build a new screen, read the ones that match its decisions (a list

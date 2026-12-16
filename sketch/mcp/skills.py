@@ -214,5 +214,17 @@ def file_text(path) -> str:
 	"""One file by `<skill>/<path>`, for `get_skill` with `file`."""
 	if not isinstance(path, str) or "/" not in path:
 		raise UnknownSkill(f"Unknown skill file: {path}. Pass the skill name, a slash and the file path, such as design/references/lists.md.")
+	if path.startswith("recipes/"):
+		return recipe_text(path[len("recipes/") :])
 	name, _, rest = path.partition("/")
 	return read(uri(name, rest))["text"]
+
+
+def recipe_text(path: str) -> str:
+	"""One file of a vendored Recipe, `<recipe>/src/...`: working code to copy and adapt."""
+	base = os.path.realpath(os.path.join(frappe.get_app_path("sketch"), "recipes"))
+	full = os.path.realpath(os.path.join(base, path))
+	if not full.startswith(base + os.sep) or not os.path.isfile(full) or not full.endswith((".vue", ".ts")):
+		raise UnknownSkill(f"Unknown recipe file: recipes/{path}")
+	with open(full, encoding="utf-8") as handle:
+		return f"<!-- recipes/{path}: working code from a Sketch recipe. Copy it, then rename, re-word and cut it to fit; its ../lib and ../shell imports are the recipe's own, so bring over or rewrite what you use. -->\n\n" + handle.read()
