@@ -3,7 +3,8 @@
 //
 //   node feed_scroll.mjs <playwright entry> <host> <port> <sid> <search> [screenshot dir]
 //
-// The fixtures sort first on the feed, so the first batch is theirs whatever else the site holds.
+// The checks count cards and reads, never their order: Popular, the default tab, puts anything the site holds
+// with likes above the fixtures.
 import { pathToFileURL } from 'node:url'
 
 const [, , playwrightEntry, host, port, sid, search, shots] = process.argv

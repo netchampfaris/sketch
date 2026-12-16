@@ -53,10 +53,11 @@ async function boot(page, path) {
 	await sleep(600)
 }
 
-/** The owner header: the name, then the count under it. */
-const header = (page) => page.locator('h2').filter({ hasNotText: /^d2t own (many|few) \d\d$/ }).evaluateAll(
-	(hs) => hs.flatMap((h) => [h.textContent.trim(), h.nextElementSibling?.textContent.trim()]),
-)
+/** The owner header: the name, then the count under it. A card's title is an h2 too, so cards are left out. */
+const header = (page) =>
+	page.locator('h2').evaluateAll((hs) =>
+		hs.filter((h) => !h.closest('article')).flatMap((h) => [h.textContent.trim(), h.nextElementSibling?.textContent.trim()]),
+	)
 
 try {
 	// Signed out, an owner in the address: the picker, the owner's header and their whole set past one batch.

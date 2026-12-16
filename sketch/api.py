@@ -540,7 +540,7 @@ def public_prototypes(
 	owner: str = "",
 	sort: str = feed.NEWEST,
 ) -> dict:
-	"""One batch of public Prototypes, newest first, or most liked lately with `sort="popular"`. The /feed listing.
+	"""One batch of public Prototypes, newest first, or most liked first with `sort="popular"`. The /feed listing.
 
 	`{"items": [...], "next": cursor or None}`. The feed asks for the next
 	batch with `next` as it nears the end of the list. `limit` is clamped to

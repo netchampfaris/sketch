@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Faris Ansari and contributors
 # For license information, please see license.txt
 
-"""The public feed's queries: one batch of public Prototypes, newest first or most liked lately.
+"""The public feed's queries: one batch of public Prototypes, most liked first or newest first.
 
 Keyset paging, not offset. The sort key is (`tree_modified`, `creation`,
 `name`), all descending, and the cursor is the last row's key. A Prototype
@@ -10,9 +10,10 @@ it can never repeat a card further down or push one out of the next batch.
 
 Both indexes the query reads are in the controller's `on_doctype_update`.
 
-Popular (`popular_batch`) pages by offset instead. Its order is a count that moves
-under the reader as people like things, so no cursor can hold it still: a card
-that climbs may show twice, and the screen drops the second (`feed.ts`).
+Popular (`popular_batch`) lists the same rows in another order and pages by
+offset instead. Its order is a count that moves under the reader as people
+like things, so no cursor can hold it still: a card that climbs may show
+twice, and the screen drops the second (`feed.ts`).
 
 `is_public` is the whole permission check, as it always was here: it is set
 in this file and never taken from the caller. A row whose owner has no
@@ -24,11 +25,9 @@ short.
 import json
 
 import frappe
-from frappe.query_builder import DocType, Field
+from frappe.query_builder import DocType
 from frappe.query_builder.functions import Count
-from frappe.utils import add_days, get_datetime, now_datetime
-
-from sketch import likes
+from frappe.utils import get_datetime
 
 #: The batch the feed asks for, and the most one call returns.
 DEFAULT_LIMIT = 24
@@ -36,9 +35,6 @@ MAX_LIMIT = 48
 
 #: A title is a Data field, 140 characters. A longer search matches nothing.
 MAX_SEARCH = 140
-
-#: The Popular tab counts the likes of this many days back.
-POPULAR_DAYS = 14
 
 #: The feed's two orders: `?sort=` on the screen, `sort` on the API.
 NEWEST = "newest"
@@ -80,14 +76,15 @@ def batch(limit: int, cursor: str, search: str, owner: str) -> tuple[list[dict],
 
 
 def popular_batch(limit: int, cursor: str, search: str, owner: str) -> tuple[list[dict], str | None]:
-	"""One batch of liked public rows, most liked in the last `POPULAR_DAYS` first, and the next offset.
+	"""One batch of public rows, most liked first, and the next offset.
 
-	Ties go to the most likes of all time, then to the Newest tab's own order. A Prototype
-	nobody likes is left out: Popular is the work people chose.
+	The order is `like_count`, every like ever, the number each card's heart shows. Every row
+	`batch` would list, liked or not, so Popular is empty only when Newest is. Ties go to the
+	Newest tab's own order, whose last key, `name`, is unique: one order on every
+	read, so an offset never repeats or skips a row while nobody likes anything.
 	"""
 	limit = min(max(int(limit or DEFAULT_LIMIT), 1), MAX_LIMIT)
 	offset = _parse_offset(cursor)
-	recent = likes.recent_counts(add_days(now_datetime(), -POPULAR_DAYS)).as_("recent_likes")
 	query = _public().select(
 		Prototype.name,
 		Prototype.title,
@@ -99,12 +96,9 @@ def popular_batch(limit: int, cursor: str, search: str, owner: str) -> tuple[lis
 		User.username,
 		User.full_name,
 		User.user_image,
-		recent,
 	)
 	rows = (
 		_filtered(query, search, owner)
-		.where(Prototype.like_count > 0)
-		.orderby(Field("recent_likes"), order=frappe.qb.desc)
 		.orderby(Prototype.like_count, order=frappe.qb.desc)
 		.orderby(Prototype.tree_modified, order=frappe.qb.desc)
 		.orderby(Prototype.creation, order=frappe.qb.desc)
