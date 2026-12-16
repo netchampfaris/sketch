@@ -26,6 +26,27 @@ def template_of(text: str) -> str:
 	return text[start:end] if start != -1 and end != -1 else ""
 
 
+CHART_TAG = re.compile(r"^(Bar|Line|Area|Donut|Funnel|PercentageBar|Heatmap|CalendarHeatmap|Scatter|Sankey)Chart$")
+TAG = re.compile(r"<(/?)([A-Za-z][\w.-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>")
+
+
+def bare_charts(tpl: str) -> int:
+	"""Charts with no ChartCard, and no element with a plain `border` class, among their 3 nearest ancestors."""
+	stack, bare = [], 0
+	for m in TAG.finditer(tpl):
+		close, name, attrs, selfclose = m.groups()
+		if close:
+			while stack and stack.pop()[0] != name:
+				pass
+			continue
+		if CHART_TAG.match(name) and not any(card for _, card in stack[-3:]):
+			bare += 1
+		if not selfclose:
+			klass = " ".join(re.findall(r'class="([^"]*)"', attrs))
+			stack.append((name, name == "ChartCard" or bool(re.search(r"(?<![:\w-])border(?![-\w])", klass))))
+	return bare
+
+
 def lint_file(path: str, text: str) -> list[str]:
 	if not path.endswith(".vue"):
 		return []
@@ -53,7 +74,10 @@ def lint_file(path: str, text: str) -> list[str]:
 	if big_numbers and "NumberCard" not in text:
 		add("a hand-built KPI or stat tile. Use NumberCard from frappe-ui/charts. Read design/references/dashboard.md.")
 	if re.search(r':style="\{\s*(height|width):[^}]*%', tpl) and "frappe-ui/charts" not in text and "Progress" not in text:
-		add("bars drawn from divs. Use BarChart (or LineChart, DonutChart) from frappe-ui/charts in a parent with a height. Read design/references/dashboard.md.")
+		add("bars drawn from divs. Use BarChart (or LineChart, DonutChart) from frappe-ui/charts inside a ChartCard. Read design/references/dashboard.md.")
+	bare = bare_charts(tpl)
+	if bare:
+		add(f"{bare} chart(s) drawn bare on the page. Put each in <ChartCard class=\"h-72\"> from frappe-ui/charts, with the title as the chart's own title prop, inside the card. Read design/references/dashboard.md.")
 	if re.search(r"(^|/)pages/[^/]*settings", path, re.I) and not re.search(r"\bSettings(Dialog|Panel|Row)\b", text):
 		add("a settings screen without the SettingsDialog family. Use the SettingsDialog family. Read design/references/settings.md.")
 	if re.search(r"\bw-72\b", tpl) and "shrink-0" in tpl:
