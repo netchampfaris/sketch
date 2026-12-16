@@ -97,6 +97,19 @@ SOURCES = {
 	"bing.com": "bing",
 	"duckduckgo.com": "duckduckgo",
 	"frappe.io": "frappe.io",
+	"producthunt.com": "producthunt",
+}
+
+#: Other spellings of a source name, as a `utm_source` or a stored row carries
+#: them. Read at report time too (`analytics.source_sql`), so old rows merge.
+ALIASES = {
+	"product-hunt": "producthunt",
+	"product_hunt": "producthunt",
+	"ph": "producthunt",
+	"hacker-news": "hackernews",
+	"hacker_news": "hackernews",
+	"hn": "hackernews",
+	"ycombinator": "hackernews",
 }
 
 SEARCH = re.compile(r"(^|\.)google\.[a-z.]+$")
@@ -280,6 +293,8 @@ def normalise(value: str) -> str:
 		return DIRECT
 	if SEARCH.search(value) or value == "google":
 		return "google"
+	if value in ALIASES:
+		return ALIASES[value]
 	for host, name in SOURCES.items():
 		if value == host or value.endswith("." + host) or value == name:
 			return name

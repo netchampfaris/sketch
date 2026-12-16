@@ -120,7 +120,10 @@ const SOURCE_NAMES: Record<string, string> = {
   instagram: 'Instagram',
   reddit: 'Reddit',
   hackernews: 'Hacker News',
+  'hacker-news': 'Hacker News',
+  hn: 'Hacker News',
   producthunt: 'Product Hunt',
+  'product-hunt': 'Product Hunt',
   youtube: 'YouTube',
   slack: 'Slack',
   discord: 'Discord',
@@ -133,9 +136,6 @@ export function sourceLabel(name: string): string {
   if (!name || name.includes('.')) return name
   return name[0].toUpperCase() + name.slice(1)
 }
-
-/** The two sources that name no place: drawn in greys, not chart colors. */
-export const PLAIN_SOURCES = ['direct', 'unknown'] as const
 
 /** The Source picker: everyone first, then every source seen in the period with its visitors, busiest first. */
 export function sourceOptions(sources: ReportSource[], picked: string): { label: string; value: string; count?: number }[] {

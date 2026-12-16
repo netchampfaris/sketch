@@ -56,15 +56,20 @@ ACCOUNT_SOURCE = "u.sketch_source"
 def source_sql(column: str = "source") -> str:
 	"""A source column as the reports read it: `unknown` when it is empty (the
 	visitor's first touch was lost, or the account predates the field) or one of
-	Sketch's own addresses, which older rows stored as if they were a source."""
+	Sketch's own addresses, which older rows stored as if they were a source; and
+	one name for each spelling in `visits.ALIASES`."""
 	own = ", ".join(frappe.db.escape(host) for host in sorted(visits.own_hosts()))
 	suffixes = " ".join(
 		f"OR {column} = {frappe.db.escape(suffix)} OR {column} LIKE {frappe.db.escape('%.' + suffix)}"
 		for suffix in visits.OWN_SUFFIXES
 	)
+	aliases = " ".join(
+		f"WHEN {column} = {frappe.db.escape(alias)} THEN {frappe.db.escape(name)}"
+		for alias, name in sorted(visits.ALIASES.items())
+	)
 	return (
 		f"CASE WHEN COALESCE({column}, '') = '' OR {column} IN ({own}) {suffixes} "
-		f"THEN '{UNKNOWN}' ELSE {column} END"
+		f"THEN '{UNKNOWN}' {aliases} ELSE {column} END"
 	)
 
 
@@ -469,10 +474,11 @@ PERIODS = (7, 30, 90, 0)
 FIRST_PROTOTYPE_MINUTES = 24 * 60
 
 #: How many named sources the daily visitors chart shows before it folds the
-#: rest into Other. `direct` and `unknown` are always their own series, last.
-CHART_SOURCES = 5
+#: rest into Other. `direct` is always its own series, last.
+CHART_SOURCES = 4
 
-#: The series the chart folds every named source past `CHART_SOURCES` into.
+#: The series the chart folds every named source past `CHART_SOURCES`, and
+#: `unknown`, into. The Sources table still lists `unknown` on its own row.
 OTHER = "Other"
 
 #: A span longer than this many days is charted by week, not by day.
@@ -578,7 +584,8 @@ def daily(since, source: str | None = None, until=None) -> dict:
 		day = getdate(day)
 		return day - timedelta(days=day.weekday()) if weekly else day
 
-	series, shown = chart_series(seen)
+	# A picked source is the only one there is: it keeps its own name.
+	series, shown = chart_series(seen, fold=not source)
 	# A period with no visits still draws an axis of zeros, not a broken chart.
 	series = series or [source or "visitors"]
 
@@ -608,19 +615,22 @@ def daily(since, source: str | None = None, until=None) -> dict:
 	}
 
 
-def chart_series(seen) -> tuple:
+def chart_series(seen, fold: bool = True) -> tuple:
 	"""(series, shown) for the visitors chart from its (day, source, visitors)
-	rows: the `CHART_SOURCES` busiest named sources, then Other when any named
-	source is left over, then `direct`, then `unknown`. `shown` is every source
-	that keeps its own series."""
+	rows: the `CHART_SOURCES` busiest named sources, then Other, then `direct`.
+	Other holds every other named source and `unknown`, and is drawn only when
+	it has a visitor. `shown` is every source that keeps its own series. With
+	`fold` off, every source keeps its own."""
 	totals = {}
 	for _, name, count in seen:
 		totals[name] = totals.get(name, 0) + int(count)
-	busiest = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
-	named = [name for name, _ in busiest if not _last(name)]
-	plain = sorted((name for name in totals if _last(name)), key=_last)
-	shown = named[:CHART_SOURCES] + plain
-	series = named[:CHART_SOURCES] + ([OTHER] if len(named) > CHART_SOURCES else []) + plain
+	busiest = [name for name, count in sorted(totals.items(), key=lambda item: (-item[1], item[0])) if count]
+	if not fold:
+		return busiest, set(busiest)
+	named = [name for name in busiest if not _last(name)]
+	shown = named[:CHART_SOURCES] + ([visits.DIRECT] if visits.DIRECT in busiest else [])
+	folded = any(name not in shown for name in busiest)
+	series = named[:CHART_SOURCES] + ([OTHER] if folded else []) + shown[len(named[:CHART_SOURCES]) :]
 	return series, set(shown)
 
 

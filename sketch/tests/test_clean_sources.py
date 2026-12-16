@@ -93,6 +93,39 @@ class TestOwnHosts(RequestCase):
 		self.assertFalse(visits.is_own("d2tcs-other.example"))
 
 
+class TestSpellings(IntegrationTestCase):
+	def test_other_spellings_are_one_source(self):
+		for value, name in {
+			"product-hunt": "producthunt",
+			"ProductHunt": "producthunt",
+			"producthunt.com": "producthunt",
+			"hn": "hackernews",
+			"Hacker-News": "hackernews",
+		}.items():
+			with self.subTest(value=value):
+				self.assertEqual(visits.normalise(value), name)
+
+	def test_stored_spellings_merge_when_counted(self):
+		today = get_datetime(getdate())
+		before = {row["source"]: row["visitors"] for row in analytics.sources(today)}
+		for source in ("product-hunt", "producthunt", "hn"):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Sketch Event",
+					"event": events.VISIT,
+					"detail": "feed",
+					"visitor": "d2tcs" + secrets.token_hex(6),
+					"source": source,
+				}
+			).insert(ignore_permissions=True)
+			self.addCleanup(frappe.db.delete, "Sketch Event", {"name": doc.name})
+		after = {row["source"]: row["visitors"] for row in analytics.sources(today)}
+		self.assertEqual(after["producthunt"] - before.get("producthunt", 0), 2)
+		self.assertEqual(after["hackernews"] - before.get("hackernews", 0), 1)
+		self.assertNotIn("product-hunt", after)
+		self.assertNotIn("hn", after)
+
+
 class TestTestTraffic(RequestCase):
 	def test_a_test_link_is_not_recorded(self):
 		for query in ("utm_source=test", "utm_source=Testing&utm_medium=x"):
@@ -187,22 +220,44 @@ class TestChartFold(IntegrationTestCase):
 	def test_one_source_is_its_own_series(self):
 		self.assertEqual(analytics.chart_series(self.rows(("linkedin", 4)))[0], ["linkedin"])
 
-	def test_the_top_five_named_then_other_then_direct_then_unknown(self):
-		named = [(f"src{index}", 100 - index) for index in range(8)]
-		series, shown = analytics.chart_series(self.rows(("unknown", 500), ("direct", 300), *named))
-		self.assertEqual(series, ["src0", "src1", "src2", "src3", "src4", "Other", "direct", "unknown"])
-		self.assertNotIn("src5", shown)
-		self.assertIn("unknown", shown)
+	def test_four_named_sources_need_no_other(self):
+		named = [(f"src{index}", 10 - index) for index in range(4)]
+		self.assertEqual(
+			analytics.chart_series(self.rows(*named, ("direct", 2)))[0],
+			["src0", "src1", "src2", "src3", "direct"],
+		)
 
-	def test_two_hundred_sources_still_draw_seven_series(self):
-		named = [(f"src{index:03}", 1000 - index) for index in range(200)]
-		series, _ = analytics.chart_series(self.rows(*named, ("direct", 1)))
-		self.assertEqual(len(series), 7)
-		self.assertEqual(series[-2:], ["Other", "direct"])
-
-	def test_five_named_sources_need_no_other(self):
+	def test_a_fifth_named_source_folds_into_other(self):
 		named = [(f"src{index}", 10 - index) for index in range(5)]
-		self.assertNotIn("Other", analytics.chart_series(self.rows(*named))[0])
+		series, shown = analytics.chart_series(self.rows(*named))
+		self.assertEqual(series, ["src0", "src1", "src2", "src3", "Other"])
+		self.assertNotIn("src4", shown)
+
+	def test_not_known_folds_into_other_and_direct_is_last(self):
+		named = [(f"src{index}", 100 - index) for index in range(3)]
+		series, shown = analytics.chart_series(self.rows(("unknown", 500), ("direct", 300), *named))
+		self.assertEqual(series, ["src0", "src1", "src2", "Other", "direct"])
+		self.assertNotIn("unknown", shown)
+
+	def test_two_hundred_sources_still_draw_six_series(self):
+		named = [(f"src{index:03}", 1000 - index) for index in range(200)]
+		series, _ = analytics.chart_series(self.rows(*named, ("direct", 1), ("unknown", 9)))
+		self.assertEqual(series, ["src000", "src001", "src002", "src003", "Other", "direct"])
+
+	def test_a_picked_source_keeps_its_own_name(self):
+		self.assertEqual(analytics.chart_series(self.rows(("unknown", 3)), fold=False)[0], ["unknown"])
+
+	def plant_unknown(self) -> None:
+		doc = frappe.get_doc(
+			{
+				"doctype": "Sketch Event",
+				"event": events.VISIT,
+				"detail": "feed",
+				"visitor": "d2tcsunk",
+				"source": "",
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.delete, "Sketch Event", {"name": doc.name})
 
 	def test_the_chart_keeps_every_visitor_when_it_folds(self):
 		"""Folding names fewer series; it never drops a visitor."""
@@ -220,8 +275,10 @@ class TestChartFold(IntegrationTestCase):
 				).insert(ignore_permissions=True)
 				self.addCleanup(frappe.db.delete, "Sketch Event", {"name": doc.name})
 
+		self.plant_unknown()
 		charts = analytics.daily(today)
 		self.assertIn("Other", charts["sources"])
-		self.assertLessEqual(len([name for name in charts["sources"] if not analytics._last(name)]), 6)
+		self.assertNotIn(visits.UNKNOWN, charts["sources"])
+		self.assertLessEqual(len(charts["sources"]), analytics.CHART_SOURCES + 2)
 		drawn = sum(value for key, value in charts["visitors"][-1].items() if key != "date")
 		self.assertEqual(drawn, sum(row["visitors"] for row in analytics.sources(today)))

@@ -118,15 +118,17 @@ const visitorSeries = computed(() => data.value?.charts.sources ?? [])
 const tableRows = computed(() => data.value?.sources ?? [])
 
 /**
- * Each series reads as the picker and the table name it ("LinkedIn", "Direct", "Not known"). Direct and Not known
- * name no place, so they draw in greys and leave the chart colors to the named sources. The server puts them last.
+ * Each series reads as the picker and the table name it ("LinkedIn", "Direct"). Other (the smaller sources and the
+ * people whose source is not known) and Direct name no one place, so they draw in greys, Other the lighter, and leave
+ * the chart colors to the named sources. The server puts them last. A picked Not known keeps Other's grey.
  */
 const { tokens: chartTokens } = useChartTokens(ref())
 const plainColors = computed(() => {
   chartTokens.value // re-read when the theme flips
   const read = (name: string, fallback: string) =>
     getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-  return { direct: read('--ink-gray-5', '#7c7c7c'), unknown: read('--ink-gray-3', '#c7c7c7') } as Record<string, string>
+  const light = read('--ink-gray-3', '#c7c7c7')
+  return { direct: read('--ink-gray-5', '#7c7c7c'), Other: light, unknown: light } as Record<string, string>
 })
 const visitorLabels = computed(() =>
   Object.fromEntries(
@@ -163,7 +165,7 @@ const PEOPLE_SERIES = {
         <h1 class="text-[28px] font-semibold leading-tight tracking-[-0.01em] text-ink-gray-9">Reports</h1>
         <p class="mt-1 text-p-sm text-ink-gray-5">
           Visits and sources count from {{ longDate(data?.visits_since ?? '2026-12-16') }}. Earlier people show as
-          Not known.
+          Not known, and on the chart under Other.
         </p>
       </div>
       <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
