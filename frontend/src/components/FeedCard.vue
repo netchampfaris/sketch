@@ -14,17 +14,26 @@
  *
  * Row one is `h-7`, the height of a `sm` Button; row two is `h-5`, one line of
  * text, so it sits close under the title. No state change moves the card.
+ *
+ * Row one ends in the heart (`LikeButton.vue`), just before the menu: a press
+ * likes it at once and tells the server after. A Guest's press goes to sign in
+ * and comes back here. Every card has the menu, a Guest's too.
  */
 import { computed, ref } from 'vue'
 import { Avatar, Button, Dropdown, toast, useCall } from 'frappe-ui'
 import PrototypeFilesDialog from './PrototypeFilesDialog.vue'
 import PrototypePreview from './PrototypePreview.vue'
-import { copyText, downloadPrototypeZip, method, prototypes, signedIn, errorText } from '../store'
+import LikeButton from '../../../runtime/shared/LikeButton.vue'
+import { sendLike } from '../feed'
+import { copyText, downloadPrototypeZip, goToLogin, method, prototypes, signedIn, errorText } from '../store'
 import type { Prototype, PublicPrototype } from '../types'
 
 const props = defineProps<{ prototype: PublicPrototype }>()
 
 const filesOpen = ref(false)
+
+/** One function for the card's life, so the heart keeps its toggle (`LikeButton.vue`). */
+const like = (on: boolean) => sendLike(props.prototype.name, on)
 
 /** True while the zip is on the wire. It disables the menu, like a write. */
 const exporting = ref(false)
@@ -134,6 +143,8 @@ const menuOptions = computed(() => [
         No Badge: every card on this page is public. No Open button: the
         preview and the name are the links in.
       -->
+      <!-- The heart, just before the menu: the same `sm` ghost Button, the same 28px, on the title's row. -->
+      <LikeButton :state="prototype" :own="prototype.own" :guest="!signedIn" :send="like" @sign-in="goToLogin" />
       <Dropdown align="end" :options="menuOptions">
         <Button aria-label="Prototype actions" icon="lucide-more-horizontal" variant="ghost" />
       </Dropdown>
@@ -152,7 +163,7 @@ const menuOptions = computed(() => [
         size="xs"
       />
       <span class="min-w-0 truncate text-xs text-ink-gray-5">
-        {{ prototype.username }} &middot; {{ prototype.description }} &middot; Updated
+        {{ prototype.username }} &middot; Updated
         {{ prototype.updated }}
       </span>
     </div>

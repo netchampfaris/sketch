@@ -79,6 +79,8 @@ export interface Prototype {
   thumbnail: PrototypeThumbnail | null
   /** Who it is shared with, oldest invite first. Empty on a shared card: that is the owner's to know. */
   editors?: SharePerson[]
+  /** How many people like it: the owner's own count, kept while it is private. 0 on a row shared with the reader. */
+  like_count?: number
   /** Null when nothing is new. Absent on rows the gallery does not draw for a person. */
   new?: PrototypeNew | null
   /** The newest paths the agent wrote since its last commit, newest last. Owned rows only (`list_prototypes`). */
@@ -143,6 +145,14 @@ export interface PublicPrototype {
   viewer_path: string
   public_url: string
   thumbnail: PrototypeThumbnail | null
+  /** The id `sketch.api.like` takes. */
+  name: string
+  /** How many people like it. */
+  like_count: number
+  /** Whether the reader likes it. Always false for a Guest. */
+  liked: boolean
+  /** The reader's own: the heart shows the count and cannot be pressed. */
+  own: boolean
 }
 
 /** One batch of the feed. `next` is the cursor for the batch after it, or null at the end of the list. */

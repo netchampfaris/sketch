@@ -20,6 +20,7 @@ class SketchPrototype(Document):
 		annotations: DF.LongText | None
 		annotations_epoch: DF.Int
 		is_public: DF.Check
+		like_count: DF.Int
 		pending_changes: DF.LongText | None
 		moved_from_pin: DF.Data | None
 		pin: DF.Data
@@ -102,6 +103,7 @@ class SketchPrototype(Document):
 		frappe.db.delete("Sketch Prototype Version", {"prototype": self.name})
 		frappe.db.delete("Sketch Comment", {"prototype": self.name})
 		frappe.db.delete("Sketch Prototype Editor", {"prototype": self.name})
+		frappe.db.delete("Sketch Prototype Like", {"prototype": self.name})
 		frappe.db.delete("Sketch Seen", {"prototype": self.name})
 		frappe.db.delete("Sketch Variant Stamp", {"prototype": self.name})
 		delete_tree(self.name)

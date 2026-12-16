@@ -24,6 +24,8 @@
 import { computed, ref } from 'vue'
 import { Avatar, Badge, Button, Dropdown, Tooltip, dialog, toast, useCall } from 'frappe-ui'
 import { avatarTheme } from '../../../runtime/shared/avatarTheme'
+import LikeButton from '../../../runtime/shared/LikeButton.vue'
+import type { LikeState } from '../../../runtime/shared/likes'
 import PrototypeFilesDialog from './PrototypeFilesDialog.vue'
 import PrototypeHistoryDialog from './PrototypeHistoryDialog.vue'
 import PrototypeMarker from './PrototypeMarker.vue'
@@ -33,6 +35,10 @@ import { copyText, downloadPrototypeZip, method, errorText } from '../store'
 import type { Prototype } from '../types'
 
 const props = defineProps<{ prototype: Prototype }>()
+
+/** The owner's count, for their own heart. Nobody presses it, so it is read, never written. */
+const likes = computed<LikeState>(() => ({ liked: false, like_count: props.prototype.like_count ?? 0 }))
+const noLike = (): Promise<LikeState> => Promise.reject(new Error('An owner cannot like their own prototype.'))
 const emit = defineEmits<{ changed: []; removed: [] }>()
 
 const rename = useCall<Prototype, { slug: string; title: string }>({
@@ -271,6 +277,13 @@ const menuOptions = computed(() => [
 
     <div class="flex h-5 items-center text-xs text-ink-gray-5">
       <span class="min-w-0 truncate">Updated {{ prototype.updated }}</span>
+      <!--
+        The owner's own heart: the count only, private or public, and only once somebody likes it. The feed card's
+        heart, pressed by nobody here (`LikeButton.vue`).
+      -->
+      <div v-if="prototype.like_count" class="ml-auto flex shrink-0 items-center">
+        <LikeButton :state="likes" own :guest="false" :send="noLike" size="xs" />
+      </div>
     </div>
 
     <ShareDialog v-model:open="shareOpen" :prototype="prototype" @changed="emit('changed')" />
