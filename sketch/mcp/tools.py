@@ -39,7 +39,7 @@ from sketch import (
 	thumbnails,
 	versions,
 )
-from sketch.mcp import skills
+from sketch.mcp import lints, skills
 
 
 @dataclass
@@ -409,7 +409,7 @@ def do_create_prototype(args: dict) -> ToolResult:
 
 	doc = prototype.create(title)
 	payload = record(doc)
-	return ToolResult(text=as_json(payload), structured=payload)
+	return ToolResult(text=as_json(payload) + "\n\n" + lints.MUST_READ, structured=payload)
 
 
 def do_list_files(args: dict) -> ToolResult:
@@ -447,7 +447,7 @@ def do_write_files(args: dict) -> ToolResult:
 
 	written = prototype_files.write_files(doc.name, files)
 	versions.note_write(doc.name, written, existed, by)
-	return ToolResult(text="Wrote {0} file(s): {1}".format(len(written), ", ".join(written)))
+	return ToolResult(text="Wrote {0} file(s): {1}".format(len(written), ", ".join(written)) + lints.note(lints.lint(doc.name, written)))
 
 
 def do_edit_file(args: dict) -> ToolResult:
@@ -462,7 +462,7 @@ def do_edit_file(args: dict) -> ToolResult:
 	by = guard_editor_edit(doc, role, [{"path": path, "old_string": old_string, "new_string": new_string}])
 	prototype_files.edit_file(doc.name, path, old_string, new_string)
 	versions.note(doc.name, path, versions.MODIFIED, by)
-	return ToolResult(text=f"Edited {path}.")
+	return ToolResult(text=f"Edited {path}." + lints.note(lints.lint(doc.name, [path])))
 
 
 def do_upload_asset(args: dict) -> ToolResult:
@@ -495,7 +495,7 @@ def do_edit_files(args: dict) -> ToolResult:
 	by = guard_editor_edit(doc, role, [e for e in args["edits"] if isinstance(e, dict)])
 	paths = prototype_files.edit_files(doc.name, args["edits"])
 	versions.note_write(doc.name, paths, set(paths), by)
-	return ToolResult(text=f"Edited {len(paths)} file(s): {', '.join(paths)}")
+	return ToolResult(text=f"Edited {len(paths)} file(s): {', '.join(paths)}" + lints.note(lints.lint(doc.name, paths)))
 
 
 def do_delete_file(args: dict) -> ToolResult:
@@ -875,7 +875,7 @@ def do_check(args: dict) -> ToolResult:
 	# that does not build. A check that never reached the browser raises out of
 	# `checkd.run` above and is a failed `tool_call` instead, with no row here.
 	events.record(events.CHECK, prototype=doc.name, ok=status == "ok", detail=status)
-	return ToolResult(text=check_text(report, uncommitted), structured=report, content=content)
+	return ToolResult(text=check_text(report, uncommitted) + lints.note(lints.lint_tree(doc.name)), structured=report, content=content)
 
 
 def check_text(report: dict, uncommitted: int = 0) -> str:
