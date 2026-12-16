@@ -16,7 +16,9 @@ has Pulse on, sends the same event to Frappe's telemetry.
   makes a new visitor.
 - **source**: where this visitor first came from (first touch), kept in a
   second cookie (`sketch_src`, one year) and copied onto the account at signup
-  (`User.sketch_source`). `utm_source` wins over the referrer.
+  (`User.sketch_source`). `utm_source` wins over the referrer. A referrer that
+  is one of Sketch's own addresses (`OWN_HOSTS`, the site's own names, any
+  `*.frappe.cloud` host) is a move inside Sketch, not a source.
 - **referrer**: the host this load came from, normalised (`lnkd.in` and
   `linkedin.com` are both `linkedin`), never the path or query.
 - **medium**, **campaign**: `utm_medium` and `utm_campaign`, when the first
@@ -25,7 +27,8 @@ has Pulse on, sends the same event to Frappe's telemetry.
   stored.
 
 Crawlers and link-preview fetchers (LinkedInBot, Slackbot, headless browsers,
-...) are skipped. One visitor counts once per page kind per 30 minutes, so a
+...) are skipped, and so is test traffic: a visitor who came with
+`utm_source=test` (`TEST_SOURCES`). One visitor counts once per page kind per 30 minutes, so a
 reload does not inflate the count.
 
 Nothing here may break a page: every entry point swallows and logs.
@@ -98,6 +101,16 @@ SOURCES = {
 
 SEARCH = re.compile(r"(^|\.)google\.[a-z.]+$")
 
+#: Sketch's own public addresses. With the site's own names (`own_hosts`) and
+#: any host under `OWN_SUFFIXES`, a referrer from one is a move inside Sketch.
+OWN_HOSTS = ("sketch.frappe.io",)
+
+#: The hosting's raw addresses (a VM's or a site's own name on Frappe Cloud).
+OWN_SUFFIXES = ("frappe.cloud",)
+
+#: `utm_source` values that mark a person testing a link. Never counted.
+TEST_SOURCES = ("test", "testing")
+
 
 def track(page: str, prototype: str | None = None) -> None:
 	"""Record one visit to `page`, unless it is a bot or a repeat inside the window."""
@@ -107,6 +120,8 @@ def track(page: str, prototype: str | None = None) -> None:
 			return
 
 		found = context()
+		if is_test(request, found):
+			return
 		# SET NX: the first load inside the window wins, and two loads at once
 		# cannot both count.
 		cache = frappe.cache()
@@ -136,7 +151,10 @@ def sign_in_clicked(place: str | None) -> None:
 		if request is None or is_bot(request.headers.get("User-Agent")):
 			return
 		place = place if place in SIGN_IN_PLACES else "other"
-		events.record(events.SIGN_IN_CLICKED, user="", detail=place, **context())
+		found = context()
+		if is_test(request, found):
+			return
+		events.record(events.SIGN_IN_CLICKED, user="", detail=place, **found)
 	except Exception:
 		frappe.logger("sketch.events").error("could not record a sign-in click", exc_info=True)
 
@@ -180,7 +198,7 @@ def arrival(request) -> tuple | None:
 	medium = _clean(args.get("utm_medium"))
 	campaign = _clean(args.get("utm_campaign"))
 	host = referrer_host(request.referrer)
-	internal = bool(host) and host == (request.host or "").split(":")[0].lower()
+	internal = bool(host) and is_own(host, (request.host or "").split(":")[0].lower())
 	if utm:
 		return normalise(utm), medium, campaign, False
 	if internal:
@@ -227,6 +245,32 @@ def referrer_host(referrer: str | None) -> str:
 	except ValueError:
 		return ""
 	return host.removeprefix("www.")
+
+
+def own_hosts() -> set:
+	"""This site's own names: `OWN_HOSTS`, the site name and `host_name`'s host."""
+	conf = getattr(frappe.local, "conf", None) or {}
+	found = {*OWN_HOSTS, getattr(frappe.local, "site", None) or ""}
+	for url in (conf.get("host_name"), conf.get("hostname")):
+		found.add(referrer_host(url if url and "//" in url else f"//{url or ''}"))
+	return {host.removeprefix("www.") for host in found if host}
+
+
+def is_own(host: str, request_host: str = "") -> bool:
+	"""True when `host` is Sketch itself: this request's host, one of the site's
+	own names, or a hosting address under `OWN_SUFFIXES`."""
+	host = (host or "").strip().lower().removeprefix("www.")
+	if not host:
+		return False
+	if host == request_host.removeprefix("www.") or host in own_hosts():
+		return True
+	return any(host == suffix or host.endswith("." + suffix) for suffix in OWN_SUFFIXES)
+
+
+def is_test(request, found: dict) -> bool:
+	"""Test traffic: this load or the visitor's first touch carried `utm_source=test`."""
+	utm = normalise(request.args.get("utm_source") or "")
+	return utm in TEST_SOURCES or found.get("source") in TEST_SOURCES
 
 
 def normalise(value: str) -> str:

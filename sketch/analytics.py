@@ -19,6 +19,11 @@ reads the event table, and that row counts from the day analytics landed.
 (`sketch.visits`), so they start on the day visits landed. Accounts from before
 then have the source `unknown`.
 
+**Sources are cleaned as they are read**, so rows stored before the rules in
+`sketch.visits` still count right without rewriting them: a source that is one
+of Sketch's own addresses (`visits.is_own`) reads as `unknown`, and test
+traffic (`visits.TEST_SOURCES`) is left out of every count.
+
 **Activity is the opposite.** Auth failures, tool calls, check outcomes and
 Viewer opens are moments, not states, so they fill up from the day
 `sketch.events` landed and never answer for a day before it.
@@ -31,7 +36,7 @@ for.
 
 import frappe
 
-from sketch import events
+from sketch import events, visits
 
 #: The role every Sketch account holds. It is what makes a User a Sketch user
 #: rather than an Administrator or a system account.
@@ -44,11 +49,30 @@ DAWN = "1900-01-01 00:00:00"
 #: visitor whose first touch was lost.
 UNKNOWN = "unknown"
 
-#: An account's source, `unknown` when it signed up before the field existed.
-SOURCE_SQL = f"COALESCE(NULLIF(u.sketch_source, ''), '{UNKNOWN}')"
+#: The account column that holds its first-touch source.
+ACCOUNT_SOURCE = "u.sketch_source"
 
-#: A visit row's first-touch source, `unknown` when the visitor's was lost.
-VISIT_SOURCE_SQL = f"COALESCE(NULLIF(source, ''), '{UNKNOWN}')"
+
+def source_sql(column: str = "source") -> str:
+	"""A source column as the reports read it: `unknown` when it is empty (the
+	visitor's first touch was lost, or the account predates the field) or one of
+	Sketch's own addresses, which older rows stored as if they were a source."""
+	own = ", ".join(frappe.db.escape(host) for host in sorted(visits.own_hosts()))
+	suffixes = " ".join(
+		f"OR {column} = {frappe.db.escape(suffix)} OR {column} LIKE {frappe.db.escape('%.' + suffix)}"
+		for suffix in visits.OWN_SUFFIXES
+	)
+	return (
+		f"CASE WHEN COALESCE({column}, '') = '' OR {column} IN ({own}) {suffixes} "
+		f"THEN '{UNKNOWN}' ELSE {column} END"
+	)
+
+
+def not_test_sql(column: str = "source") -> str:
+	"""Leaves out test traffic. A NULL source is not a test."""
+	tests = ", ".join(frappe.db.escape(name) for name in visits.TEST_SOURCES)
+	return f"AND COALESCE({column}, '') NOT IN ({tests})"
+
 
 #: The funnel, top to bottom. Each row is counted on its own, against the same
 #: cohort, so a lower number can be larger than the one above it. Two real cases
@@ -148,7 +172,7 @@ def signups(since: str, source: str | None = None, until: str | None = None) -> 
 	up in [since, until)."""
 	rows = frappe.db.sql(
 		f"""
-		SELECT u.name, u.creation, {SOURCE_SQL} AS source
+		SELECT u.name, u.creation, {source_sql(ACCOUNT_SOURCE)} AS source
 		FROM `tabUser` u
 		JOIN `tabHas Role` r ON r.parent = u.name AND r.parenttype = 'User'
 		WHERE r.role = %(role)s AND u.enabled = 1 {_people_clause(source, until)}
@@ -184,8 +208,8 @@ def sources(since: str, until: str | None = None) -> list:
 		return dict(
 			frappe.db.sql(
 				f"""
-				SELECT {VISIT_SOURCE_SQL}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
-				WHERE event = %(event)s {_window_clause(until)} GROUP BY 1
+				SELECT {source_sql()}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
+				WHERE event = %(event)s {_window_clause(until)} {not_test_sql()} GROUP BY 1
 				""",
 				{"event": event, "since": since, "until": until},
 			)
@@ -211,7 +235,16 @@ def sources(since: str, until: str | None = None) -> list:
 	for user, (_, found) in people.items():
 		rows[found]["signed_up"] += 1
 		rows[found]["prototype"] += user in makers
-	return sorted(rows.values(), key=lambda row: (-row["visitors"], -row["signed_up"], row["source"]))
+	return sorted(
+		rows.values(),
+		key=lambda row: (_last(row["source"]), -row["visitors"], -row["signed_up"], row["source"]),
+	)
+
+
+def _last(name: str) -> int:
+	"""Where a source sorts among the rest: named ones first, then `direct`,
+	then `unknown`, which says least about where a person came from."""
+	return {visits.DIRECT: 1, UNKNOWN: 2}.get(name, 0)
 
 
 def repeat_use(since: str, source: str | None = None, until: str | None = None) -> dict:
@@ -309,7 +342,7 @@ def viewing(since: str, source: str | None = None) -> dict:
 def top_viewed(since: str, limit: int = 10, source: str | None = None) -> list:
 	"""The public Prototypes most opened by people other than their owner.
 	`source` keeps the opens by viewers who first came from it."""
-	source_clause = f"AND COALESCE(NULLIF(e.source, ''), '{UNKNOWN}') = %(source)s" if source else ""
+	source_clause = _source_clause(source, "e.source")
 	return frappe.db.sql(
 		f"""
 		SELECT p.title, CONCAT('/u/', u.username, '/', p.slug) AS url,
@@ -349,17 +382,17 @@ def traffic(since: str) -> dict:
 		return frappe.db.sql(
 			f"""
 			SELECT {column}, COUNT(*), COUNT(DISTINCT visitor) FROM `tabSketch Event`
-			WHERE event = %(event)s AND creation >= %(since)s
+			WHERE event = %(event)s AND creation >= %(since)s {not_test_sql()}
 			GROUP BY 1 ORDER BY 3 DESC, 1
 			""",
 			{"event": events.VISIT, "since": since},
 		)
 
 	guests, signed_in = frappe.db.sql(
-		"""
+		f"""
 		SELECT COUNT(DISTINCT CASE WHEN user IS NULL THEN visitor END),
 			COUNT(DISTINCT CASE WHEN user IS NOT NULL THEN visitor END)
-		FROM `tabSketch Event` WHERE event = %(event)s AND creation >= %(since)s
+		FROM `tabSketch Event` WHERE event = %(event)s AND creation >= %(since)s {not_test_sql()}
 		""",
 		{"event": events.VISIT, "since": since},
 	)[0]
@@ -435,8 +468,12 @@ PERIODS = (7, 30, 90, 0)
 #: A first Prototype inside this many minutes of signing up counts as "made one".
 FIRST_PROTOTYPE_MINUTES = 24 * 60
 
-#: How many sources the daily visitors chart names before it folds the rest into Other.
-CHART_SOURCES = 4
+#: How many named sources the daily visitors chart shows before it folds the
+#: rest into Other. `direct` and `unknown` are always their own series, last.
+CHART_SOURCES = 5
+
+#: The series the chart folds every named source past `CHART_SOURCES` into.
+OTHER = "Other"
 
 #: A span longer than this many days is charted by week, not by day.
 DAILY_LIMIT = 120
@@ -498,7 +535,7 @@ def daily(since, source: str | None = None, until=None) -> dict:
 	params = {"since": since, "until": until, "source": source, "role": ROLE}
 	seen = frappe.db.sql(
 		f"""
-		SELECT DATE(creation), {VISIT_SOURCE_SQL}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
+		SELECT DATE(creation), {source_sql()}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
 		WHERE event = %(event)s {_window_clause(until)} {_source_clause(source)}
 		GROUP BY 1, 2
 		""",
@@ -541,14 +578,9 @@ def daily(since, source: str | None = None, until=None) -> dict:
 		day = getdate(day)
 		return day - timedelta(days=day.weekday()) if weekly else day
 
-	totals = {}
-	for _, name, count in seen:
-		totals[name] = totals.get(name, 0) + int(count)
-	named = [name for name, _ in sorted(totals.items(), key=lambda item: (-item[1], item[0]))]
-	shown = named[:CHART_SOURCES]
-	folded = len(named) > CHART_SOURCES
+	series, shown = chart_series(seen)
 	# A period with no visits still draws an axis of zeros, not a broken chart.
-	series = shown + (["Other"] if folded else []) or [source or "visitors"]
+	series = series or [source or "visitors"]
 
 	days = []
 	day = bucket(start)
@@ -560,7 +592,7 @@ def daily(since, source: str | None = None, until=None) -> dict:
 	for day, name, count in seen:
 		row = visits_rows.get(bucket(day))
 		if row is not None:
-			row[name if name in shown else "Other"] += int(count)
+			row[name if name in shown else OTHER] += int(count)
 	for day, count in joined:
 		if bucket(day) in people_rows:
 			people_rows[bucket(day)]["signups"] += int(count)
@@ -574,6 +606,22 @@ def daily(since, source: str | None = None, until=None) -> dict:
 		"visitors": [{"date": str(day), **visits_rows[day]} for day in days],
 		"people": [{"date": str(day), **people_rows[day]} for day in days],
 	}
+
+
+def chart_series(seen) -> tuple:
+	"""(series, shown) for the visitors chart from its (day, source, visitors)
+	rows: the `CHART_SOURCES` busiest named sources, then Other when any named
+	source is left over, then `direct`, then `unknown`. `shown` is every source
+	that keeps its own series."""
+	totals = {}
+	for _, name, count in seen:
+		totals[name] = totals.get(name, 0) + int(count)
+	busiest = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+	named = [name for name, _ in busiest if not _last(name)]
+	plain = sorted((name for name in totals if _last(name)), key=_last)
+	shown = named[:CHART_SOURCES] + plain
+	series = named[:CHART_SOURCES] + ([OTHER] if len(named) > CHART_SOURCES else []) + plain
+	return series, set(shown)
 
 
 def report(days: int = 7, source: str | None = None) -> dict:
@@ -620,10 +668,9 @@ def report(days: int = 7, source: str | None = None) -> dict:
 	}
 
 
-def _source_clause(source: str | None) -> str:
-	if not source:
-		return ""
-	return f"AND {VISIT_SOURCE_SQL} = %(source)s"
+def _source_clause(source: str | None, column: str = "source") -> str:
+	"""No test traffic, and only the first source `source` when one is given."""
+	return not_test_sql(column) + (f" AND {source_sql(column)} = %(source)s" if source else "")
 
 
 def _window_clause(until: str | None) -> str:
@@ -637,9 +684,7 @@ def _people_clause(source: str | None, until: str | None, signed_up_in_window: b
 	clause = "AND u.creation >= %(since)s" if signed_up_in_window else ""
 	if until:
 		clause += " AND u.creation < %(until)s"
-	if source:
-		clause += f" AND {SOURCE_SQL} = %(source)s"
-	return clause
+	return f"{clause} {_source_clause(source, ACCOUNT_SOURCE)}"
 
 
 def activity(since: str) -> list:
