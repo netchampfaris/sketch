@@ -245,22 +245,22 @@ const PEOPLE_SERIES = {
         </ChartCard>
       </div>
 
-      <!-- The funnel, full width so every step's name, count and share of visitors stay readable; a phone scrolls it. -->
-      <ChartCard class="mt-3 overflow-x-auto">
-        <div class="h-64 min-w-[780px]">
-          <FunnelChart
-            title="Funnel"
-            :subtitle="`${periodLabel}. Under each step: its share of visitors`"
-            :data="funnel"
-            category="step"
-            value="count"
-            :loading="loading"
-            :card="false"
-          />
-        </div>
-      </ChartCard>
+      <div class="mt-3 grid gap-3 lg:grid-cols-2">
+        <!-- The funnel beside Sources. Step names wrap rather than cut off at half width; a phone scrolls it. -->
+        <ChartCard class="overflow-x-auto">
+          <div class="funnel h-full min-h-64 min-w-[560px] lg:min-w-0">
+            <FunnelChart
+              title="Funnel"
+              :subtitle="`${periodLabel}. Under each step: its share of visitors`"
+              :data="funnel"
+              category="step"
+              value="count"
+              :loading="loading"
+              :card="false"
+            />
+          </div>
+        </ChartCard>
 
-      <div class="mt-3">
         <!-- Sources: every source in the period, whatever the picker holds; the picked one is lit. -->
         <ChartCard>
           <h2 class="text-p-base text-ink-gray-8">Sources</h2>
@@ -379,3 +379,12 @@ const PEOPLE_SERIES = {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The funnel's step names wrap instead of cutting off, so every name reads at half width.
+   Each name keeps two lines' room so every count sits on one baseline. */
+.funnel :deep(.truncate.text-sm) {
+  white-space: normal;
+  min-height: 2lh;
+}
+</style>
