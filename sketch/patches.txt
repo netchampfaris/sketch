@@ -18,3 +18,4 @@ sketch.patches.v1_0.give_prototype_owners_a_username
 sketch.patches.v1_0.let_system_settings_save_until_github_is_on
 sketch.patches.v1_0.add_signup_source
 sketch.patches.v1_0.point_desk_home_past_the_setup_wizard
+sketch.patches.v1_0.index_events_by_day

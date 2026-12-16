@@ -81,7 +81,14 @@ PAGE_KINDS = {
 }
 
 
+#: The operator's Reports page. Only a System Manager is served it; anybody
+#: else, a Guest included, gets the site's ordinary not-found page, so the page
+#: does not admit it exists.
+REPORTS_PATH = "/reports"
+
+
 def get_context():
+	_refuse_reports()
 	# Before the Guest redirect below: `/?utm_source=...` loses its query on the
 	# way to /feed, and the first touch must be read here or never.
 	_track_visit()
@@ -101,11 +108,24 @@ def get_context():
 	return frappe._dict(boot=frappe._dict(csrf_token=csrf_token))
 
 
+def _refuse_reports() -> None:
+	"""/reports is a 404 for everyone but a System Manager."""
+	if _path() == REPORTS_PATH and "System Manager" not in frappe.get_roles():
+		raise frappe.PageDoesNotExistError
+
+
+def _path() -> str:
+	request = getattr(frappe.local, "request", None)
+	return (getattr(request, "path", "/") or "/").rstrip("/")
+
+
 def _track_visit() -> None:
 	from sketch import visits
 
-	request = getattr(frappe.local, "request", None)
-	path = (getattr(request, "path", "/") or "/").rstrip("/")
+	path = _path()
+	# The operator reading the numbers is not a visitor to count in them.
+	if path == REPORTS_PATH:
+		return
 	visits.track(PAGE_KINDS.get(path, "app"))
 
 

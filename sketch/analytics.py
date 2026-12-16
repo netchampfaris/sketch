@@ -6,7 +6,7 @@ here.
 
 `sketch.events` writes. This module counts. They are split because several
 callers ask the same questions and none of them should hold its own copy of a
-query: the `sketch-funnel` bench command, and the three Desk reports under
+query: the `sketch-funnel` bench command, the Reports page (`/reports`, `sketch.api.reports`), and the three Desk reports under
 `sketch/sketch/report/` (Funnel, Agent Activity, Traffic).
 
 **The funnel needs no event history.** Five of its six steps are states Sketch
@@ -77,6 +77,7 @@ GROUPS = (
 	(events.VIEWER_OPEN, "Viewer open"),
 	(events.AGENT_CONNECTED, "Agent connected"),
 	(events.VISIT, "Visit"),
+	(events.SIGN_IN_CLICKED, "Sign in pressed"),
 	(events.SIGNED_UP, "Signed up"),
 	(events.PROTOTYPE_CREATED, "Prototype created"),
 	(events.VERSION_COMMITTED, "Version committed"),
@@ -142,60 +143,78 @@ def cohort(since: str, source: str | None = None) -> list:
 	return list(signups(since, source))
 
 
-def signups(since: str, source: str | None = None) -> dict:
-	"""{user: (signup time, source)} for the cohort `cohort` describes."""
+def signups(since: str, source: str | None = None, until: str | None = None) -> dict:
+	"""{user: (signup time, source)} for the cohort `cohort` describes, signed
+	up in [since, until)."""
 	rows = frappe.db.sql(
 		f"""
 		SELECT u.name, u.creation, {SOURCE_SQL} AS source
 		FROM `tabUser` u
 		JOIN `tabHas Role` r ON r.parent = u.name AND r.parenttype = 'User'
-		WHERE r.role = %(role)s AND u.enabled = 1 AND u.creation >= %(since)s
+		WHERE r.role = %(role)s AND u.enabled = 1 {_people_clause(source, until)}
 		""",
-		{"role": ROLE, "since": since},
+		{"role": ROLE, "since": since, "until": until, "source": source},
 	)
-	return {name: (created, found) for name, created, found in rows if not source or found == source}
+	return {name: (created, found) for name, created, found in rows}
 
 
-def visitors(since: str, source: str | None = None) -> int:
-	"""Unique visitors, signed in or not, since `since`. Counts from the day
+def visitors(since: str, source: str | None = None, until: str | None = None) -> int:
+	"""Unique visitors, signed in or not, in [since, until). Counts from the day
 	`sketch.visits` landed."""
+	return unique_visitors(events.VISIT, since, source, until)
+
+
+def unique_visitors(event: str, since: str, source: str | None = None, until: str | None = None) -> int:
+	"""Unique visitor ids on `event` rows in [since, until), of one first source."""
 	return frappe.db.sql(
 		f"""
 		SELECT COUNT(DISTINCT visitor) FROM `tabSketch Event`
-		WHERE event = %(event)s AND creation >= %(since)s {_source_clause(source)}
+		WHERE event = %(event)s {_window_clause(until)} {_source_clause(source)}
 		""",
-		{"event": events.VISIT, "since": since, "source": source},
+		{"event": event, "since": since, "until": until, "source": source},
 	)[0][0]
 
 
-def sources(since: str) -> list:
-	"""Per first-touch source: unique visitors, signups, and people who wrote a
-	prototype. Busiest first. Signups count by signup date, visitors by visit date."""
-	seen = dict(
-		frappe.db.sql(
-			f"""
-			SELECT {VISIT_SOURCE_SQL}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
-			WHERE event = %(event)s AND creation >= %(since)s GROUP BY 1
-			""",
-			{"event": events.VISIT, "since": since},
+def sources(since: str, until: str | None = None) -> list:
+	"""Per first-touch source: unique visitors, visitors who pressed Sign in,
+	signups, and people who wrote a prototype. Busiest first. Signups count by
+	signup date, visitors and presses by their own date."""
+
+	def per_source(event: str) -> dict:
+		return dict(
+			frappe.db.sql(
+				f"""
+				SELECT {VISIT_SOURCE_SQL}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
+				WHERE event = %(event)s {_window_clause(until)} GROUP BY 1
+				""",
+				{"event": event, "since": since, "until": until},
+			)
 		)
-	)
-	people = signups(since)
+
+	seen = per_source(events.VISIT)
+	pressed = per_source(events.SIGN_IN_CLICKED)
+	people = signups(since, until=until)
 	makers = set(
 		frappe.get_all(
 			"Sketch Prototype", filters={"owner": ("in", list(people) or [""])}, pluck="owner", distinct=True
 		)
 	)
 	rows = {}
-	for name in set(seen) | {found for _, found in people.values()}:
-		rows[name] = {"source": name, "visitors": int(seen.get(name, 0)), "signed_up": 0, "prototype": 0}
+	for name in set(seen) | set(pressed) | {found for _, found in people.values()}:
+		rows[name] = {
+			"source": name,
+			"visitors": int(seen.get(name, 0)),
+			"clicked": int(pressed.get(name, 0)),
+			"signed_up": 0,
+			"prototype": 0,
+		}
 	for user, (_, found) in people.items():
 		rows[found]["signed_up"] += 1
 		rows[found]["prototype"] += user in makers
 	return sorted(rows.values(), key=lambda row: (-row["visitors"], -row["signed_up"], row["source"]))
 
 
-def repeat_use(since: str, source: str | None = None) -> dict:
+def repeat_use(since: str, source: str | None = None, until: str | None = None) -> dict:
 	"""Who used Sketch more than once, for the cohort that signed up since `since`.
 
 	- `prototypes_1`, `prototypes_2`, `prototypes_3`: people with 1, 2, 3+
@@ -205,7 +224,7 @@ def repeat_use(since: str, source: str | None = None) -> dict:
 	  or opening their own Prototype (both from the day analytics landed).
 	- `back_in_7d`: people active on a day after their signup day, within 7 days.
 	"""
-	people = signups(since, source)
+	people = signups(since, source, until)
 	result = {
 		"users": len(people),
 		"prototypes_1": 0,
@@ -260,13 +279,13 @@ def active_days(users: tuple) -> dict:
 	return days
 
 
-def viewing(since: str) -> dict:
+def viewing(since: str, source: str | None = None) -> dict:
 	"""Viewer opens since `since`, by who opened: the owner, someone else signed
 	in, or a guest; and unique non-owner viewers. Link-preview bots and checks
 	are not counted. Unique guests need the visitor id, so they count from the
 	day `sketch.visits` landed."""
 	row = frappe.db.sql(
-		"""
+		f"""
 		SELECT
 			SUM(detail = 'owner'),
 			SUM(detail = 'public' AND user IS NOT NULL),
@@ -274,9 +293,9 @@ def viewing(since: str) -> dict:
 			COUNT(DISTINCT CASE WHEN detail = 'public' THEN user END),
 			COUNT(DISTINCT CASE WHEN detail = 'public' AND user IS NULL THEN visitor END)
 		FROM `tabSketch Event`
-		WHERE event = %(event)s AND creation >= %(since)s
+		WHERE event = %(event)s AND creation >= %(since)s {_source_clause(source)}
 		""",
-		{"event": events.VIEWER_OPEN, "since": since},
+		{"event": events.VIEWER_OPEN, "since": since, "source": source},
 	)[0]
 	owner, others, guests, signed_in_viewers, guest_viewers = (int(value or 0) for value in row)
 	return {
@@ -287,21 +306,25 @@ def viewing(since: str) -> dict:
 	}
 
 
-def top_viewed(since: str, limit: int = 10) -> list:
-	"""The public Prototypes most opened by people other than their owner."""
+def top_viewed(since: str, limit: int = 10, source: str | None = None) -> list:
+	"""The public Prototypes most opened by people other than their owner.
+	`source` keeps the opens by viewers who first came from it."""
+	source_clause = f"AND COALESCE(NULLIF(e.source, ''), '{UNKNOWN}') = %(source)s" if source else ""
 	return frappe.db.sql(
-		"""
+		f"""
 		SELECT p.title, CONCAT('/u/', u.username, '/', p.slug) AS url,
+			COALESCE(NULLIF(u.full_name, ''), u.username) AS owner,
 			COUNT(*) AS opens, COUNT(DISTINCT COALESCE(e.user, e.visitor)) AS viewers
 		FROM `tabSketch Event` e
 		JOIN `tabSketch Prototype` p ON p.name = e.prototype
 		JOIN `tabUser` u ON u.name = p.owner
 		WHERE e.event = %(event)s AND e.detail = 'public' AND p.is_public = 1 AND e.creation >= %(since)s
-		GROUP BY p.name, p.title, u.username, p.slug
+			{source_clause}
+		GROUP BY p.name, p.title, u.username, u.full_name, p.slug
 		ORDER BY opens DESC, p.title
 		LIMIT %(limit)s
 		""",
-		{"event": events.VIEWER_OPEN, "since": since, "limit": int(limit)},
+		{"event": events.VIEWER_OPEN, "since": since, "limit": int(limit), "source": source},
 		as_dict=True,
 	)
 
@@ -348,7 +371,7 @@ def traffic(since: str) -> dict:
 	}
 
 
-def setup(since: str) -> dict:
+def setup(since: str, source: str | None = None) -> dict:
 	"""Where agent setup stalls, for the cohort that signed up since `since`.
 
 	- `stalled`: a token minted, no agent ever connected.
@@ -358,7 +381,7 @@ def setup(since: str) -> dict:
 	  call `Sketch Agent` saw. Sorted. A token regenerated after the first
 	  connection gives no number.
 	"""
-	users = cohort(since)
+	users = cohort(since, source)
 	if not users:
 		return {"stalled": 0, "clients": [], "minutes": []}
 
@@ -398,10 +421,225 @@ def median(values: list):
 	return values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
 
 
+# The Reports page (`/reports`, `sketch.api.reports`) reads the functions
+# below. They are the questions a launch post asks: how many came, from where,
+# how many signed in, how many made something, how many came back.
+
+#: The day `sketch.visits` started recording. Visits, sources and Sign in
+#: presses count from here; people from before it have the source `unknown`.
+VISITS_SINCE = "2026-12-16"
+
+#: The periods the page offers, in days. 0 is all time.
+PERIODS = (7, 30, 90, 0)
+
+#: A first Prototype inside this many minutes of signing up counts as "made one".
+FIRST_PROTOTYPE_MINUTES = 24 * 60
+
+#: How many sources the daily visitors chart names before it folds the rest into Other.
+CHART_SOURCES = 4
+
+#: A span longer than this many days is charted by week, not by day.
+DAILY_LIMIT = 120
+
+
+def first_prototype_minutes(since: str, source: str | None = None, until: str | None = None) -> list:
+	"""Per person who signed up in [since, until) and has a Prototype: minutes
+	from account creation to their first Prototype row. Sorted.
+
+	Reads Prototype rows, so it answers for every account, including those from
+	before analytics. A person who deleted every Prototype gives no number, and
+	one who deleted their first gives the time to the oldest one left.
+	"""
+	rows = frappe.db.sql(
+		f"""
+		SELECT GREATEST(TIMESTAMPDIFF(MINUTE, u.creation, MIN(p.creation)), 0)
+		FROM `tabUser` u
+		JOIN `tabHas Role` r ON r.parent = u.name AND r.parenttype = 'User'
+		JOIN `tabSketch Prototype` p ON p.owner = u.name
+		WHERE r.role = %(role)s AND u.enabled = 1 {_people_clause(source, until)}
+		GROUP BY u.name, u.creation
+		""",
+		{"role": ROLE, "since": since, "until": until, "source": source},
+	)
+	return sorted(int(minutes) for (minutes,) in rows)
+
+
+def summary(since: str, source: str | None = None, until: str | None = None) -> dict:
+	"""The four numbers at the top of the Reports page, for [since, until).
+
+	- `visitors`: unique visitors.
+	- `signed_in`: accounts created (a first sign-in makes the account).
+	- `first_prototype`: of those, people whose first Prototype came within
+	  `FIRST_PROTOTYPE_MINUTES` of signing up.
+	- `came_back`: of those, people active again within 7 days of signing up
+	  (`repeat_use`'s `back_in_7d`).
+	"""
+	minutes = first_prototype_minutes(since, source, until)
+	return {
+		"visitors": int(visitors(since, source, until) or 0),
+		"signed_in": len(signups(since, source, until)),
+		"first_prototype": len([1 for value in minutes if value <= FIRST_PROTOTYPE_MINUTES]),
+		"came_back": repeat_use(since, source, until)["back_in_7d"],
+	}
+
+
+def daily(since, source: str | None = None, until=None) -> dict:
+	"""The two charts: visitors per day by source, and signups and first
+	Prototypes per day. Days with nothing are zero, so a chart never breaks.
+
+	Every count is grouped in SQL by day; Python only places the few hundred
+	day rows on the calendar. A span longer than `DAILY_LIMIT` days (all time)
+	is grouped by week, on the week's Monday.
+	"""
+	from datetime import timedelta
+
+	from frappe.utils import getdate, now_datetime
+
+	params = {"since": since, "until": until, "source": source, "role": ROLE}
+	seen = frappe.db.sql(
+		f"""
+		SELECT DATE(creation), {VISIT_SOURCE_SQL}, COUNT(DISTINCT visitor) FROM `tabSketch Event`
+		WHERE event = %(event)s {_window_clause(until)} {_source_clause(source)}
+		GROUP BY 1, 2
+		""",
+		{**params, "event": events.VISIT},
+	)
+	joined = frappe.db.sql(
+		f"""
+		SELECT DATE(u.creation), COUNT(*) FROM `tabUser` u
+		JOIN `tabHas Role` r ON r.parent = u.name AND r.parenttype = 'User'
+		WHERE r.role = %(role)s AND u.enabled = 1 {_people_clause(source, until)}
+		GROUP BY 1
+		""",
+		params,
+	)
+	made = frappe.db.sql(
+		f"""
+		SELECT DATE(first), COUNT(*) FROM (
+			SELECT MIN(p.creation) AS first FROM `tabSketch Prototype` p
+			JOIN `tabUser` u ON u.name = p.owner
+			JOIN `tabHas Role` r ON r.parent = u.name AND r.parenttype = 'User'
+			WHERE r.role = %(role)s AND u.enabled = 1 {_people_clause(source, None, signed_up_in_window=False)}
+			GROUP BY p.owner
+		) firsts
+		WHERE first >= %(since)s {"AND first < %(until)s" if until else ""}
+		GROUP BY 1
+		""",
+		params,
+	)
+
+	end = getdate(until) - timedelta(days=1) if until else getdate(now_datetime())
+	found = [day for day, *_ in (*seen, *joined, *made)]
+	start = getdate(since)
+	# All time starts at the first day anything happened, not in 1900.
+	if start <= getdate(DAWN):
+		start = min(found) if found else end
+	start = min(start, end)
+	weekly = (end - start).days > DAILY_LIMIT
+
+	def bucket(day):
+		day = getdate(day)
+		return day - timedelta(days=day.weekday()) if weekly else day
+
+	totals = {}
+	for _, name, count in seen:
+		totals[name] = totals.get(name, 0) + int(count)
+	named = [name for name, _ in sorted(totals.items(), key=lambda item: (-item[1], item[0]))]
+	shown = named[:CHART_SOURCES]
+	folded = len(named) > CHART_SOURCES
+	# A period with no visits still draws an axis of zeros, not a broken chart.
+	series = shown + (["Other"] if folded else []) or [source or "visitors"]
+
+	days = []
+	day = bucket(start)
+	while day <= end:
+		days.append(day)
+		day += timedelta(days=7 if weekly else 1)
+	visits_rows = {day: dict.fromkeys(series, 0) for day in days}
+	people_rows = {day: {"signups": 0, "first_prototypes": 0} for day in days}
+	for day, name, count in seen:
+		row = visits_rows.get(bucket(day))
+		if row is not None:
+			row[name if name in shown else "Other"] += int(count)
+	for day, count in joined:
+		if bucket(day) in people_rows:
+			people_rows[bucket(day)]["signups"] += int(count)
+	for day, count in made:
+		if bucket(day) in people_rows:
+			people_rows[bucket(day)]["first_prototypes"] += int(count)
+
+	return {
+		"grain": "week" if weekly else "day",
+		"sources": series,
+		"visitors": [{"date": str(day), **visits_rows[day]} for day in days],
+		"people": [{"date": str(day), **people_rows[day]} for day in days],
+	}
+
+
+def report(days: int = 7, source: str | None = None) -> dict:
+	"""Everything the Reports page draws, for the last `days` days (0: all
+	time), kept to the people who first came from `source` when one is given.
+
+	`previous` is the same numbers for the period just before, for the change
+	each card prints. All time has none.
+	"""
+	from frappe.utils import add_days, get_datetime, getdate
+
+	days = int(days or 0)
+	if days not in PERIODS:
+		frappe.throw(frappe._("Pick one of 7, 30 or 90 days, or all time"))
+	source = (source or "").strip().lower() or None
+	# Whole days: "7 days" is today and the six before it, from midnight.
+	since = get_datetime(add_days(getdate(), 1 - days)) if days else DAWN
+
+	current = summary(since, source)
+	steps = funnel(since, source)
+	minutes = first_prototype_minutes(since, source)
+	views = viewing(since, source)
+	return {
+		"days": days,
+		"source": source,
+		"visits_since": VISITS_SINCE,
+		"summary": current,
+		"previous": summary(add_days(since, -days), source, since) if days else None,
+		"funnel": [
+			{"step": "Visited", "count": current["visitors"]},
+			{"step": "Clicked sign in", "count": int(unique_visitors(events.SIGN_IN_CLICKED, since, source))},
+			{"step": "Signed in", "count": current["signed_in"]},
+			{"step": "Agent connected", "count": steps["connected"]},
+			{"step": "First prototype", "count": steps["prototype"]},
+			{"step": "Came back", "count": current["came_back"]},
+		],
+		"sources": sources(since),
+		"charts": daily(since, source),
+		"median_minutes": median(minutes),
+		"made_prototype": len(minutes),
+		"stalled": setup(since, source)["stalled"],
+		"views": {key: views[key] for key in ("owner", "others", "guests")},
+		"top_viewed": [dict(row) for row in top_viewed(since, 10, source)],
+	}
+
+
 def _source_clause(source: str | None) -> str:
 	if not source:
 		return ""
 	return f"AND {VISIT_SOURCE_SQL} = %(source)s"
+
+
+def _window_clause(until: str | None) -> str:
+	"""`creation` in [%(since)s, %(until)s), or from %(since)s on with no `until`."""
+	return "AND creation >= %(since)s" + (" AND creation < %(until)s" if until else "")
+
+
+def _people_clause(source: str | None, until: str | None, signed_up_in_window: bool = True) -> str:
+	"""The account filters `signups` and `first_prototype_minutes` share, on `u`:
+	signed up in [%(since)s, %(until)s), and of one first source."""
+	clause = "AND u.creation >= %(since)s" if signed_up_in_window else ""
+	if until:
+		clause += " AND u.creation < %(until)s"
+	if source:
+		clause += f" AND {SOURCE_SQL} = %(source)s"
+	return clause
 
 
 def activity(since: str) -> list:

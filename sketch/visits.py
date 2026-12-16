@@ -120,6 +120,27 @@ def track(page: str, prototype: str | None = None) -> None:
 		frappe.logger("sketch.events").error("could not record a visit", exc_info=True)
 
 
+#: The buttons a `sign_in_clicked` row names. Anything else is filed as `other`.
+SIGN_IN_PLACES = ("feed_hero", "top_bar", "signed_out", "private_page", "comment", "login")
+
+
+def sign_in_clicked(place: str | None) -> None:
+	"""Record one press of a Sign in button, with this visitor's source.
+
+	Called on the server step every Sign in takes before the browser leaves for
+	GitHub, so a person who gives up on GitHub's page is still counted. A bot
+	following the /login link is not a person pressing a button.
+	"""
+	try:
+		request = getattr(frappe.local, "request", None)
+		if request is None or is_bot(request.headers.get("User-Agent")):
+			return
+		place = place if place in SIGN_IN_PLACES else "other"
+		events.record(events.SIGN_IN_CLICKED, user="", detail=place, **context())
+	except Exception:
+		frappe.logger("sketch.events").error("could not record a sign-in click", exc_info=True)
+
+
 def context() -> dict:
 	"""This request's visitor, first source, referrer and device, minting the
 	visitor id and first source on a first visit. Empty outside a request."""

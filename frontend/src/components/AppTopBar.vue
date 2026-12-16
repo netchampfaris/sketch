@@ -152,6 +152,10 @@ const menu = computed<DropdownOptions>(() => [
     group: '',
     hideLabel: true,
     options: [
+      // The operator's numbers: who came, from where, who stayed. System Manager only.
+      ...(session.data?.is_system_manager
+        ? [{ label: 'Reports', icon: 'lucide-chart-column', route: '/reports' }]
+        : []),
       { label: "What's new", icon: 'lucide-sparkles', route: '/changelog' },
       {
         label: 'GitHub repository',
@@ -278,7 +282,7 @@ const menu = computed<DropdownOptions>(() => [
             label="Sign in"
             theme="gray"
             variant="subtle"
-            @click="goToLogin"
+            @click="goToLogin('top_bar')"
           />
         </template>
 
