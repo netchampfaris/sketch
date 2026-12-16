@@ -8,6 +8,8 @@
 export const MAX_ROUTES = 20
 export const CHECK_TIMEOUT_MS = 30000
 export const VIEWPORT = { width: 1280, height: 800 }
+/** How long a route with a chart waits before its screenshot: ECharts' default entry animation is 1000 ms. */
+export const CHART_SETTLE_MS = 1200
 
 // A route with a parameter or a catch-all cannot be visited blind.
 const isStatic = (path) => !path.includes(':') && !path.includes('*')
@@ -308,6 +310,15 @@ export async function runCheck(
 			visited.push(actual)
 			walked += 1
 			if (screenshot) {
+				// Charts (ECharts, frappe-ui/charts) grow in over about a second. A shot
+				// taken at once shows empty bars, and agents then chase a bug that is not there.
+				// The chart bundle loads on demand, so give a canvas a moment to appear first.
+				const chart = await page
+					.waitForFunction(() => !!document.querySelector('canvas'), null, { timeout: 1000 })
+					.then(() => true, () => false)
+				if (chart) {
+					await page.waitForTimeout(Math.min(CHART_SETTLE_MS, Math.max(0, left() - 2000)))
+				}
 				const png = await page.screenshot({ type: 'png', fullPage, timeout: left() })
 				screenshots.push({ route: actual, viewport, fullPage, png_base64: png.toString('base64') })
 			}
