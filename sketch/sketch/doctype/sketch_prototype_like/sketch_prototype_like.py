@@ -28,8 +28,7 @@ class SketchPrototypeLike(Document):
 
 
 def on_doctype_update():
-	"""One like per person and Prototype, and the Popular tab's recent-window count (`sketch/feed.py`)."""
+	"""One like per person and Prototype."""
 	frappe.db.add_unique(
 		"Sketch Prototype Like", ["prototype", "user"], constraint_name="unique_prototype_like"
 	)
-	frappe.db.add_index("Sketch Prototype Like", ["prototype", "creation"], "prototype_like_recent")

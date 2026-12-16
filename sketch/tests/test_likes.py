@@ -9,7 +9,7 @@ The rules this file holds:
 - A Guest is refused, the owner is refused, and a private Prototype takes no like.
 - Private keeps the likes: only the owner sees the count, and it comes back when public again.
 - A person's account delete removes their likes and fixes the counts; a Prototype's delete takes its likes.
-- Popular orders by likes in the last 14 days, then all likes, then newest; leaves out 0; pages.
+- Popular lists every row Newest does: most likes of all time first, then Newest's order; pages without repeats.
 - Too many toggles in a minute are refused (`sketch/throttle.py`).
 
 Every Popular case filters on the fixtures' own title prefix, so rows other agents leave on the shared test site never
@@ -66,8 +66,16 @@ def post_at_once(path: str, data: dict, headers: dict, times: int) -> list[int]:
 	return statuses
 
 
-def popular(search: str = PREFIX, limit: int = 24, cursor: str = "") -> dict:
-	return public_prototypes(limit=limit, cursor=cursor, search=search, sort="popular")
+def popular(search: str = PREFIX, limit: int = 24, cursor: str = "", owner: str = "") -> dict:
+	return public_prototypes(limit=limit, cursor=cursor, search=search, owner=owner, sort="popular")
+
+
+def newest(search: str = PREFIX, owner: str = "") -> dict:
+	return public_prototypes(limit=48, search=search, owner=owner, sort="newest")
+
+
+def slugs_of(answer: dict) -> list[str]:
+	return [row["slug"] for row in answer["items"]]
 
 
 class LikesCase(IntegrationTestCase):
@@ -258,16 +266,28 @@ class TestCleanup(LikesCase):
 
 
 class TestPopular(LikesCase):
-	"""Four public Prototypes with likes set by hand in time, and one nobody likes."""
+	"""Public Prototypes with likes and edit times set by hand, and some nobody likes."""
 
 	def setUp(self):
 		super().setUp()
 		self.extra = [utils.make_user(f"lkf{n}", f"d2tlkf{n}") for n in range(3)]
 		for user in self.extra:
 			self.addCleanup(utils.drop_user, user)
-		self.make = lambda slug: utils.make_prototype(
-			self.owen, f"{PREFIX}-{slug}", files=TREE, is_public=True
+		self.make = lambda slug, days_ago=0: self.edited(
+			utils.make_prototype(self.owen, f"{PREFIX}-{slug}", files=TREE, is_public=True), days_ago
 		)
+		self.edited(self.doc, days_ago=1)
+
+	def edited(self, doc, days_ago: int):
+		"""`doc`, its tree last written `days_ago` days back: the stamp Newest orders by."""
+		frappe.db.set_value(
+			"Sketch Prototype",
+			doc.name,
+			"tree_modified",
+			now_datetime() - timedelta(days=days_ago),
+			update_modified=False,
+		)
+		return doc
 
 	def give(self, doc, users: list[str], days_ago: int = 0) -> None:
 		for user in users:
@@ -280,55 +300,75 @@ class TestPopular(LikesCase):
 				update_modified=False,
 			)
 
-	def test_recent_likes_lead_then_all_likes_then_newest_and_unliked_are_left_out(self):
+	def test_most_likes_lead_then_newest_and_unliked_are_listed(self):
 		people = [self.lia, self.max, *self.extra]
-		old_hit = self.make("old-hit")  # 5 likes, all 30 days ago: 0 recent
-		fresh = self.make("fresh")  # 2 recent
-		tied_more = self.make("tied-more")  # 1 recent + 2 old = 3 total
-		tied_less = self.make("tied-less")  # 1 recent, 1 total
-		self.give(old_hit, people, days_ago=30)
-		self.give(fresh, people[:2], days_ago=1)
-		self.give(tied_more, people[:1], days_ago=13)
-		self.give(tied_more, people[1:3], days_ago=20)
-		self.give(tied_less, people[:1])
+		hit = self.make("hit", days_ago=5)  # 3 likes
+		pair = self.make("pair", days_ago=4)  # 2 likes
+		quiet = self.make("quiet", days_ago=2)  # liked by nobody
+		self.give(hit, people[:3])
+		self.give(pair, people[:2])
 
-		slugs = [row["slug"] for row in popular()["items"]]
+		self.assertEqual(slugs_of(popular()), [hit.slug, pair.slug, self.doc.slug, quiet.slug])
 
-		self.assertEqual(
-			slugs,
-			[fresh.slug, tied_more.slug, tied_less.slug, old_hit.slug],
-		)
-		self.assertNotIn(self.doc.slug, slugs)  # liked by nobody
+	def test_an_old_like_counts_the_same_as_a_new_one(self):
+		"""The heart shows every like ever, so the order counts every like ever too."""
+		old_hit = self.make("old-hit", days_ago=3)  # 3 likes, a year ago
+		fresh = self.make("fresh", days_ago=0)  # 2 likes, today
+		self.give(old_hit, [self.lia, self.max, self.extra[0]], days_ago=365)
+		self.give(fresh, [self.lia, self.max])
 
-	def test_a_tie_on_every_count_goes_to_the_newest(self):
-		older, newer = self.make("older"), self.make("newer")
-		frappe.db.set_value(
-			"Sketch Prototype", older.name, "tree_modified", now_datetime() - timedelta(days=2)
-		)
-		self.give(older, [self.lia])
-		self.give(newer, [self.lia])
+		self.assertEqual(slugs_of(popular()), [old_hit.slug, fresh.slug, self.doc.slug])
 
-		self.assertEqual([row["slug"] for row in popular()["items"]], [newer.slug, older.slug])
+	def test_a_tie_on_likes_goes_to_the_newest(self):
+		older, newer = self.make("older", days_ago=2), self.make("newer", days_ago=0)
+		self.give(older, [self.lia], days_ago=0)
+		self.give(newer, [self.lia], days_ago=30)
 
-	def test_it_pages_and_covers_every_row_once(self):
-		docs = [self.make(f"p{n}") for n in range(5)]
+		self.assertEqual(slugs_of(popular()), [newer.slug, older.slug, self.doc.slug])
+
+	def test_with_no_likes_it_lists_what_newest_does_in_the_same_order(self):
+		for n in range(3):
+			self.make(f"n{n}", days_ago=n + 2)
+
+		self.assertEqual(len(slugs_of(newest())), 4)
+		self.assertEqual(slugs_of(popular()), slugs_of(newest()))
+
+	def test_rows_tied_on_every_count_and_stamp_page_once_each_in_one_order(self):
+		"""The name breaks the tie, so each offset reads the next rows of one fixed order."""
+		docs = [self.doc, *(self.make(f"p{n}") for n in range(5))]
+		stamp = now_datetime() - timedelta(days=1)
 		for doc in docs:
-			self.give(doc, [self.lia])
+			frappe.db.set_value(
+				"Sketch Prototype",
+				doc.name,
+				{"tree_modified": stamp, "creation": stamp},
+				update_modified=False,
+			)
 
 		seen, cursor, batches = [], "", 0
 		while True:
 			answer = popular(limit=2, cursor=cursor)
-			seen += [row["slug"] for row in answer["items"]]
+			seen += slugs_of(answer)
 			batches += 1
 			cursor = answer["next"]
 			if not cursor:
 				break
 
 		self.assertEqual(batches, 3)
-		self.assertEqual(sorted(seen), sorted(doc.slug for doc in docs))
+		self.assertEqual(seen, slugs_of(popular()))
+		by_name = sorted(docs, key=lambda doc: doc.name, reverse=True)
+		self.assertEqual(seen, [doc.slug for doc in by_name])
 
-	def test_nothing_liked_answers_an_empty_list(self):
-		self.assertEqual(popular(), {"items": [], "next": None})
+	def test_the_search_and_the_owner_still_filter_it(self):
+		mine = self.make("mine")
+		theirs = utils.make_prototype(self.lia, f"{PREFIX}-theirs", files=TREE, is_public=True)
+		self.give(theirs, [self.max, *self.extra])
+		self.give(mine, [self.lia])
+
+		self.assertEqual(slugs_of(popular(search=f"{PREFIX}-mine")), [mine.slug])
+		owen = frappe.db.get_value("User", self.owen, "username")
+		self.assertNotIn(theirs.slug, slugs_of(popular(owner=owen)))
+		self.assertEqual(sorted(slugs_of(popular(owner=owen))), sorted(slugs_of(newest(owner=owen))))
 
 	def test_a_private_prototype_is_never_popular(self):
 		self.give(self.doc, [self.lia])

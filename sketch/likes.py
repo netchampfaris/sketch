@@ -24,7 +24,6 @@ The rows go with the Prototype (`SketchPrototype.on_trash`) and with the person
 import frappe
 from frappe import _
 from frappe.query_builder import DocType
-from frappe.query_builder.functions import Count
 
 from sketch import throttle
 
@@ -136,17 +135,6 @@ def _lock(prototype: str):
 	"""Lock the Prototype's row for this transaction, and read it as committed."""
 	return frappe.db.get_value(
 		PROTOTYPE, prototype, ["name", "owner", "is_public"], as_dict=True, for_update=True
-	)
-
-
-def recent_counts(since) -> object:
-	"""A correlated subquery: each feed row's likes since `since`, for the Popular order (`sketch/feed.py`)."""
-	Prototype = DocType(PROTOTYPE)
-	return (
-		frappe.qb.from_(Like)
-		.select(Count(Like.name))
-		.where(Like.prototype == Prototype.name)
-		.where(Like.creation >= since)
 	)
 
 
