@@ -45,7 +45,7 @@ export const SCREEN_KINDS = [
   { id: 'detail', name: 'Detail page', phrase: 'a detail page' },
   { id: 'dashboard', name: 'Dashboard', phrase: 'a dashboard' },
   { id: 'form', name: 'Form or wizard', phrase: 'a form or wizard' },
-  { id: 'settings', name: 'Settings', phrase: 'a settings page' },
+  { id: 'settings', name: 'Settings', phrase: 'settings' },
   { id: 'table', name: 'Table', phrase: 'a table' },
   { id: 'board', name: 'Kanban board', phrase: 'a kanban board' },
   { id: 'calendar', name: 'Calendar', phrase: 'a calendar' },

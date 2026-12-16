@@ -13,15 +13,8 @@ import re
 from sketch import prototype_files
 
 #: Read first, matched to the screen. Returned by `create_prototype`.
-MUST_READ = """Before your first write_files, read with get_skill:
-- the whole guide (no arguments), then for each screen you build:
-- any app: design/references/app-shell.md, design/references/empty-and-loading.md
-- list or table: design/references/lists.md, design/references/toolbars-and-filters.md
-- detail page: design/references/record-page.md
-- kanban board: design/references/cards-and-boards.md
-- dashboard: prototype/references/components.md (frappe-ui/charts: NumberCard and the charts)
-- settings: prototype/references/components.md (the SettingsDialog family)
-Use the frappe-ui component wherever one exists; write_files and check will flag hand-built ones."""
+MUST_READ = """Before your first write_files, read with get_skill the whole guide (no arguments), then the reference for each screen you build (the design skill's "Which reference for which screen" table): list or table lists.md; detail record-page.md; dashboard dashboard.md; settings settings.md; form forms-and-wizards.md; board cards-and-boards.md; calendar calendar.md; chat or inbox chat-and-inbox.md; onboarding onboarding.md; landing landing.md; every app app-shell.md and empty-and-loading.md. All under design/references/.
+write_files and check flag hand-built markup that a frappe-ui component covers."""
 
 RAW_PALETTE = re.compile(
 	r"\b(?:bg|text|border|ring|divide|fill|stroke)-(?:gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b"
@@ -48,7 +41,7 @@ def lint_file(path: str, text: str) -> list[str]:
 		add("a hand-built overlay. Use Dialog with v-model:open, or dialog.confirm / dialog.prompt, or BottomSheet on a phone.")
 	raw = re.findall(r"<(input|select|textarea)\b", tpl)
 	if raw:
-		add(f"{len(raw)} raw <{'/'.join(sorted(set(raw)))}>. Use FormControl, TextInput, Select, Textarea, Checkbox or Switch.")
+		add(f"{len(raw)} raw <{'/'.join(sorted(set(raw)))}>. Use FormControl, TextInput, Select, Textarea, Checkbox or Switch (design/references/forms-and-wizards.md; a composer: chat-and-inbox.md).")
 	buttons = len(re.findall(r"<button\b", tpl))
 	if buttons > 3:
 		add(f"{buttons} raw <button>. Use Button (variant ghost/subtle/solid) for actions; a whole clickable row may stay a button.")
@@ -58,11 +51,11 @@ def lint_file(path: str, text: str) -> list[str]:
 		add("raw colours (hex or bg-gray-100 style). Use tokens: text-ink-*, bg-surface-*, border-outline-* (prototype/references/tokens.md).")
 	big_numbers = len(re.findall(r'class="[^"]*\btext-(?:xl|2xl|3xl|4xl)\b[^"]*\btabular-nums\b|class="[^"]*\btabular-nums\b[^"]*\btext-(?:xl|2xl|3xl|4xl)\b', tpl))
 	if big_numbers and "NumberCard" not in text:
-		add("a hand-built KPI or stat tile. Use NumberCard from frappe-ui/charts (title, value, delta, deltaSuffix, sparkline, progress, loading).")
+		add("a hand-built KPI or stat tile. Use NumberCard from frappe-ui/charts. Read design/references/dashboard.md.")
 	if re.search(r':style="\{\s*(height|width):[^}]*%', tpl) and "frappe-ui/charts" not in text and "Progress" not in text:
-		add("bars drawn from divs. Use BarChart (or LineChart, DonutChart) from frappe-ui/charts in a parent with a height.")
+		add("bars drawn from divs. Use BarChart (or LineChart, DonutChart) from frappe-ui/charts in a parent with a height. Read design/references/dashboard.md.")
 	if re.search(r"(^|/)pages/[^/]*settings", path, re.I) and not re.search(r"\bSettings(Dialog|Panel|Row)\b", text):
-		add("a settings screen without the SettingsDialog family. Use SettingsDialog > SettingsSidebar/SettingsNavGroup/SettingsNavItem + SettingsContent > SettingsPanel > SettingsHeader, SettingsBody, SettingsRow.")
+		add("a settings screen without the SettingsDialog family. Use the SettingsDialog family. Read design/references/settings.md.")
 	if re.search(r"\bw-72\b", tpl) and "shrink-0" in tpl:
 		cards = re.findall(r'class="([^"]*\bp-3\b[^"]*)"', tpl)
 		if any(re.search(r"(?<![:\w-])shadow(-sm|-md)?(?![-\w])", c) and "rotate" not in c for c in cards):
