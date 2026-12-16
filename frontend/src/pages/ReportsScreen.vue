@@ -340,20 +340,21 @@ const PEOPLE_SERIES = {
       <!-- The ten public prototypes people other than the owner opened most. Each opens its Viewer in a new tab. -->
       <ChartCard class="mt-3">
         <h2 class="text-p-base text-ink-gray-8">Most viewed public prototypes</h2>
-        <p class="text-p-sm text-ink-gray-5">Opens by anyone but the owner: others signed in and guests together</p>
+        <p class="text-p-sm text-ink-gray-5">Ranked by opens from other people</p>
         <div class="-mx-4 mt-2 overflow-x-auto px-4">
-          <table class="w-full min-w-[480px] text-sm">
+          <table class="w-full min-w-[540px] text-sm">
             <thead>
               <tr class="text-left text-ink-gray-5">
                 <th class="py-2 pr-3 font-normal">Prototype</th>
                 <th class="py-2 pr-3 font-normal">Owner</th>
-                <th class="py-2 pr-3 text-right font-normal">Opens</th>
+                <th class="hidden py-2 pr-3 text-right font-normal sm:table-cell">By owner</th>
+                <th class="py-2 pr-3 text-right font-normal">By others</th>
                 <th class="py-2 text-right font-normal">Unique viewers</th>
               </tr>
             </thead>
             <tbody v-if="loading">
               <tr v-for="index in 3" :key="index">
-                <td colspan="4" class="py-1.5"><Skeleton class="h-5 w-full rounded-3" /></td>
+                <td colspan="5" class="py-1.5"><Skeleton class="h-5 w-full rounded-3" /></td>
               </tr>
             </tbody>
             <tbody v-else-if="data?.top_viewed.length">
@@ -364,13 +365,19 @@ const PEOPLE_SERIES = {
                   </a>
                 </td>
                 <td class="py-2 pr-3 text-ink-gray-6">{{ row.owner }}</td>
-                <td class="py-2 pr-3 text-right text-ink-gray-8">{{ row.opens }}</td>
+                <td
+                  class="hidden py-2 pr-3 text-right sm:table-cell"
+                  :class="Number(row.owner_opens) ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+                >
+                  {{ Number(row.owner_opens) }}
+                </td>
+                <td class="py-2 pr-3 text-right text-ink-gray-8">{{ Number(row.opens) }}</td>
                 <td class="py-2 text-right text-ink-gray-8">{{ row.viewers }}</td>
               </tr>
             </tbody>
             <tbody v-else>
               <tr class="border-t border-outline-gray-1">
-                <td colspan="4" class="py-6 text-center text-ink-gray-5">No public prototype was opened in this period</td>
+                <td colspan="5" class="py-6 text-center text-ink-gray-5">No public prototype was opened in this period</td>
               </tr>
             </tbody>
           </table>

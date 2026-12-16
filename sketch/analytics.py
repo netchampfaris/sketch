@@ -308,25 +308,34 @@ def viewing(since: str, source: str | None = None) -> dict:
 
 def top_viewed(since: str, limit: int = 10, source: str | None = None) -> list:
 	"""The public Prototypes most opened by people other than their owner.
+	`opens` and `viewers` count those other people (signed in and guests);
+	`owner_opens` is the owner's own opens of it, alongside, not in the ranking.
 	`source` keeps the opens by viewers who first came from it."""
 	source_clause = f"AND COALESCE(NULLIF(e.source, ''), '{UNKNOWN}') = %(source)s" if source else ""
-	return frappe.db.sql(
+	rows = frappe.db.sql(
 		f"""
 		SELECT p.title, CONCAT('/u/', u.username, '/', p.slug) AS url,
 			COALESCE(NULLIF(u.full_name, ''), u.username) AS owner,
-			COUNT(*) AS opens, COUNT(DISTINCT COALESCE(e.user, e.visitor)) AS viewers
+			SUM(e.detail = 'public') AS opens,
+			SUM(e.detail = 'owner') AS owner_opens,
+			COUNT(DISTINCT CASE WHEN e.detail = 'public' THEN COALESCE(e.user, e.visitor) END) AS viewers
 		FROM `tabSketch Event` e
 		JOIN `tabSketch Prototype` p ON p.name = e.prototype
 		JOIN `tabUser` u ON u.name = p.owner
-		WHERE e.event = %(event)s AND e.detail = 'public' AND p.is_public = 1 AND e.creation >= %(since)s
+		WHERE e.event = %(event)s AND e.detail IN ('public', 'owner') AND p.is_public = 1
+			AND e.creation >= %(since)s
 			{source_clause}
 		GROUP BY p.name, p.title, u.username, u.full_name, p.slug
+		HAVING opens > 0
 		ORDER BY opens DESC, p.title
 		LIMIT %(limit)s
 		""",
 		{"event": events.VIEWER_OPEN, "since": since, "limit": int(limit), "source": source},
 		as_dict=True,
 	)
+	for row in rows:  # SUM comes back as a Decimal
+		row.opens, row.owner_opens = int(row.opens), int(row.owner_opens)
+	return rows
 
 
 def outside_views(since: str) -> list:

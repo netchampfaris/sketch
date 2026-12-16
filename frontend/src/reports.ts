@@ -35,7 +35,11 @@ export interface ReportTopViewed {
   title: string
   url: string
   owner: string
+  /** Opens by other people, signed in or not: the ranking. */
   opens: number
+  /** The owner's own opens of it in the period. */
+  owner_opens: number
+  /** Other people who opened it. */
   viewers: number
 }
 
