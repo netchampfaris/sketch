@@ -66,25 +66,48 @@ def batch(limit: int, cursor: str, search: str, owner: str) -> tuple[list[dict],
 
 
 def owners() -> list[dict]:
-	"""Everyone with something public, and how many each has: true totals, not a loaded count."""
+	"""Everyone with something public, and how many each has: true totals, not a loaded count.
+
+	`github` is the owner's GitHub login, or None, so the picker can tell two people of one name apart. It is public
+	on GitHub already, and only people with a public Prototype are listed.
+	"""
 	rows = (
 		_public()
-		.select(User.username, User.full_name, User.user_image, Count(Prototype.name).as_("count"))
-		.groupby(User.username, User.full_name, User.user_image)
+		.select(User.name, User.username, User.full_name, User.user_image, Count(Prototype.name).as_("count"))
+		.groupby(User.name, User.username, User.full_name, User.user_image)
 		.run(as_dict=True)
 	)
+	logins = _github_logins([row.name for row in rows])
 	return sorted(
 		(
 			{
 				"username": row.username,
 				"full_name": row.full_name or row.username,
 				"user_image": row.user_image or "",
+				"github": logins.get(row.name),
 				"count": row.count,
 			}
 			for row in rows
 		),
 		key=lambda one: (-one["count"], one["full_name"]),
 	)
+
+
+def _github_logins(users: list[str]) -> dict[str, str]:
+	"""Each user's GitHub login, from the row GitHub sign-in writes (`User Social Login`), in one query."""
+	if not users:
+		return {}
+	rows = frappe.get_all(
+		"User Social Login",
+		filters={
+			"parenttype": "User",
+			"parent": ("in", users),
+			"provider": "github",
+			"username": ("is", "set"),
+		},
+		fields=["parent", "username"],
+	)
+	return {row.parent: row.username for row in rows}
 
 
 def _public():

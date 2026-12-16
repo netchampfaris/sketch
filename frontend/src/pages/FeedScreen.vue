@@ -29,6 +29,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Avatar, Button, Combobox, TextInput } from 'frappe-ui'
+import { pickerValueOf, usernameOf } from '../ownerMatch'
 import FeedCard from '../components/FeedCard.vue'
 import FeedCardSkeleton from '../components/FeedCardSkeleton.vue'
 import FeedHero from '../components/FeedHero.vue'
@@ -126,20 +127,24 @@ const pickedCount = computed(() => {
 /**
  * "Everyone" is a real option, picked while nobody is. The button shows a pick's `label`, so this one's label is
  * "Created by" and the list draws its `listLabel`; the Combobox's one `placeholder` is left to the search box. The
- * search matches `label`. The value cannot be a username, which is `[a-z0-9-]`.
+ * search matches `label` and `value`. The value cannot be a username, which is `[a-z0-9-]`.
+ *
+ * A person's value is their username and GitHub login (`pickerValueOf`), so the search finds them by either: many
+ * people share a name.
  */
 const ANYONE = '__anyone__'
 const pickerValue = computed<string>({
-  get: () => owner.value ?? ANYONE,
-  set: (value) => setOwner(value === ANYONE ? null : value),
+  get: () => (picked.value ? pickerValueOf(picked.value) : ANYONE),
+  set: (value) => setOwner(value === ANYONE ? null : usernameOf(value)),
 })
 
 const ownerOptions = computed(() => [
   { label: 'Created by', listLabel: 'Everyone', value: ANYONE },
   ...feedOwners.value.map((one) => ({
     label: one.full_name,
-    value: one.username,
+    value: pickerValueOf(one),
     username: one.username,
+    github: one.github,
     image: one.user_image,
     count: one.count,
   })),
@@ -316,10 +321,18 @@ watch(signedIn, (yes) => {
           "Everyone" has no avatar, and its words start where the avatars do. frappe-ui still draws its prefix box,
           empty, and the row's 8px gap after it, so `-ml-2` takes that gap back. Only the list draws this slot; the
           button shows its pick's label on its own.
+
+          A person with a GitHub login gets it as a second line, so two people of one name can be told apart. Each line
+          truncates on its own; the row grows to fit (`min-h-7`) and the avatar and count stay centred on it.
         -->
         <template #item-label="{ item }">
-          <span class="block max-w-60 truncate leading-tighter" :class="item.username ? '' : '-ml-2'" :title="item.listLabel ?? item.label">
-            {{ item.listLabel ?? item.label }}
+          <span class="block max-w-60" :class="item.username ? '' : '-ml-2'">
+            <span class="block truncate leading-tighter" :title="item.listLabel ?? item.label">
+              {{ item.listLabel ?? item.label }}
+            </span>
+            <span v-if="item.github" class="mt-0.5 block truncate text-xs leading-tight text-ink-gray-5" :title="`@${item.github}`">
+              @{{ item.github }}
+            </span>
           </span>
         </template>
         <template #item-suffix="{ item }">
@@ -333,7 +346,19 @@ watch(signedIn, (yes) => {
       <Avatar :image="picked.user_image" :label="picked.full_name" size="2xl" />
       <div class="min-w-0">
         <h2 class="truncate text-lg-semibold text-ink-gray-8">{{ picked.full_name }}</h2>
-        <p class="mt-0.5 text-p-sm text-ink-gray-5">{{ pickedCount }}</p>
+        <!-- The GitHub login and the count, on one line: "@login · 12 public prototypes". -->
+        <p class="mt-0.5 flex min-w-0 text-p-sm text-ink-gray-5">
+          <template v-if="picked.github">
+            <a
+              class="truncate hover:text-ink-gray-7 hover:underline"
+              :href="`https://github.com/${picked.github}`"
+              rel="noopener noreferrer"
+              target="_blank"
+            >@{{ picked.github }}</a>
+            <span class="shrink-0 whitespace-pre" aria-hidden="true"> · </span>
+          </template>
+          <span class="shrink-0">{{ pickedCount }}</span>
+        </p>
       </div>
     </div>
 

@@ -156,6 +156,8 @@ export interface PublicOwner {
   username: string
   full_name: string
   user_image: string
+  /** Their GitHub login, or null when they never signed in with GitHub. */
+  github: string | null
   count: number
 }
 
