@@ -1,7 +1,7 @@
 // Run with `yarn test` (Node's own runner; Node 22.6+ strips the types).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { change, delta, deltaCaption, duration, longDate, percent, sourceOptions } from './reports.ts'
+import { change, delta, deltaCaption, duration, longDate, percent, sourceLabel, sourceOptions } from './reports.ts'
 
 test('a share of nothing is 0%, and a sliver is <1%', () => {
   assert.equal(percent(3, 0), '0%')
@@ -40,9 +40,28 @@ test('the source picker lists every source, and keeps a picked one the period lo
     sourceOptions(sources, '').map((option) => option.value),
     ['', 'linkedin'],
   )
-  assert.deepEqual(sourceOptions(sources, 'x').at(-1), { label: 'x', value: 'x', count: 0 })
+  assert.deepEqual(sourceOptions(sources, 'x').at(-1), { label: 'X', value: 'x', count: 0 })
 })
 
 test('the visits date reads as a day', () => {
   assert.equal(longDate('2026-12-16'), '16 Dec 2026')
+})
+
+test('a source reads as its name, with Direct and Not known for the two that name no place', () => {
+  assert.equal(sourceLabel('direct'), 'Direct')
+  assert.equal(sourceLabel('unknown'), 'Not known')
+  assert.equal(sourceLabel('linkedin'), 'LinkedIn')
+  assert.equal(sourceLabel('github'), 'GitHub')
+  assert.equal(sourceLabel('x'), 'X')
+  assert.equal(sourceLabel('newsletter'), 'Newsletter')
+  assert.equal(sourceLabel('product-hunt'), 'Product Hunt')
+  assert.equal(sourceLabel('hn'), 'Hacker News')
+  assert.equal(sourceLabel('Other'), 'Other')
+  assert.equal(sourceLabel('blog.example.org'), 'blog.example.org')
+  assert.deepEqual(
+    sourceOptions([{ source: 'unknown', visitors: 3, clicked: 0, signed_up: 0, prototype: 0 }], 'linkedin').map(
+      (option) => option.label,
+    ),
+    ['All sources', 'Not known', 'LinkedIn'],
+  )
 })

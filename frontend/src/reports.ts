@@ -103,11 +103,48 @@ export function duration(minutes: number | null | undefined): string {
   return `${Math.round(whole / (24 * 60))} days`
 }
 
+/**
+ * How a stored source name reads. The server stores short lower-case names (`sketch.visits.normalise`); a person
+ * reads the brand. `direct` is a typed address or a bookmark; `unknown` is a person whose first source was lost
+ * (browsing before tracking began, or cookies cleared). A name not listed here starts with a capital, and a domain
+ * keeps its own spelling.
+ */
+const SOURCE_NAMES: Record<string, string> = {
+  direct: 'Direct',
+  unknown: 'Not known',
+  linkedin: 'LinkedIn',
+  x: 'X',
+  google: 'Google',
+  github: 'GitHub',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  reddit: 'Reddit',
+  hackernews: 'Hacker News',
+  'hacker-news': 'Hacker News',
+  hn: 'Hacker News',
+  producthunt: 'Product Hunt',
+  'product-hunt': 'Product Hunt',
+  youtube: 'YouTube',
+  slack: 'Slack',
+  discord: 'Discord',
+  bing: 'Bing',
+  duckduckgo: 'DuckDuckGo',
+}
+
+export function sourceLabel(name: string): string {
+  if (SOURCE_NAMES[name]) return SOURCE_NAMES[name]
+  if (!name || name.includes('.')) return name
+  return name[0].toUpperCase() + name.slice(1)
+}
+
 /** The Source picker: everyone first, then every source seen in the period with its visitors, busiest first. */
 export function sourceOptions(sources: ReportSource[], picked: string): { label: string; value: string; count?: number }[] {
-  const options = [{ label: 'All sources', value: '' }, ...sources.map((row) => ({ label: row.source, value: row.source, count: row.visitors }))]
+  const options = [
+    { label: 'All sources', value: '' },
+    ...sources.map((row) => ({ label: sourceLabel(row.source), value: row.source, count: row.visitors })),
+  ]
   // A source picked in a longer period may not appear in a shorter one; keep it listed so the picker still names it.
-  if (picked && !sources.some((row) => row.source === picked)) options.push({ label: picked, value: picked, count: 0 })
+  if (picked && !sources.some((row) => row.source === picked)) options.push({ label: sourceLabel(picked), value: picked, count: 0 })
   return options
 }
 

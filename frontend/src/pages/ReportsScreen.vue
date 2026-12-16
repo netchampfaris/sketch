@@ -14,10 +14,10 @@
  * 0 and says so in one line; a source with nothing in the period keeps the layout and draws zeros; Error is one line
  * and Retry.
  */
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Select, Skeleton, TabButtons, useCall } from 'frappe-ui'
-import { BarChart, ChartCard, FunnelChart, NumberCard } from 'frappe-ui/charts'
+import { BarChart, ChartCard, FunnelChart, NumberCard, useChartTokens } from 'frappe-ui/charts'
 import { errorText, method, session, sessionSettled } from '../store'
 import {
   change,
@@ -27,6 +27,7 @@ import {
   longDate,
   percent,
   PERIODS,
+  sourceLabel,
   sourceOptions,
   type Report,
   type ReportDays,
@@ -116,8 +117,24 @@ const grain = computed(() => (data.value?.charts.grain === 'week' ? 'week' : 'da
 const visitorSeries = computed(() => data.value?.charts.sources ?? [])
 const tableRows = computed(() => data.value?.sources ?? [])
 
-/** Source names print as they are stored ("linkedin", "x"), the same as the picker and the table. */
-const visitorLabels = computed(() => Object.fromEntries(visitorSeries.value.map((name) => [name, { label: name }])))
+/**
+ * Each series reads as the picker and the table name it ("LinkedIn", "Direct"). Other (the smaller sources and the
+ * people whose source is not known) and Direct name no one place, so they draw in greys, Other the lighter, and leave
+ * the chart colors to the named sources. The server puts them last. A picked Not known keeps Other's grey.
+ */
+const { tokens: chartTokens } = useChartTokens(ref())
+const plainColors = computed(() => {
+  chartTokens.value // re-read when the theme flips
+  const read = (name: string, fallback: string) =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+  const light = read('--ink-gray-3', '#c7c7c7')
+  return { direct: read('--ink-gray-5', '#7c7c7c'), Other: light, unknown: light } as Record<string, string>
+})
+const visitorLabels = computed(() =>
+  Object.fromEntries(
+    visitorSeries.value.map((name) => [name, { label: sourceLabel(name), color: plainColors.value[name] }]),
+  ),
+)
 
 /** People come in whole numbers: no 0.5 tick. */
 const COUNT_AXIS = { echartOptions: { minInterval: 1 } }
@@ -148,7 +165,7 @@ const PEOPLE_SERIES = {
         <h1 class="text-[28px] font-semibold leading-tight tracking-[-0.01em] text-ink-gray-9">Reports</h1>
         <p class="mt-1 text-p-sm text-ink-gray-5">
           Visits and sources count from {{ longDate(data?.visits_since ?? '2026-12-16') }}. Earlier people show as
-          unknown.
+          Not known, and on the chart under Other.
         </p>
       </div>
       <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -289,7 +306,7 @@ const PEOPLE_SERIES = {
                   class="border-t border-outline-gray-1 tabular-nums"
                   :class="row.source === source ? 'bg-surface-gray-2' : ''"
                 >
-                  <td class="py-2 pr-3 text-ink-gray-8">{{ row.source }}</td>
+                  <td class="py-2 pr-3 text-ink-gray-8">{{ sourceLabel(row.source) }}</td>
                   <td class="py-2 pr-3 text-right text-ink-gray-8">{{ row.visitors }}</td>
                   <td class="py-2 pr-3 text-right text-ink-gray-8">{{ row.clicked }}</td>
                   <td class="py-2 pr-3 text-right text-ink-gray-8">{{ row.signed_up }}</td>
