@@ -340,14 +340,14 @@ const PEOPLE_SERIES = {
       <!-- The ten public prototypes people other than the owner opened most. Each opens its Viewer in a new tab. -->
       <ChartCard class="mt-3">
         <h2 class="text-p-base text-ink-gray-8">Most viewed public prototypes</h2>
-        <p class="text-p-sm text-ink-gray-5">Opens by anyone but the owner: others signed in and guests together</p>
+        <p class="text-p-sm text-ink-gray-5">Views by people other than the owner</p>
         <div class="-mx-4 mt-2 overflow-x-auto px-4">
-          <table class="w-full min-w-[480px] text-sm">
+          <table class="w-full min-w-[540px] text-sm">
             <thead>
               <tr class="text-left text-ink-gray-5">
                 <th class="py-2 pr-3 font-normal">Prototype</th>
                 <th class="py-2 pr-3 font-normal">Owner</th>
-                <th class="py-2 pr-3 text-right font-normal">Opens</th>
+                <th class="py-2 pr-3 text-right font-normal">Views</th>
                 <th class="py-2 text-right font-normal">Unique viewers</th>
               </tr>
             </thead>

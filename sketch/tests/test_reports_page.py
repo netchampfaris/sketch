@@ -179,6 +179,30 @@ class TestReportNumbers(IntegrationTestCase):
 		self.assertEqual((today["date"], today["signups"], today["first_prototypes"]), (str(getdate()), 3, 1))
 		self.assertEqual(found["charts"]["visitors"][-1][SOURCE], 3)
 
+	def test_most_viewed_counts_views_by_people_other_than_the_owner(self):
+		# Owners of their own, so the fixture's first-prototype counts stay as they are.
+		maker, other = utils.make_user("rp-maker", "d2trpmaker"), utils.make_user("rp-other", "d2trpother")
+		for user in (maker, other):
+			self.addCleanup(utils.drop_user, user)
+		shown = utils.make_prototype(maker, "d2t-rp-shown", is_public=True, title="d2t rp shown")
+		own = utils.make_prototype(other, "d2t-rp-own-only", is_public=True, title="d2t rp own only")
+		opens = [
+			(shown, "public", other, None),
+			(shown, "public", None, "d2tguest"),
+			(shown, "public", None, "d2tguest"),
+			(shown, "owner", maker, None),
+			(own, "owner", other, None),
+		]
+		for doc, detail, user, visitor in opens:
+			self.plant(
+				events.VIEWER_OPEN, self.start, prototype=doc.name, detail=detail, user=user, visitor=visitor, source=SOURCE
+			)
+
+		rows = analytics.report(7, SOURCE)["top_viewed"]
+		# Views: one signed-in person and a guest twice; the owner's own open is not one.
+		self.assertEqual([(row["title"], row["opens"], row["viewers"]) for row in rows], [(shown.title, 3, 2)])
+		self.assertNotIn(own.title, [row["title"] for row in rows])
+
 	def test_another_source_sees_none_of_it_and_draws_zeros(self):
 		found = analytics.report(7, "d2tnobody")
 		self.assertEqual(found["summary"], {"visitors": 0, "signed_in": 0, "first_prototype": 0, "came_back": 0})
