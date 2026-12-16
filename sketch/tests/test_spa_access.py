@@ -123,7 +123,8 @@ class TestSpaAccess(IntegrationTestCase):
 
 			self.assertIn("csrf_token", response.text, path)
 			self.assertNotIn("frappe_version", response.text, path)
-			self.assertNotIn("site_name", response.text, path)
+			# `window["site_name"]`, not the link preview's og:site_name.
+			self.assertNotIn('window["site_name"]', response.text, path)
 			self.assertNotIn(frappe.__version__, response.text, path)
 
 	def test_the_viewer_still_serves_a_stranger(self):

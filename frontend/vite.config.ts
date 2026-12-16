@@ -19,12 +19,26 @@ function viewerShell(): Plugin {
   }
 }
 
+// The SPA's page (sketch/www/sketch.html) is rendered through Jinja, and sketch/www/sketch.py fills
+// `link_preview` with the <meta> tags a crawler reads. Build only: the dev server serves index.html
+// as it is, and would show the slot as text.
+function linkPreviewSlot(): Plugin {
+  return {
+    name: 'sketch-link-preview-slot',
+    apply: 'build',
+    transformIndexHtml(html, ctx) {
+      if (!ctx.filename.endsWith('index.html')) return html
+      return html.replace('</title>', '</title>\n    {{ link_preview }}')
+    },
+  }
+}
+
 // Runs inside a Frappe site, so the frappeui plugin keeps its Frappe defaults:
 // frappeProxy (dev port = 8080 + webserver_port offset, so 8087 here),
 // jinjaBootData, buildConfig (outDir sketch/public/frontend, index copied to
 // sketch/www/sketch.html, base /assets/sketch/frontend/).
 export default defineConfig({
-  plugins: [frappeui({ frontendRoute: '/sketch' }), vue(), viewerShell()],
+  plugins: [frappeui({ frontendRoute: '/sketch' }), vue(), viewerShell(), linkPreviewSlot()],
   server: {
     host: '0.0.0.0',
     allowedHosts: true,
