@@ -13,6 +13,9 @@ on top, not a dashboard.
 - `BarChart`, `LineChart`, `AreaChart`, `DonutChart`, `FunnelChart` from
   `frappe-ui/charts` for anything drawn. Never bars from divs or an SVG of your
   own.
+- `ChartCard` from `frappe-ui/charts` around every chart. A chart is never
+  drawn bare on the page: the card gives it the border, background and padding
+  the `NumberCard`s beside it have.
 - The `List` family for "needs you" rows; `Badge` for their status.
 - `PageHeader` with `Breadcrumbs` and the one primary action; `TabButtons` or a
   `Select` for the period, in the header, not on each card.
@@ -27,9 +30,13 @@ on top, not a dashboard.
   `deltaCaption="vs last month"`. `negativeIsBetter` for cost, churn, time to
   hire. A `sparkline` (`{ data: [...] }`) on at most two cards. `progress`
   (`{ value: 64 }`) for a target.
-- **Charts**: in `grid gap-3 lg:grid-cols-2`, each with its own `title` and a
-  parent with a height (`class="h-72"`). One chart per question; a title that
-  says the question ("Applications by source"), not the measure.
+- **Charts**: in `grid gap-3 lg:grid-cols-2`, each inside a
+  `<ChartCard class="h-72">` (the card needs the height; the chart fills it).
+  The title is the chart's own `title` prop, so it sits inside the card, never
+  a loose heading above it. One chart per question; a title that says the
+  question ("Applications by source"), not the measure. A chart already inside
+  a bordered section of your own takes `ChartCard :card="false"`, never a box
+  in a box.
 - **Needs you**: a bordered section `rounded-5 border border-outline-gray-2`
   with a `text-base-semibold` heading and its count in `text-ink-gray-5`, then
   at most 5 rows and a "View all" ghost `Button` to the list.
@@ -49,7 +56,7 @@ on top, not a dashboard.
 
 ```vue
 <script setup lang="ts">
-import { NumberCard, BarChart } from 'frappe-ui/charts'
+import { NumberCard, BarChart, ChartCard } from 'frappe-ui/charts'
 </script>
 <template>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -59,7 +66,9 @@ import { NumberCard, BarChart } from 'frappe-ui/charts'
     <NumberCard title="Applicants" :value="1240" :sparkline="{ data: weekly }" :loading="loading" />
   </div>
   <div class="grid gap-3 lg:grid-cols-2">
-    <div class="h-72"><BarChart title="Applicants by source" :data="bySource" x="source" y="count" :loading="loading" /></div>
+    <ChartCard class="h-72">
+      <BarChart title="Applicants by source" :data="bySource" x="source" y="count" :loading="loading" />
+    </ChartCard>
   </div>
 </template>
 ```
@@ -78,4 +87,5 @@ greeting (or no greeting). The structure above is the floor, not the content.
 
 - A KPI tile hand-built from divs, or a chart drawn from divs.
 - Six KPIs. Pick the three or four a person acts on.
-- A card per chart with its own border around the chart's own card.
+- A chart floating bare on the page, or under a heading outside its card.
+- A bordered box around a `ChartCard`: one edge per surface.

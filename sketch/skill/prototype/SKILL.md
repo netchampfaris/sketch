@@ -114,7 +114,7 @@ built-ins: `Intl.NumberFormat`, `Intl.DateTimeFormat`, `structuredClone`,
    | a page top bar, breadcrumbs | `PageHeader`, `Breadcrumbs` |
    | a phone action sheet | `BottomSheet` |
    | a KPI tile, stat card, big number with a change | `NumberCard` from `frappe-ui/charts` |
-   | a chart, bars or a trend line | `BarChart`, `LineChart`, `DonutChart`... from `frappe-ui/charts` |
+   | a chart, bars or a trend line | `BarChart`, `LineChart`, `DonutChart`... inside a `ChartCard`, from `frappe-ui/charts` |
    | a settings screen | `SettingsDialog`, `SettingsRow` and the rest of the family |
    | an empty state | no component: compose it as the `design` skill shows |
 
