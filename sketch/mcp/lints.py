@@ -13,8 +13,15 @@ import re
 from sketch import prototype_files
 
 #: Read first, matched to the screen. Returned by `create_prototype`.
-MUST_READ = """Before your first write_files, read with get_skill the whole guide (no arguments), then the reference for each screen you build (the design skill's "Which reference for which screen" table): list or table lists.md; detail record-page.md; dashboard dashboard.md; settings settings.md; form forms-and-wizards.md; board cards-and-boards.md; calendar calendar.md; chat or inbox chat-and-inbox.md; onboarding or a checklist onboarding.md; landing landing.md; a personal home home.md; scores or reviews ratings-and-reviews.md; org chart or flow node-diagrams.md; every app app-shell.md and empty-and-loading.md. All under design/references/.
-write_files and check flag hand-built markup that a frappe-ui component covers."""
+MUST_READ = """Read before your first write_files, with get_skill: the whole guide (no arguments: prototype, ui-basics and design), then each screen's reference in design/references/: list or table lists.md and toolbars-and-filters.md; detail record-page.md; dashboard dashboard.md; personal home home.md; form forms-and-wizards.md; settings settings.md; board cards-and-boards.md; calendar calendar.md; chat or inbox chat-and-inbox.md; sign-in, onboarding or a checklist onboarding.md; scores or reviews ratings-and-reviews.md; org chart or flow node-diagrams.md; landing landing.md; every app app-shell.md and empty-and-loading.md.
+
+What matters most:
+- frappe-ui components and tokens only. Gray first, one accent, one primary action per screen.
+- Breadcrumbs in every PageHeader. A narrow-column page (settings-like, a form, one record) opens with the page header in app-shell.md; lists, boards and split views do not.
+- Say how much: counts on nav items and section titles ("Needs review 14"), "3 of 8 done" with a Progress, what is left.
+- A number carries its context: a delta, a period, or the action that changes it.
+- Charts from frappe-ui/charts only, each in a ChartCard with its title inside.
+- Every list has a First use and a No results state, switchable with useDemoState."""
 
 RAW_PALETTE = re.compile(
 	r"\b(?:bg|text|border|ring|divide|fill|stroke)-(?:gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b"

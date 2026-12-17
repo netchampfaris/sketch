@@ -77,21 +77,7 @@ button). Every screen that loads gets a skeleton. With
 no server, loading is a demo state (`useDemoState`, see the `variants` skill)
 that holds the skeleton still until it is switched, never a timer.
 
-```ts
-const view = useDemoState('State', ['Default', 'Loading', 'Empty'])
-const loading = computed(() => view.value === 'Loading')
-const rows = computed(() => (view.value === 'Empty' ? [] : ISSUES))
-```
-
-```vue
-<div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
-  <div class="rounded-full bg-surface-gray-2 p-3 text-ink-gray-5">
-    <span class="lucide-inbox size-6" aria-hidden="true" />
-  </div>
-  <p class="text-base-medium text-ink-gray-8">No issues yet</p>
-  <Button variant="solid" theme="gray" icon-left="lucide-plus" label="New issue" class="mt-2" />
-</div>
-```
+The markup is in `empty-and-loading.md`.
 
 ## Which reference for which screen
 

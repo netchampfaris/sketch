@@ -16,17 +16,15 @@ a tab bar of the four or five places people go most, plus "You".
   workspace, settings, log out). No logo row, no tagline.
 - **Search first**, as a `SidebarItem` with the shortcut on the right
   (`KeyboardShortcut combo="Mod+K"`). It opens a palette, not a page.
-- **Places are grouped under quiet labels** (`SidebarLabel`, sentence case,
+- **Every item has an icon. Places are grouped under quiet labels** (`SidebarLabel`, sentence case,
   `mt-4` above each group). Group by what the person is looking for (Views,
   Teams, Projects), not by data type.
 - **Every place shows its count** on the right, in gray (`suffix` or a ghost
   `Badge`). A count is how people know "how much" without clicking. Show the
   count of what needs attention (open, unread, due), not the total.
-- **Every item has an icon.** One icon family, `size-4`, `text-ink-gray-6`.
 - **The foot holds the person's things**: notifications (with an unread
   count), settings, and the account with its avatar. They sit at the bottom,
   apart from the places, so the top half is only about the work.
-- **The active item is the only filled row.** No coloured accent bar.
 - **A narrow-column page** (settings-like, a form, one record, a narrow
   dashboard) opens with the page header below. Full-width pages (lists,
   tables, boards, split views, calendars) get none: the crumb is their title.
@@ -39,8 +37,6 @@ a tab bar of the four or five places people go most, plus "You".
   and App renders them without the shell: `<RouterView v-if="route.meta.bare" />`.
 
 ## Excerpt: a sidebar section with counts
-
-Adapted from the support desk (`TicketsDesktop.vue`):
 
 ```vue
 <Sidebar width="14rem" class="relative border-r">
