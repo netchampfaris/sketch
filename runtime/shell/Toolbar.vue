@@ -1238,8 +1238,9 @@ const tabTip = computed(() => TIPS[tabHover.value])
 // its shape while the toolbar is open, so it doesn't shrink while it fades.
 const launcherPill = ref(!keyTips.opened())
 watch(enabled, (on) => {
-	if (on && !guest) keyTips.markOpened()
-	else if (!on) launcherPill.value = false
+	// Only a toolbar the person opens counts: the canvas opens it on its own.
+	if (on && !guest && !canvasOpen.value) keyTips.markOpened()
+	else if (!on && keyTips.opened()) launcherPill.value = false
 })
 function openFromTrigger() {
 	setEnabled(true)
@@ -1534,7 +1535,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 			class="fixed z-[2147482995] flex h-8 items-center justify-center rounded-[10px] bg-black-overlay-800 text-white shadow-sm ring-1 ring-white-overlay-100 transition-opacity duration-150"
 			:class="[
 				launcherPill ? 'gap-1.5 px-2.5' : 'w-8',
-				enabled ? 'pointer-events-none opacity-0' : launcherPill ? 'pointer-events-auto' : 'pointer-events-auto opacity-60 hover:opacity-100 focus-visible:opacity-100',
+				enabled ? 'pointer-events-none opacity-0' : launcherPill ? 'pointer-events-auto hover:bg-black-overlay-900' : 'pointer-events-auto opacity-60 hover:opacity-100 focus-visible:opacity-100',
 			]"
 			@mousedown="keepFocus"
 			@click="openFromTrigger"
@@ -1835,7 +1836,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 		<div v-if="noter" ref="ghost" aria-hidden="true" inert class="pointer-events-none invisible fixed left-0 top-0 flex w-max items-center gap-1.5 rounded-5 border p-1.5">
 			<TabButtons :options="tabOptions" model-value="note">
 				<template #suffix="{ button }">
-					<KeyboardShortcut v-if="!phone" class="ml-1.5" :combo="KEYS[button.value as Mode]" />
+					<KeyboardShortcut v-if="!phone" :combo="KEYS[button.value as Mode]" />
 					<template v-if="button.value === 'comment'">
 						<template v-if="shownOpen">
 							<span v-if="button.name" class="sr-only">{{ button.name }}</span>
@@ -1877,7 +1878,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 					<div class="inline-flex" @pointerover="onTabHover">
 						<TabButtons :options="tabOptions" :model-value="active ? mode : ''">
 							<template #suffix="{ button }">
-								<KeyboardShortcut v-if="!phone" class="ml-1.5" :combo="KEYS[button.value as Mode]" />
+								<KeyboardShortcut v-if="!phone" :combo="KEYS[button.value as Mode]" />
 								<template v-if="button.value === 'comment'">
 									<template v-if="shownOpen">
 										<span v-if="button.name" class="sr-only">{{ button.name }}</span>

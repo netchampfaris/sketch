@@ -4,6 +4,7 @@
 // pick goes back as `canvas:zoom`. A pick only zooms the frame's own canvas, which the frame could do itself, so unlike
 // the tile menu no item waits for a press of its own.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useWindowSize } from '@vueuse/core'
 import { Dropdown, KeyboardShortcut } from 'frappe-ui'
 import type { Rect, ZoomTo } from '../shared/protocol'
 import { onFrame, onGone, post } from './frame'
@@ -13,6 +14,9 @@ import FrameAnchor from './FrameAnchor.vue'
 import { useCanvasKeys } from './canvasKeys'
 
 useCanvasKeys()
+// Under 640px there is no keyboard to hint at: no chips, as on the toolbar's tabs.
+const { width } = useWindowSize()
+const phone = computed(() => width.value < 640)
 const at = ref<Rect | null>(null)
 // The menu opens in the shell's own layer, under the toolbar and over the pins and the panel, as it did in the frame.
 const host = ref<HTMLElement | null>(null)
@@ -66,13 +70,13 @@ const items = computed(() => [
 
 <template>
 	<div ref="host" class="pointer-events-auto fixed left-0 top-0 z-[100] size-0" />
-	<Dropdown v-model:open="open" :portal-to="host" :options="items">
+	<Dropdown v-model:open="open" :portal-to="host" :options="items" :align="phone ? 'end' : undefined">
 		<template #trigger>
 			<!-- Where the frame's % is: the menu hangs from it. -->
 			<FrameAnchor :rect="at" />
 		</template>
 		<template #item-suffix="{ item }">
-			<KeyboardShortcut v-if="item.combo" class="ml-auto pl-6" :combo="item.combo" />
+			<KeyboardShortcut v-if="item.combo && !phone" class="ml-auto pl-6" :class="item.disabled && 'opacity-50'" :combo="item.combo" />
 		</template>
 	</Dropdown>
 </template>
