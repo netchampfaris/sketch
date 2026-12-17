@@ -1,0 +1,5 @@
+{
+  "title": "Score summary",
+  "description": "A big score with stars, the 5-to-1 spread, a bar per criterion, who has rated (\"3 of 4 submitted\"), and the reviews.",
+  "usage": "<script setup lang=\"ts\">\nimport ScoreSummary from '../components/blocks/score-summary/ScoreSummary.vue'\n</script>\n<template>\n  <ScoreSummary :reviews=\"myReviews\" :panel=\"['Ana', 'Raj']\" :criteria=\"['Craft', 'Speed']\" />\n  <!-- or <ScoreSummary /> with the sample, then edit components/blocks/score-summary/data.ts -->\n</template>"
+}

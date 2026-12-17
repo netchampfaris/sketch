@@ -1,0 +1,5 @@
+{
+  "title": "Personal home",
+  "description": "Greeting and date, a strip of numbers that each carry an action, sections titled with a count and View all.",
+  "usage": "<script setup lang=\"ts\">\nimport Home from '../components/blocks/home/Home.vue'\n</script>\n<template>\n  <Home greeting=\"Good morning, Sam\" :stats=\"myStats\" :sections=\"mySections\" />\n  <!-- or <Home /> with the sample, then edit components/blocks/home/data.ts -->\n</template>"
+}

@@ -39,7 +39,7 @@ from sketch import (
 	thumbnails,
 	versions,
 )
-from sketch.mcp import lints, skills
+from sketch.mcp import blocks, lints, skills
 
 
 @dataclass
@@ -448,6 +448,35 @@ def do_write_files(args: dict) -> ToolResult:
 	written = prototype_files.write_files(doc.name, files)
 	versions.note_write(doc.name, written, existed, by)
 	return ToolResult(text="Wrote {0} file(s): {1}".format(len(written), ", ".join(written)) + lints.note(lints.lint(doc.name, written)))
+
+
+def do_add_block(args: dict) -> ToolResult:
+	"""Copy one block's files into the Prototype and say how to use it."""
+	doc, role = reachable(args)
+	versions.lock(doc.name)
+	name = str(args.get("name") or "").strip()
+	if name not in blocks.names():
+		frappe.throw(frappe._("name must be one of: {0}").format(", ".join(blocks.names())))
+
+	folder = blocks.folder(name)
+	entries = [
+		{"path": f"{folder}/{path}", "content": content} for path, content in blocks.files_of(name).items()
+	]
+	if any(os.path.isfile(prototype_files.safe_join(doc.name, e["path"])) for e in entries):
+		frappe.throw(
+			frappe._("{0} is already installed in {1}/. Edit those files instead.").format(name, folder)
+		)
+
+	by = guard_editor_write(doc, role, entries)
+	written = prototype_files.write_files(doc.name, entries)
+	versions.note_write(doc.name, written, set(), by)
+	usage = blocks.manifest(name)["usage"]
+	payload = {"block": name, "folder": folder, "files": written, "usage": usage}
+	text = (
+		f"Installed {name} in {folder}/: {', '.join(written)}\n\nUse it:\n```vue\n{usage}\n```\n"
+		"The sample content is in data.ts. Make it yours: edit the copies' content, fields, labels and states to fit this app."
+	)
+	return ToolResult(text=text + lints.note(lints.lint(doc.name, written)), structured=payload)
 
 
 def do_edit_file(args: dict) -> ToolResult:
@@ -1479,6 +1508,30 @@ def build_tools() -> dict[str, Tool]:
 					"type": "object",
 					"properties": {"removed_notes": {"type": "integer"}, "removed_tweaks": {"type": "integer"}},
 					"required": ["removed_notes", "removed_tweaks"],
+				},
+			),
+			Tool(
+				name="add_block",
+				description="Install a block: copy a vetted, working set of files into src/components/blocks/<name>/ in one call, instead of writing a pattern from scratch. Returns the files and a short usage snippet. Then edit the copies to fit the app. Blocks:\n"
+				+ blocks.catalog(),
+				parameters={
+					"type": "object",
+					"properties": {
+						"prototype": PROTOTYPE_PARAM,
+						"name": {"type": "string", "enum": blocks.names()},
+					},
+					"required": ["prototype", "name"],
+				},
+				handler=do_add_block,
+				output_schema={
+					"type": "object",
+					"properties": {
+						"block": {"type": "string"},
+						"folder": {"type": "string"},
+						"files": {"type": "array", "items": {"type": "string"}},
+						"usage": {"type": "string"},
+					},
+					"required": ["block", "folder", "files", "usage"],
 				},
 			),
 			Tool(

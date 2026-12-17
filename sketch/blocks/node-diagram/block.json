@@ -1,0 +1,5 @@
+{
+  "title": "Node diagram",
+  "description": "Boxes joined by lines on a dot grid: drag to pan, a zoom bar, a count pill that opens a node's children, a card for the clicked node. Org charts, approval chains, sitemaps.",
+  "usage": "<script setup lang=\"ts\">\nimport NodeCanvas from '../components/blocks/node-diagram/NodeCanvas.vue'\n</script>\n<template>\n  <!-- A panes route (meta: { panes: true }). -->\n  <NodeCanvas :root=\"myTree\" :start-open=\"['root-id']\">\n    <template #card=\"{ node, close }\"><!-- a small card: who, what, two actions --></template>\n  </NodeCanvas>\n</template>"
+}

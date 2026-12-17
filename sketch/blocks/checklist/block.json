@@ -1,0 +1,5 @@
+{
+  "title": "Checklist with progress",
+  "description": "\"3 of 8 done\", a segmented progress bar, locked steps with their reason, the current step open with its actions.",
+  "usage": "<script setup lang=\"ts\">\nimport Checklist from '../components/blocks/checklist/Checklist.vue'\n</script>\n<template>\n  <Checklist title=\"Open your first pantry\" :steps=\"mySteps\" @action=\"(step, label) => {}\" />\n  <!-- or <Checklist /> with the sample, then edit components/blocks/checklist/data.ts -->\n</template>"
+}

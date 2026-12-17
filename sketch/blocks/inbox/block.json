@@ -1,0 +1,5 @@
+{
+  "title": "Decision inbox",
+  "description": "A split view: groups with counts on the left, the open item with its key facts in a row and its actions on the right. Two screens on a phone.",
+  "usage": "<script setup lang=\"ts\">\nimport Inbox from '../components/blocks/inbox/Inbox.vue'\n</script>\n<template>\n  <!-- A panes route (meta: { panes: true }). Keep your PageHeader above it. -->\n  <Inbox :groups=\"myGroups\" @act=\"(item, action) => {}\" />\n  <!-- or <Inbox /> with the sample, then edit components/blocks/inbox/data.ts -->\n</template>"
+}

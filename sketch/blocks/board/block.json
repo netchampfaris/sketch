@@ -1,0 +1,5 @@
+{
+  "title": "Board",
+  "description": "Columns of stages with drag and drop, counts per column, a card slot. From frappe-ui's Deals recipe.",
+  "usage": "<script setup lang=\"ts\">\nimport Board from '../components/blocks/board/Board.vue'\nimport { columns } from '../components/blocks/board/data'\n</script>\n<template>\n  <!-- A panes route (meta: { panes: true }), so the columns reach the bottom. -->\n  <Board :columns=\"columns\" add-label=\"New request\" @open=\"(item) => $router.push(`/requests/${item.id}`)\" />\n</template>"
+}
