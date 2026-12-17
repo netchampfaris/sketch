@@ -93,7 +93,7 @@ Before you write a screen, read its reference. Every app also needs
 | Home (what needs me today) | `home.md` |
 | Form or wizard | `forms-and-wizards.md` |
 | Settings | `settings.md` |
-| Kanban board | `cards-and-boards.md` |
+| Kanban board | `cards-and-boards.md`; install with `add_block('board')` |
 | Calendar | `calendar.md` |
 | Chat or inbox | `chat-and-inbox.md` |
 | Sign-in, onboarding or a checklist | `onboarding.md` |
@@ -102,7 +102,8 @@ Before you write a screen, read its reference. Every app also needs
 | Landing page | `landing.md` |
 | Something else | the closest two above, plus `status-and-colour.md` |
 
-A reference fixes the structure, the components and the polish. Each ends
+Where a reference says `add_block`, install the block and edit the copies
+instead of writing that pattern. A reference fixes the structure, the components and the polish. Each ends
 with "Make it yours": the content, what is largest, which column or metric
 leads, and the tone are yours, so two apps never look the same.
 

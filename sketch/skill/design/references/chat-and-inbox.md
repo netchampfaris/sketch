@@ -39,45 +39,13 @@
   border-outline-gray-1 p-3`, its own surface; Send is `variant="solid"`,
   disabled while empty. Enter sends in chat; Mod+Enter in an inbox.
 
-## Excerpt: a queue of decisions
+## Install: a queue of decisions
 
-When each item asks for a decision (approve, reply, sign), group the list by
-kind with a count per group, and open the item as who asks, what, the facts
-that decide it in one row, then the actions. No composer.
-
-```vue
-<!-- list, a group header above its rows -->
-<div class="flex items-center gap-1.5 px-3 pt-4 pb-1">
-  <h2 class="text-sm text-ink-gray-6">Approvals</h2>
-  <span class="text-sm tabular-nums text-ink-gray-5">4</span>
-</div>
-
-<!-- detail, in the right pane -->
-<article class="mx-auto w-full max-w-2xl px-5 py-8 sm:px-10">
-  <div class="flex items-center gap-3">
-    <Avatar label="Priya Nair" size="2xl" />
-    <div class="min-w-0">
-      <div class="truncate text-base-medium text-ink-gray-9">Priya Nair</div>
-      <div class="truncate text-sm text-ink-gray-5">Purchase request</div>
-    </div>
-  </div>
-  <h2 class="mt-6 text-xl-semibold text-ink-gray-9">Two laptops for the design team</h2>
-  <dl class="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
-    <div><dt class="text-sm text-ink-gray-5">Amount</dt><dd class="mt-1 text-base tabular-nums text-ink-gray-8">$3,840</dd></div>
-    <div><dt class="text-sm text-ink-gray-5">Budget left</dt><dd class="mt-1 text-base tabular-nums text-ink-gray-8">$1,200</dd></div>
-    <div><dt class="text-sm text-ink-gray-5">Needed by</dt><dd class="mt-1 text-base text-ink-gray-8">12 Oct</dd></div>
-  </dl>
-  <Alert class="mt-6" theme="amber" title="Over budget by $2,640" />
-  <div class="mt-8 flex gap-2">
-    <Button icon-left="lucide-check" label="Approve" />
-    <Button label="Decline" />
-  </div>
-</article>
-```
-
-The row's right column says how long it has waited, amber when it is close
-to due. The next item opens after a decision; the last shows "No pending
-approvals" and a button to the next group.
+When each item asks for a decision (approve, reply, sign), `add_block('inbox')`
+gives the split: groups by kind with a count each, and the open item as who
+asks, what, the facts that decide it in one row, an alert, then the actions.
+A decision opens the next item; on a phone the list and the item are two
+screens. Pass `groups`, or edit its `data.ts`.
 
 ## States
 

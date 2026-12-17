@@ -14,6 +14,7 @@ from sketch import prototype_files
 
 #: Read first, matched to the screen. Returned by `create_prototype`.
 MUST_READ = """Read before your first write_files, with get_skill: the whole guide (no arguments: prototype, ui-basics and design), then each screen's reference in design/references/: list or table lists.md and toolbars-and-filters.md; detail record-page.md; dashboard dashboard.md; personal home home.md; form forms-and-wizards.md; settings settings.md; board cards-and-boards.md; calendar calendar.md; chat or inbox chat-and-inbox.md; sign-in, onboarding or a checklist onboarding.md; scores or reviews ratings-and-reviews.md; org chart or flow node-diagrams.md; landing landing.md; every app app-shell.md and empty-and-loading.md.
+add_block installs a working board, home, inbox, checklist, score-summary or node-diagram: use it, then edit the copies.
 
 What matters most:
 - frappe-ui components and tokens only. Gray first, one accent, one primary action per screen.
