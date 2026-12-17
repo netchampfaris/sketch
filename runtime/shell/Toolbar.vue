@@ -15,7 +15,7 @@
 // from here.
 import { computed, defineComponent, h, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useElementSize, useEventListener, useWindowSize } from '@vueuse/core'
-import { Badge, BottomSheet, Button, TabButtons, Tooltip, providePortalTarget, toast } from 'frappe-ui'
+import { Badge, BottomSheet, Button, KeyboardShortcut, TabButtons, Tooltip, providePortalTarget, toast } from 'frappe-ui'
 import {
 	ANCHORS,
 	active,
@@ -39,6 +39,7 @@ import {
 	type Note,
 } from './annotate'
 import { clamp, typing } from '../shared/dom'
+import { KEYS, createKeyTips } from './keyTips'
 import type { Mode } from '../shared/protocol'
 import { heldDrafts, load, openCount, openThread, read, spotOfThread, startListening, status, stopListening, threadById, type Anchor as PinAnchor, type Thread } from './comments'
 import { host, isGuest } from './host'
@@ -990,6 +991,7 @@ function onKey(k: Key, prevent: () => void) {
 	const key = k.key.toLowerCase()
 	const tool: Mode | null = guest ? null : key === 'c' ? 'comment' : noter && key === 'n' ? 'note' : noter && key === 't' && !canvasOpen.value ? 'tweak' : null
 	if (tool && !k.repeat) {
+		keyTips.usedKey(tool)
 		if (!enabled.value) {
 			setEnabled(true)
 			use(tool)
@@ -1196,15 +1198,25 @@ const countLabel = computed(() => (mode.value === 'tweak' ? plural(tweakCount.va
 // Under 640px the tabs are icons: the three labels would not fit. Each keeps its name for assistive tech.
 // A reader's one tool toggles: pressing it again puts it down.
 const tool = (m: Mode) => (noter ? use(m) : pick(m))
+// What the toolbar remembers about keys, per browser (keyTips.ts): the 3rd mouse click on a tab says its key, once.
+const keyTips = createKeyTips()
+const TIP_TEXT: Record<Mode, string> = { note: 'to add a note', tweak: 'to tweak', comment: 'to comment' }
+// Never on a phone, nor for a touch or a keyboard click: only a mouse click counts.
+const mouseClick = (e: MouseEvent) => !phone.value && e.detail > 0 && (e as PointerEvent).pointerType !== 'touch' && !window.matchMedia('(pointer: coarse)').matches
+function clicked(m: Mode, e: MouseEvent) {
+	tool(m)
+	if (!mouseClick(e) || !keyTips.clickedTab(m)) return
+	toast.message(h('span', { class: 'inline-flex items-center gap-1.5' }, ['Next time, press', h(KeyboardShortcut, { combo: KEYS[m], bg: true }), TIP_TEXT[m]]))
+}
 const tab = (label: string, value: Mode, icon: string, name = label) =>
-	phone.value ? { label: name, value, icon, onClick: () => tool(value) } : { label, value, iconLeft: icon, onClick: () => tool(value) }
+	phone.value ? { label: name, value, icon, onClick: (e: MouseEvent) => clicked(value, e) } : { label, value, iconLeft: icon, onClick: (e: MouseEvent) => clicked(value, e) }
 // With a count beside it the Comment icon is no longer a square: it sizes to its content, the tab's own padding around both,
 // and its name moves to screen-reader text beside the count.
 // On the canvas the panel's Comments tab carries the number, so the toolbar does not say it twice.
 const shownOpen = computed(() => (canvasOpen.value ? 0 : openCount.value))
 const commentTab = () =>
 	phone.value && shownOpen.value
-		? { label: '', name: `Comment, ${shownOpen.value} open`, value: 'comment' as Mode, iconLeft: 'lucide-message-circle', onClick: () => tool('comment') }
+		? { label: '', name: `Comment, ${shownOpen.value} open`, value: 'comment' as Mode, iconLeft: 'lucide-message-circle', onClick: (e: MouseEvent) => clicked('comment', e) }
 		: tab('Comment', 'comment', 'lucide-message-circle', shownOpen.value ? `Comment, ${shownOpen.value} open` : 'Comment')
 // The canvas has no Tweak: tokens change on the live page.
 const tabOptions = computed(() =>
@@ -1222,6 +1234,13 @@ const TIPS: Record<Mode, string> = {
 }
 const tabTip = computed(() => TIPS[tabHover.value])
 
+// The launcher is a labelled pill until the toolbar has been opened once on this browser, then the faint square. It keeps
+// its shape while the toolbar is open, so it doesn't shrink while it fades.
+const launcherPill = ref(!keyTips.opened())
+watch(enabled, (on) => {
+	if (on && !guest) keyTips.markOpened()
+	else if (!on) launcherPill.value = false
+})
 function openFromTrigger() {
 	setEnabled(true)
 	use(noter ? 'note' : 'comment')
@@ -1512,12 +1531,20 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 			:aria-hidden="enabled"
 			:tabindex="enabled ? -1 : 0"
 			:style="triggerStyle"
-			class="fixed z-[2147482995] flex size-8 items-center justify-center rounded-[10px] bg-black-overlay-800 text-white shadow-sm ring-1 ring-white-overlay-100 transition-opacity duration-150"
-			:class="enabled ? 'pointer-events-none opacity-0' : ['pointer-events-auto hover:opacity-100 focus-visible:opacity-100', tweakCount || unread ? 'opacity-60' : 'opacity-20']"
+			class="fixed z-[2147482995] flex h-8 items-center justify-center rounded-[10px] bg-black-overlay-800 text-white shadow-sm ring-1 ring-white-overlay-100 transition-opacity duration-150"
+			:class="[
+				launcherPill ? 'gap-1.5 px-2.5' : 'w-8',
+				enabled ? 'pointer-events-none opacity-0' : launcherPill ? 'pointer-events-auto' : 'pointer-events-auto opacity-60 hover:opacity-100 focus-visible:opacity-100',
+			]"
 			@mousedown="keepFocus"
 			@click="openFromTrigger"
 		>
-			<span :class="noter ? 'lucide-mouse-pointer-click' : 'lucide-message-circle'" class="size-4" aria-hidden="true" />
+			<span :class="noter ? 'lucide-mouse-pointer-click' : 'lucide-message-circle'" class="size-4 shrink-0" aria-hidden="true" />
+			<!-- Until the toolbar has been opened once, the launcher says what it is and which key opens it. -->
+			<template v-if="launcherPill">
+				<span class="text-base font-medium">{{ noter ? 'Annotate' : 'Comment' }}</span>
+				<KeyboardShortcut v-if="!phone" class="!text-white opacity-70" :combo="noter ? KEYS.note : KEYS.comment" />
+			</template>
 			<!-- Tweaks stay applied with the toolbar closed; the dot says the page isn't as built. -->
 			<span v-if="tweakCount" class="absolute -right-1 size-2.5 rounded-full bg-annotate ring-2 ring-surface-base" :class="unread ? '-bottom-1' : '-top-1'" aria-hidden="true" />
 			<!-- Unread comments: the dot on the door to them. -->
@@ -1808,6 +1835,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 		<div v-if="noter" ref="ghost" aria-hidden="true" inert class="pointer-events-none invisible fixed left-0 top-0 flex w-max items-center gap-1.5 rounded-5 border p-1.5">
 			<TabButtons :options="tabOptions" model-value="note">
 				<template #suffix="{ button }">
+					<KeyboardShortcut v-if="!phone" class="ml-1.5" :combo="KEYS[button.value as Mode]" />
 					<template v-if="button.value === 'comment'">
 						<template v-if="shownOpen">
 							<span v-if="button.name" class="sr-only">{{ button.name }}</span>
@@ -1849,6 +1877,7 @@ const draftReviewBox = computed(() => (draftReview.value && noteSelected.value ?
 					<div class="inline-flex" @pointerover="onTabHover">
 						<TabButtons :options="tabOptions" :model-value="active ? mode : ''">
 							<template #suffix="{ button }">
+								<KeyboardShortcut v-if="!phone" class="ml-1.5" :combo="KEYS[button.value as Mode]" />
 								<template v-if="button.value === 'comment'">
 									<template v-if="shownOpen">
 										<span v-if="button.name" class="sr-only">{{ button.name }}</span>

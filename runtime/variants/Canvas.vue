@@ -19,6 +19,7 @@ import type { PageModel, PageSet, StateInfo, TileBox } from './layout'
 import { drawElsewhere, drawHidden, searchDemos, zoomOn, drawnSet, listOn, listUndrawn, type How } from './hosts'
 import { fallbackPick, foldRoutes, mayName, oncePerSet, parsePick, pickItems, pickLabel, pickSummary, valueOfPick } from './picker'
 import { MIN_ZOOM, usePanZoom } from './panzoom'
+import { zoomOfKey } from '../shared/zoom'
 import { cache, errorSnap, needsPage, nextFrames, pagesModel, session, settled } from './snapshot'
 import type { Settled, Snap } from './snapshot'
 import { budget, demoText, type Demo, type Now } from './demo'
@@ -249,7 +250,7 @@ async function tryDemo(set: PageSet, k: string, was: Settled | undefined, live: 
 // can still be seen at once, but never shrinks past what it needs. It follows the layout, so a new pick or window moves it.
 const FLOOR = 0.5
 const minZoom = computed(() => Math.max(MIN_ZOOM, Math.min(FLOOR, layout.value.all)))
-const pz = usePanZoom(() => vp.value, () => minZoom.value)
+const pz = usePanZoom(() => vp.value, () => minZoom.value, () => vpSize.value)
 // The zoom pill's width, so the toolbar parked bottom right stands left of it (Annotate.vue).
 const zoomPill = ref<HTMLElement | null>(null)
 const { width: zoomW } = useElementSize(zoomPill, { width: 0, height: 0 }, { box: 'border-box' })
@@ -265,7 +266,7 @@ watchEffect(() => {
       : [],
   )
 })
-const { view } = pz
+const { view, marquee, cursor } = pz
 // A floor that rises past the zoom (the layout settled, the window changed) lifts the view to it.
 watch(minZoom, (m) => view.z < m && pz.zoomTo(m))
 const atMin = computed(() => view.z <= minZoom.value + 0.001)
@@ -671,10 +672,70 @@ useEventListener(document, 'keydown', (e: KeyboardEvent) => {
     return
   }
   if (liveId.value && t.closest?.('[data-live]')) return
-  if (e.key === '+' || e.key === '=') pz.zoomBy(1.25)
-  else if (e.key === '-') pz.zoomBy(1 / 1.25)
+  if (e.key === '+' || e.key === '=') pz.zoomBy(STEP)
+  else if (e.key === '-') pz.zoomBy(1 / STEP)
   else if (e.code === 'Digit1' && e.shiftKey) applyFit()
+  else if (e.code === 'Digit0' && e.shiftKey) pz.zoomTo(1)
+  else if (e.code === 'Digit2' && e.shiftKey) zoomSelection()
 })
+
+// Zoom to selection: the live tile, with 48px around it. With no live tile there is nothing to do.
+function zoomSelection() {
+  const t = layout.value.tiles.find((x) => x.id === liveId.value)
+  if (t) pz.fitBox(t, 48)
+}
+// The step the keys and buttons zoom by.
+const STEP = 1.25
+// ⌘ or Ctrl with = or − zooms the canvas, not the page: heard first (capture), whatever has the focus, and cancelled.
+const modZoom = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey ? zoomOfKey(e) : null)
+// Space and Z are tools only while nothing is typed: not in a field, not with the focus inside the live tile, not over an
+// open menu or dialog, and never with ⌘ or Ctrl (⌘Z is undo).
+const toolKeyFree = (e: KeyboardEvent) => {
+  const t = e.target as HTMLElement | null
+  return !(e.metaKey || e.ctrlKey || e.isComposing || t?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || t?.isContentEditable || (liveId.value && t?.closest?.('[data-live]')) || layerOpen(ANY_LAYER))
+}
+// A focused control takes Space itself (its click comes on release), so only its release is held back, and only when this
+// press panned.
+const takesSpace = (t: HTMLElement | null) => !!t?.closest?.('button, a[href], summary, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="switch"]')
+useEventListener(
+  document,
+  'keydown',
+  (e: KeyboardEvent) => {
+    const to = modZoom(e)
+    if (to === 'in' || to === 'out') {
+      e.preventDefault()
+      e.stopPropagation()
+      pz.zoomBy(to === 'in' ? STEP : 1 / STEP)
+      return
+    }
+    pz.tool.alt = e.altKey
+    if (e.code === 'Space' && toolKeyFree(e)) {
+      if (!pz.tool.space) pz.tool.used = false
+      pz.tool.space = true
+      if (!takesSpace(e.target as HTMLElement)) e.preventDefault()
+    } else if (e.code === 'KeyZ' && !e.shiftKey && toolKeyFree(e)) pz.tool.z = true
+  },
+  { capture: true },
+)
+useEventListener(
+  document,
+  'keyup',
+  (e: KeyboardEvent) => {
+    pz.tool.alt = e.altKey
+    if (e.code === 'KeyZ') pz.tool.z = false
+    if (e.code !== 'Space') return
+    pz.tool.space = false
+    // This hold panned: its release is not a click on the focused button.
+    if (pz.tool.used) {
+      pz.tool.used = false
+      e.preventDefault()
+    }
+  },
+  { capture: true },
+)
+useEventListener(window, 'blur', () => Object.assign(pz.tool, { space: false, z: false, alt: false, used: false }))
+// The shell's keys, when it has the focus.
+const hold = (k: { space: boolean; z: boolean; alt: boolean }) => Object.assign(pz.tool, k)
 
 let detach = () => {}
 let themeWatch: MutationObserver | null = null
@@ -691,7 +752,9 @@ onMounted(() => {
     const t = layout.value.tiles.find((x) => x.id === id)
     if (t) openStates(t)
   }
-  bridge.zoomTo = (to) => (to === 'fit' ? applyFit() : pz.zoomTo(Number(to)))
+  bridge.zoomTo = (to) =>
+    to === 'fit' ? applyFit() : to === 'in' ? pz.zoomBy(STEP) : to === 'out' ? pz.zoomBy(1 / STEP) : to === 'selection' ? zoomSelection() : pz.zoomTo(Number(to))
+  bridge.held = hold
   document.body.style.overflow = 'hidden'
   if (vp.value) detach = pz.attach(vp.value)
   root.value?.focus()
@@ -708,6 +771,7 @@ onBeforeUnmount(() => {
   bridge.openTile = null
   bridge.statesTile = null
   bridge.zoomTo = null
+  bridge.held = null
   bridge.pills = []
   bridge.empty = null
   bridge.model = null
@@ -844,6 +908,7 @@ watch(
         class="absolute inset-y-0 left-0 cursor-grab touch-none overflow-hidden"
         :style="{
           right: '0',
+          cursor: cursor || undefined,
           '--z': view.z,
           '--inv': 1 / view.z,
           '--ls': ls,
@@ -909,6 +974,18 @@ watch(
           </div>
         </div>
 
+        <!-- Space or Z held: the pointer is the canvas's over the tiles too, so its cursor shows and no tile hears the press. -->
+        <div v-if="pz.tool.space || pz.tool.z" data-canvas-tool class="absolute inset-0 z-[9]" :style="{ cursor: cursor }" />
+        <!-- Z dragged: the box to zoom to. -->
+        <div
+          v-if="marquee"
+          data-canvas-marquee
+          class="pointer-events-none absolute z-[9] border border-outline-blue-7"
+          :style="{ left: marquee.x + 'px', top: marquee.y + 'px', width: marquee.w + 'px', height: marquee.h + 'px' }"
+        >
+          <span class="absolute inset-0 bg-surface-blue-7 opacity-[0.06]" />
+        </div>
+
         <div v-if="nothing" data-ui class="absolute inset-0 flex items-center justify-center text-center">
           <p class="text-base text-ink-gray-7">Nothing to show yet. Add a state or a variant set to a page.</p>
         </div>
@@ -971,7 +1048,7 @@ watch(
         class="absolute bottom-3 z-10 flex items-center rounded-5 border border-outline-gray-2 bg-surface-elevation-2 p-1.5 shadow-lg"
         :style="{ right: `${panelShown ? PANEL_W : 12}px` }"
       >
-        <Button variant="ghost" icon="lucide-minus" aria-label="Zoom out" :disabled="atMin" @click="pz.zoomBy(1 / 1.25)" />
+        <Button variant="ghost" icon="lucide-minus" aria-label="Zoom out" :disabled="atMin" @click="pz.zoomBy(1 / STEP)" />
         <Button
           variant="ghost"
           class="w-14 text-p-sm tabular-nums"
@@ -982,7 +1059,7 @@ watch(
           @click="askZoom"
           >{{ pct }}%</Button
         >
-        <Button variant="ghost" icon="lucide-plus" aria-label="Zoom in" @click="pz.zoomBy(1.25)" />
+        <Button variant="ghost" icon="lucide-plus" aria-label="Zoom in" @click="pz.zoomBy(STEP)" />
       </div>
     </div>
   </div>

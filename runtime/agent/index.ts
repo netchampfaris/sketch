@@ -361,6 +361,7 @@ export async function startAgent({ status, routes, router, files, repaint }: Age
 		},
 		'tile:track': (d) => canvasAgent?.track(d),
 		'canvas:zoom': ({ to }) => variants?.bridge.zoomTo?.(to),
+		'canvas:held': (h) => variants?.bridge.held?.(h),
 		// A pin on an element of the tile is brought into view on that element, wherever it now sits.
 		'canvas:reveal': async ({ req, spot, fx, fy, target }) => {
 			const point = (await variants?.bridge.reveal?.(spot, { fx, fy }).catch(() => null)) ?? null

@@ -832,8 +832,11 @@ export type ToFrame = {
 	// The elements pins sit on inside tiles: each tile's id, the pin's element and its fraction of the tile (where to look
 	// first among elements alike). The frame answers with `tile:rects`, in the same order.
 	'tile:track': { req: number; list: TileTracked[] }
-	// The zoom menu's pick: fit the tiles, or a zoom.
+	// The zoom menu's pick, or a zoom key the shell heard: fit the tiles, a zoom, a step in or out, or fit the live tile.
 	'canvas:zoom': { to: ZoomTo }
+	// The keys the shell hears while it has the focus: Space pans and Z zooms with the pointer over the frame, Alt turns Z
+	// to zoom out. The frame hears its own keys itself.
+	'canvas:held': { space: boolean; z: boolean; alt: boolean }
 	// The tool picking tiles, '' while browsing: a click on a tile is then a `tile:pick`, not opening it live.
 	'canvas:tool': { tool: '' | 'comment' | 'note' }
 	// Where the shell's chrome sits, for the page's own chrome to keep clear of it. Any field may be left out.
@@ -883,7 +886,7 @@ export type ToFrame = {
 	// and the elements each new one was made on (`bind`: tweak id -> ref).
 	'tweak:reapply': { tweaks: TweakSync[]; bind: Record<string, string> }
 }
-export const ZOOM_TO = ['fit', '0.5', '1', '2'] as const
+export const ZOOM_TO = ['fit', '0.5', '1', '2', 'in', 'out', 'selection'] as const
 export type ZoomTo = (typeof ZOOM_TO)[number]
 export const TWEAK_OPS = ['clear', 'all', 'parent', 'child', 'find', 'select', 'highlight', 'refresh', 'keys'] as const
 export type TweakOp = (typeof TWEAK_OPS)[number]
@@ -967,6 +970,7 @@ export const toFrame: { [K in keyof ToFrame]: (d: Obj) => ToFrame[K] | null } = 
 				: null,
 		}),
 	'canvas:zoom': (d) => all({ to: oneOf(d.to, ZOOM_TO) }),
+	'canvas:held': (d) => all({ space: bool(d.space), z: bool(d.z), alt: bool(d.alt) }),
 	'canvas:tool': (d) => all({ tool: oneOf(d.tool, ['', 'comment', 'note'] as const) }),
 	display: (d) =>
 		some({

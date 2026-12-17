@@ -63,6 +63,8 @@ export const bridge = shallowReactive({
   zoomMenu: null as ((rect: { x: number; y: number; w: number; h: number }, keyboard: boolean) => void) | null,
   zoomOpen: false,
   zoomTo: null as ((to: ZoomTo) => void) | null,
+  // Space, Z and Alt as the shell heard them while it had the focus.
+  held: null as ((keys: { space: boolean; z: boolean; alt: boolean }) => void) | null,
 })
 
 // ---- Tiles as data

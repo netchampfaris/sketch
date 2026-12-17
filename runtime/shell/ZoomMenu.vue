@@ -4,13 +4,15 @@
 // pick goes back as `canvas:zoom`. A pick only zooms the frame's own canvas, which the frame could do itself, so unlike
 // the tile menu no item waits for a press of its own.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Dropdown } from 'frappe-ui'
+import { Dropdown, KeyboardShortcut } from 'frappe-ui'
 import type { Rect, ZoomTo } from '../shared/protocol'
 import { onFrame, onGone, post } from './frame'
 import { canvas } from './canvas'
 import { menuBind } from '../shared/menus'
 import FrameAnchor from './FrameAnchor.vue'
+import { useCanvasKeys } from './canvasKeys'
 
+useCanvasKeys()
 const at = ref<Rect | null>(null)
 // The menu opens in the shell's own layer, under the toolbar and over the pins and the panel, as it did in the frame.
 const host = ref<HTMLElement | null>(null)
@@ -38,10 +40,28 @@ watch(open, (o) => post('display', { zoomMenu: o }))
 watch(() => canvas.open, (o) => !o && (open.value = false))
 
 const zoom = (to: ZoomTo) => () => post('canvas:zoom', { to })
-const items = [
-	{ label: 'Zoom to fit', onClick: zoom('fit') },
-	...(['0.5', '1', '2'] as const).map((z) => ({ label: `${Number(z) * 100}%`, onClick: zoom(z) })),
-]
+// Zoom to selection needs the live (ringed) tile. A combo is what the row's shortcut shows, aligned right.
+const items = computed(() => [
+	{
+		group: 'Zoom',
+		hideLabel: true,
+		options: [
+			{ label: 'Zoom in', combo: 'Mod+=', onClick: zoom('in') },
+			{ label: 'Zoom out', combo: 'Mod+-', onClick: zoom('out') },
+			{ label: 'Zoom to fit', combo: 'Shift+1', onClick: zoom('fit') },
+			{ label: 'Zoom to selection', combo: 'Shift+2', disabled: !canvas.live, onClick: zoom('selection') },
+		],
+	},
+	{
+		group: 'Size',
+		hideLabel: true,
+		options: [
+			{ label: '50%', onClick: zoom('0.5') },
+			{ label: '100%', combo: 'Shift+0', onClick: zoom('1') },
+			{ label: '200%', onClick: zoom('2') },
+		],
+	},
+])
 </script>
 
 <template>
@@ -50,6 +70,9 @@ const items = [
 		<template #trigger>
 			<!-- Where the frame's % is: the menu hangs from it. -->
 			<FrameAnchor :rect="at" />
+		</template>
+		<template #item-suffix="{ item }">
+			<KeyboardShortcut v-if="item.combo" class="ml-auto pl-6" :combo="item.combo" />
 		</template>
 	</Dropdown>
 </template>
