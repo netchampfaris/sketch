@@ -1,5 +1,9 @@
 # App shell and navigation
 
+## Contents
+
+- The decisions, a sidebar section, the page header, on a phone
+
 ## When to use
 
 Any app with more than one place to go. On a computer: a sidebar. On a phone:
@@ -23,8 +27,10 @@ a tab bar of the four or five places people go most, plus "You".
   count), settings, and the account with its avatar. They sit at the bottom,
   apart from the places, so the top half is only about the work.
 - **The active item is the only filled row.** No coloured accent bar.
-- **The page beside it has no title row of its own**: its `PageHeader` holds
-  the crumb and the actions.
+- **A narrow-column page** (settings-like, a form, one record, a narrow
+  dashboard) opens with the page header below. Full-width pages (lists,
+  tables, boards, split views, calendars) get none: the crumb is their title.
+  A home page opens with a greeting and the date instead (`home.md`).
 - **Pages that own their scrolling** (a board, an inbox split, a calendar)
   carry `meta: { panes: true }` in the router, and the shell stops scrolling
   for them: `<DesktopShell :scroll="!route.meta.panes">`. Their root is
@@ -65,6 +71,24 @@ Adapted from the support desk (`TicketsDesktop.vue`):
 </Sidebar>
 ```
 
+## Excerpt: the page header on a narrow page
+
+```vue
+<div class="mx-auto w-full max-w-3xl px-3 pt-8 pb-10 sm:px-5">
+  <div class="mb-8 flex items-center gap-3">
+    <div class="flex size-10 shrink-0 items-center justify-center rounded-5 bg-surface-gray-2 text-ink-gray-6">
+      <span class="lucide-settings-2 size-5" aria-hidden="true" />
+    </div>
+    <div class="min-w-0 flex-1">
+      <h1 class="truncate text-lg-semibold text-ink-gray-9">Workspace</h1>
+      <p class="truncate text-p-base text-ink-gray-5">Name, members and billing for Northwind</p>
+    </div>
+    <Button label="Invite people" icon-left="lucide-user-plus" />
+  </div>
+  <!-- the page's sections -->
+</div>
+```
+
 ## On a phone
 
 `MobileShell` with a `MobileNav` in its `#nav` slot. Four places plus "You"
@@ -85,16 +109,7 @@ screens; a detail page hides it and shows Back instead.
 </MobileNav>
 ```
 
-## States
+## States and making it yours
 
-First use: a count of 0 shows no suffix. Long text: names truncate.
-
-## Make it yours
-
-The places, their grouping, which counts show. Keep the width, the order and the labels.
-
-## Pitfalls
-
-- A sidebar with fifteen flat items: group them, or move the rare ones into
-  the workspace menu.
-- Counts on every item including totals nobody acts on: count what needs work.
+First use: a count of 0 shows no suffix. Long text: names truncate. Yours: the
+places, their grouping, which counts show. Keep the width, order and labels.

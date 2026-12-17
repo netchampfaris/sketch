@@ -37,6 +37,7 @@ each one built.
 | browse visual items | Grid | cards with a preview, `grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-3` |
 | write | Compose | focused page, no sidebar, `Editor` plus `EditorFixedMenu`, `max-w-[770px]` |
 | see how things stand | Dashboard | centred `max-w-5xl space-y-6`, a row of `NumberCard`s, charts from `frappe-ui/charts` |
+| see what needs me today | Home | `max-w-3xl`, a greeting, numbers that each carry an action, sections titled with a count |
 | change settings | Settings | `SettingsDialog`, nav groups, `space-y-11 pt-6` sections of `SettingsRow` |
 
 A list and its detail are two routes with the id as a parameter, not one
@@ -102,13 +103,16 @@ Before you write a screen, read its reference. Every app also needs
 | List | `lists.md`, `toolbars-and-filters.md` |
 | Table | `lists.md` (table rows), `toolbars-and-filters.md` |
 | Detail page | `record-page.md` |
-| Dashboard | `dashboard.md` |
+| Dashboard (how a team stands) | `dashboard.md` |
+| Home (what needs me today) | `home.md` |
 | Form or wizard | `forms-and-wizards.md` |
 | Settings | `settings.md` |
 | Kanban board | `cards-and-boards.md` |
 | Calendar | `calendar.md` |
 | Chat or inbox | `chat-and-inbox.md` |
-| Sign-in or onboarding | `onboarding.md` |
+| Sign-in, onboarding or a checklist | `onboarding.md` |
+| Scores, ratings or reviews | `ratings-and-reviews.md` |
+| Org chart, workflow or any boxes and lines | `node-diagrams.md` |
 | Landing page | `landing.md` |
 | Something else | the closest two above, plus `status-and-colour.md` |
 
@@ -118,32 +122,20 @@ leads, and the tone are yours, so two apps never look the same.
 
 ## References
 
-Each file below says when to use the pattern, the decisions that make it look
-right, a short excerpt from a frappe-ui app built that way, the states, the
-phone layout, and what to make your own. They transfer to any domain. Take a layout for
-its structure, not its content: fill its sections with what suits the request
-(a record page needs no activity timeline). Keep the reference's content when
-it fits better.
+Every reference, in the map above or below, says when to use the pattern, the
+decisions, a short excerpt, the states, the phone layout and what to make your
+own. Take a layout for its structure, not its content: fill its sections with
+what suits the request (a record page needs no activity timeline).
 
 | File | Read when you decide |
 |---|---|
 | [references/app-shell.md](references/app-shell.md) | the navigation: sidebar, sections, counts, account menu, phone tab bar |
 | [references/toolbars-and-filters.md](references/toolbars-and-filters.md) | the page header, primary action, search, filters, sort, scope tabs |
-| [references/lists.md](references/lists.md) | rows and columns, density, meta lines, grouping, selection, keyboard |
-| [references/record-page.md](references/record-page.md) | a page for one record: header, tabs, field panel, activity, composer |
-| [references/cards-and-boards.md](references/cards-and-boards.md) | cards, a board of stages, a grid of previews, drag |
 | [references/status-and-colour.md](references/status-and-colour.md) | how status, priority, deadlines, categories and people are shown |
 | [references/empty-and-loading.md](references/empty-and-loading.md) | first use, no results, nothing left, loading |
 | [references/phone-layouts.md](references/phone-layouts.md) | how a desktop screen becomes a phone screen |
 | [references/motion-and-feel.md](references/motion-and-feel.md) | press and hover states, transitions, easing, reduced motion |
 | [references/phone-web.md](references/phone-web.md) | phone fixes: tap, scroll, viewport height, inputs that zoom |
 | [references/whole-files.md](references/whole-files.md) | a complete small app to start from: router, shell, list, detail |
-| [references/dashboard.md](references/dashboard.md) | a dashboard: KPI row, charts, what needs action |
-| [references/settings.md](references/settings.md) | settings: the SettingsDialog family, panels, rows |
-| [references/forms-and-wizards.md](references/forms-and-wizards.md) | a create dialog, a long form, a wizard |
-| [references/calendar.md](references/calendar.md) | a month, week or agenda view |
-| [references/chat-and-inbox.md](references/chat-and-inbox.md) | an inbox or chat: thread list, thread, composer |
-| [references/onboarding.md](references/onboarding.md) | sign-in, first-run steps, a setup checklist |
-| [references/landing.md](references/landing.md) | a public page that explains the product |
 
 Sources and licences: [references/credits.md](references/credits.md).

@@ -10,7 +10,7 @@ one primary action. The toolbar under it narrows what the page shows.
 **Header (`PageHeader`, `min-h-12`):**
 
 - Left: `Breadcrumbs`, one crumb for a top-level page. The crumb is the page's
-  title; there is no second heading.
+  title; only a narrow-column page adds a heading (app-shell.md).
 - Right: the primary action, `variant="solid" theme="gray"` with a `lucide-plus`
   icon and a verb-plus-noun label ("New project"). One per page.
 - A view switch, when the same records have two shapes (board and list), is a

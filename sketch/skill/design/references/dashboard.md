@@ -4,7 +4,7 @@
 
 People come to see how things stand and what needs them, then leave for the
 screen where they act. If they mostly act here, it is a list with a summary
-on top, not a dashboard.
+on top. A person's own "what needs me today" page is `home.md`.
 
 ## Components
 
@@ -89,4 +89,4 @@ KPIs stay two columns, needs-you comes right under them, charts go one column.
 ## Make it yours
 
 Which numbers lead, what counts as "needs you", which question each chart
-answers, the period, and whether a greeting opens the page. Keep the structure.
+answers, the period. Keep the structure.

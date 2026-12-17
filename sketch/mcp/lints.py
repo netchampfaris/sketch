@@ -13,7 +13,7 @@ import re
 from sketch import prototype_files
 
 #: Read first, matched to the screen. Returned by `create_prototype`.
-MUST_READ = """Before your first write_files, read with get_skill the whole guide (no arguments), then the reference for each screen you build (the design skill's "Which reference for which screen" table): list or table lists.md; detail record-page.md; dashboard dashboard.md; settings settings.md; form forms-and-wizards.md; board cards-and-boards.md; calendar calendar.md; chat or inbox chat-and-inbox.md; onboarding onboarding.md; landing landing.md; every app app-shell.md and empty-and-loading.md. All under design/references/.
+MUST_READ = """Before your first write_files, read with get_skill the whole guide (no arguments), then the reference for each screen you build (the design skill's "Which reference for which screen" table): list or table lists.md; detail record-page.md; dashboard dashboard.md; settings settings.md; form forms-and-wizards.md; board cards-and-boards.md; calendar calendar.md; chat or inbox chat-and-inbox.md; onboarding or a checklist onboarding.md; landing landing.md; a personal home home.md; scores or reviews ratings-and-reviews.md; org chart or flow node-diagrams.md; every app app-shell.md and empty-and-loading.md. All under design/references/.
 write_files and check flag hand-built markup that a frappe-ui component covers."""
 
 RAW_PALETTE = re.compile(
@@ -96,7 +96,7 @@ def lint_file(path: str, text: str) -> list[str]:
 	)
 	if big_numbers and "NumberCard" not in text:
 		add(
-			"a hand-built KPI or stat tile. Use NumberCard from frappe-ui/charts. Read design/references/dashboard.md."
+			"a hand-built KPI or stat tile. On a dashboard use NumberCard from frappe-ui/charts (design/references/dashboard.md). A personal home's strip, where each number has its own Button, is fine (design/references/home.md)."
 		)
 	if (
 		re.search(r':style="\{\s*(height|width):[^}]*%', tpl)
