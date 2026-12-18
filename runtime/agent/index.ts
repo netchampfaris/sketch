@@ -4,7 +4,7 @@
 // Messages go to the parent alone; one from anywhere else, or of a type it does not know, is dropped.
 import { watch } from 'vue'
 import { envelope, read, toFrame, type FromFrame, type Rect, type Theme, type TileSpot, type TileTracked, type ToFrame } from '../shared/protocol'
-import { clamp, findIn, isOurs, pageLayerOpen, routeKey, selectorIn, setSourceFiles, targetAt, traitsOf, typing } from './dom'
+import { clamp, componentOf, findIn, isOurs, pageLayerOpen, routeKey, selectorIn, setSourceFiles, stateOf, summaryOf, tagOf, targetAt, textOf, traitsOf, typing } from './dom'
 import { startPicking } from './pick'
 import { startReview } from './review'
 import { startTweak } from './tweakPick'
@@ -193,8 +193,9 @@ function startCanvas({ bridge, canvasReport, findTile }: Variants) {
 		if (!el || !selector) return post('tile:pick', at)
 		const r = el.getBoundingClientRect()
 		const x = clamp((hit.x - r.left) / r.width, 0, 1)
-		post('tile:pick', { ...at, target: { selector, x, y: clamp((hit.y - r.top) / r.height, 0, 1), ...traitsOf(el) } })
+		post('tile:pick', { ...at, target: { selector, x, y: clamp((hit.y - r.top) / r.height, 0, 1), ...traitsOf(el) }, about: aboutOf(el) })
 	}
+	hoverTiles(bridge)
 	bridge.onEmptyClick = () => post('canvas:click', {})
 	// The live tile's ⋯: the shell opens its menu at the button (runtime/shell/TileMenu.vue).
 	bridge.tileMenu = (tileId, rect) => post('tile:menu', { tileId, rect })
@@ -271,6 +272,54 @@ function startCanvas({ bridge, canvasReport, findTile }: Variants) {
 			return { x: tile.left + (box.x + target.x * box.w) * k, y: tile.top + (box.y + target.y * box.h) * k }
 		},
 	}
+}
+
+// What a pin on a tile's element tells the agent, as a pin on the page does: the component of ours that wrote it, its
+// file and path, and the element in words (dom.ts componentOf, which reads a snapshot's marks).
+function aboutOf(el: Element): FromFrame['tile:pick']['about'] {
+	const c = componentOf(el)
+	return { component: c.component, chain: c.chain, file: c.file ?? '', element: summaryOf(el), text: textOf(el), state: stateOf(el) }
+}
+
+// With Note or Comment in hand, the element under the pointer in a tile is outlined and named, as on the page (pick.ts
+// postHover): the shell draws the outline from the same `hover` message. Off the tiles, or with no tool, there is none.
+function hoverTiles(bridge: Variants['bridge']) {
+	let at: { x: number; y: number; tile: Element } | null = null
+	let last = ''
+	let queued = false
+	const send = () => {
+		queued = false
+		const drawing = bridge.tool && at?.tile.isConnected ? drawingOf(at.tile) : null
+		const el = drawing && targetAt(drawing, at!.x, at!.y)
+		const r = el?.getBoundingClientRect()
+		const data: FromFrame['hover'] =
+			el && r ? { rect: { x: r.left, y: r.top, w: r.width, h: r.height }, label: tagOf(el), lines: [], alt: false, shift: false } : { rect: null, label: '', lines: [], alt: false, shift: false }
+		const key = JSON.stringify(data)
+		if (key === last) return
+		last = key
+		post('hover', data)
+	}
+	const later = () => {
+		if (queued) return
+		queued = true
+		requestAnimationFrame(send)
+	}
+	document.addEventListener(
+		'pointermove',
+		(e) => {
+			if (!bridge.tool) return
+			const tile = (e.target as Element | null)?.closest?.('[data-tile]')
+			at = tile ? { x: e.clientX, y: e.clientY, tile } : null
+			later()
+		},
+		{ capture: true, passive: true },
+	)
+	document.documentElement.addEventListener('mouseleave', () => {
+		at = null
+		later()
+	})
+	// The tool put down, or the canvas panned or zoomed under a still pointer.
+	watch(() => [bridge.tool, bridge.zoom, bridge.pan], later)
 }
 
 // The tile's drawing: its live render while it is live, else its snapshot. A live tile keeps its snapshot too, unseen

@@ -130,6 +130,35 @@ export function capture(frame: HTMLElement, reg: Reg, target: VSet | null, grow 
   }
 }
 
+// Which of the page's components wrote each element, written into the render before it is copied: a snapshot has no
+// components behind it, so a Note or Comment on a tile reads the names from here (runtime/agent/dom.ts authorsOf), as
+// the live page reads them from Vue. Nearest writer first, as Vue records it on each vnode (`ctx`), up to `stop` (the
+// render's own Frame). An element is marked only where its writers differ from its parent's: the rest inherit them.
+const AUTHORS_ATTR = 'data-annotate-by'
+export function markAuthors(tree: any, stop: any) {
+  const by = new Map<Element, string>()
+  const writers = (vn: any) => {
+    const names: string[] = []
+    const seen = new Set()
+    for (let i = vn.ctx; i && i !== stop && !seen.has(i) && names.length < 12; i = i.vnode?.ctx ?? i.parent) {
+      seen.add(i)
+      const name = i.type?.__name || i.type?.name
+      if (name && !names.includes(name)) names.push(name)
+    }
+    return names.join(' ')
+  }
+  const walk = (vn: any) => {
+    if (!vn || typeof vn !== 'object') return
+    if (Array.isArray(vn)) return vn.forEach(walk)
+    if (vn.component) return walk(vn.component.subTree)
+    if (typeof vn.type === 'string' && vn.el instanceof Element) by.set(vn.el, writers(vn))
+    if (vn.suspense) walk(vn.suspense.activeBranch)
+    if (Array.isArray(vn.children)) vn.children.forEach(walk)
+  }
+  walk(tree)
+  for (const [el, names] of by) if (names && by.get(el.parentElement!) !== names) el.setAttribute(AUTHORS_ATTR, names)
+}
+
 export function restoreScrolls(root: HTMLElement, scrolls: [number, number, number][]) {
   if (!scrolls.length) return
   const all = root.querySelectorAll('*')

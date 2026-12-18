@@ -104,13 +104,23 @@ export function resolveIn(root: Element, selector: string): Element | null {
     return null
   }
 }
-// The element a click in a drawing is on: the control around the smallest box under it (a button's label is the button),
-// else that box.
-const CONTROL = 'button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="option"]'
+// The element a pointer in a drawing is on: the one the plain page would take there (pick.ts takes the event's target).
+// A snapshot is inert and takes no pointer, so it is let take one for the moment of asking; the smallest box under the
+// point stands in when nothing answers.
 export function targetAt(root: Element, x: number, y: number): Element | null {
-  const el = elementAt(root, x, y)
-  const control = el?.closest(CONTROL)
-  return control && root.contains(control) ? control : el
+  return hitIn(root as HTMLElement, x, y) ?? elementAt(root, x, y)
+}
+function hitIn(root: HTMLElement, x: number, y: number): Element | null {
+  const { inert } = root
+  const pointer = root.style.pointerEvents
+  root.inert = false
+  root.style.pointerEvents = 'auto'
+  try {
+    return document.elementsFromPoint(x, y).find((el) => el !== root && root.contains(el)) ?? null
+  } finally {
+    root.inert = inert
+    root.style.pointerEvents = pointer
+  }
 }
 // What finds a tile's element again when its selector misses: its tag, its words and its aria-label.
 export const traitsOf = (el: Element) => ({ tag: el.tagName.toLowerCase(), text: textOf(el), label: el.getAttribute('aria-label') ?? '' })
@@ -401,6 +411,9 @@ const FILE_OF = { has: (n: string) => files().has(n), get: (n: string) => files(
 export const isOursName = (n: string | undefined) => !!n && FILE_OF.has(n)
 export const fileOfName = (n: string | undefined) => (n ? FILE_OF.get(n) : undefined)
 
+// The attribute a snapshot's render names each element's writers in (runtime/variants/snapshot.ts AUTHORS_ATTR).
+const AUTHORS_ATTR = 'data-annotate-by'
+
 // Production Vue drops __vueParentComponent from elements, so walk the vnode tree from the
 // app root down to the element instead, collecting component instances on the way.
 export type Hit = { vn: any; stack: any[] }
@@ -435,6 +448,10 @@ export const nameOfType = (t: any): string | undefined => t?.__name || t?.name
 // wrapper that only renders its slot (a Section, a Card) is not among them. Vue records the writer on each vnode
 // (`ctx`); where it kept none, the components the element renders inside stand in, nearest first.
 function authorsOf(el: Element): any[] {
+  // A canvas tile's snapshot is a copy with no components behind it: its render wrote their names into it
+  // (runtime/variants/snapshot.ts markAuthors).
+  const marked = el.closest(`[${AUTHORS_ATTR}]`)
+  if (marked) return marked.getAttribute(AUTHORS_ATTR)!.split(' ').map((name) => ({ type: { __name: name } }))
   const hit = vnodeOf(el)
   if (!hit) return []
   const out: any[] = []

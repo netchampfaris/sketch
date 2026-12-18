@@ -145,6 +145,21 @@ const tileTarget = (v: unknown): TileTarget | null =>
 			})
 		: null
 
+// The element a tile click landed on, in the words a pin on the page keeps (dom.ts componentOf, summaryOf): the
+// component of ours that wrote it, its path and file, the element and its words, and what that component was showing.
+export type TileAbout = { component: string; chain: string[]; file: string; element: string; text: string; state: string }
+const tileAbout = (v: unknown): TileAbout | null =>
+	isObj(v)
+		? all<TileAbout>({
+				component: str(v.component),
+				chain: strings(v.chain, 10),
+				file: str(v.file ?? '', CAPS.route),
+				element: str(v.element),
+				text: str(v.text, CAPS.text),
+				state: str(v.state ?? '', CAPS.text),
+			})
+		: null
+
 // `layer`: the element sat in a floating layer (a dialog, popover, menu or sheet) when it was picked.
 export type ElInfo = { selector: string; component: string; element: string; text: string; state: string; layer?: boolean }
 const elInfo = (v: unknown): ElInfo | null => {
@@ -385,7 +400,7 @@ export type FromFrame = {
 	// The phone's title pill: open the Show list under its name, at the name's box, or close it.
 	'canvas:show': { rect: Rect; open: boolean }
 	// `target`: the element under the click, when the tile's drawing has one there.
-	'tile:pick': { spot: TileSpot; fx: number; fy: number; x: number; y: number; target?: TileTarget }
+	'tile:pick': { spot: TileSpot; fx: number; fy: number; x: number; y: number; target?: TileTarget; about?: TileAbout }
 	// The answer to `tile:track` `req`, now and whenever the tiles move: each element's box in its tile, in the canvas's
 	// own px from the tile's top left, in the order asked; null when its tile does not draw it.
 	'tile:rects': { req: number; list: (Rect | null)[] }
@@ -739,8 +754,9 @@ export const fromFrame: { [K in keyof FromFrame]: (d: Obj) => FromFrame[K] | nul
 	'canvas:show': (d) => all({ rect: rect(d.rect), open: bool(d.open) }),
 	'tile:pick': (d) => {
 		const target = d.target === undefined ? undefined : tileTarget(d.target)
+		const about = target && d.about !== undefined ? tileAbout(d.about) : null
 		const hit = all({ spot: tileSpot(d.spot), fx: num(d.fx), fy: num(d.fy), x: num(d.x), y: num(d.y) })
-		return hit && (target ? { ...hit, target } : hit)
+		return hit && (target ? { ...hit, target, ...(about ? { about } : {}) } : hit)
 	},
 	'tile:rects': (d) => all({ req: num(d.req), list: Array.isArray(d.list) ? d.list.slice(0, CAPS.rects).map(rectOrNull) : null }),
 	'canvas:click': () => ({}),

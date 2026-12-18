@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // One render of the whole app in a given page, state and variant. Offscreen, it is drawn, captured and
 // dropped. Live, it stays in a tile. `app` is App.vue's own component, handed over so there is no cycle.
-import { nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref } from 'vue'
+import { getCurrentInstance, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref } from 'vue'
 import { Alert } from 'frappe-ui'
 import type { Sandbox } from './state'
 import { setId } from './state'
 import { offscreen, useFrame } from './frame'
 import { finishOpening } from './dialogs'
 import { follow } from './lift'
-import { capture, errorSnap, nextFrames } from './snapshot'
+import { capture, errorSnap, markAuthors, nextFrames } from './snapshot'
 import type { Crop, Snap } from './snapshot'
 import { track } from './settle'
 
@@ -48,6 +48,7 @@ onErrorCaptured((err) => {
   return false
 })
 
+const self = getCurrentInstance()
 const target = () => (props.targetRef ? props.sandbox.reg.sets.find((s) => setId(s) === props.targetRef) ?? null : null)
 
 // Offscreen: from here on, the timeouts and fetches the page sets off are its own, and its picture waits for them
@@ -123,6 +124,7 @@ onMounted(async () => {
   if (props.sandbox.around) finishOpening([...el.value.querySelectorAll('[role="dialog"]')])
   try {
     reported = true
+    markAuthors(self?.subTree, self)
     emit('ready', capture(el.value, props.sandbox.reg, target(), props.grow))
   } catch (e) {
     emit('error', firstLine(e))

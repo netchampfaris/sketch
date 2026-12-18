@@ -663,16 +663,11 @@ def clean_anchor(anchor) -> dict:
 	if "tile" in anchor:
 		return clean_tile_anchor(anchor)
 
-	out = {}
-	for key, limit in ANCHOR_TEXT.items():
-		value = anchor.get(key, "")
-		out[key] = value[:limit] if isinstance(value, str) else ""
-
+	out = {key: _text(anchor, key) for key in ANCHOR_TEXT}
 	if not out["route"] or not out["selector"]:
 		frappe.throw(frappe._("A comment needs an element to sit on"), frappe.ValidationError)
 
-	chain = anchor.get("componentChain")
-	out["componentChain"] = [c[:200] for c in chain[:12] if isinstance(c, str)] if isinstance(chain, list) else []
+	out["componentChain"] = _chain(anchor)
 	out["offset"] = _numbers(anchor.get("offset"), ("x", "y"))
 	out["rect"] = _numbers(anchor.get("rect"), ("x", "y", "w", "h"))
 	for key in ("box", "extras"):
@@ -755,10 +750,12 @@ def clean_tile_anchor(anchor: dict) -> dict:
 	"""A spot on a canvas tile: which tile, and where on it as a fraction of its width and height.
 
 	The tile is named by its page (`route`), and by the variant set and option, or the page state,
-	it shows. It has the same keys as an element anchor, empty where they mean nothing for a tile,
-	so everything that reads an anchor reads this one. `target`, when sent, is the element clicked
-	in the tile's drawing: a selector inside it and the click as a fraction of the element, which the
-	pin sits on while the tile draws it. The fraction of the tile stays as the fallback.
+	it shows. It has the same keys as an element anchor, so everything that reads an anchor reads
+	this one; `selector` and `rect` stay empty, as they are the live page's. `target`, when sent, is
+	the element clicked in the tile's drawing: a selector inside it and the click as a fraction of the
+	element, which the pin sits on while the tile draws it. The element is then named in the anchor's
+	own words, as on the page: its component, file, path and text. The fraction of the tile stays as
+	the fallback.
 	"""
 	tile = anchor.get("tile")
 	if not isinstance(tile, dict) or tile.get("kind") not in TILE_KINDS:
@@ -774,22 +771,18 @@ def clean_tile_anchor(anchor: dict) -> dict:
 	if not route or (named["kind"] != "default" and not (named["groupKey"] and named["option"])):
 		frappe.throw(frappe._("A comment needs a tile to sit on"), frappe.ValidationError)
 
-	viewport = anchor.get("viewport", "")
 	offset = anchor.get("offset") if isinstance(anchor.get("offset"), dict) else {}
-	out = {
-		"route": route,
-		"viewport": viewport[: ANCHOR_TEXT["viewport"]] if isinstance(viewport, str) else "",
-		"selector": "",
-		"component": "",
-		"file": "",
-		"element": "",
-		"text": "",
-		"state": "",
-		"componentChain": [],
-		"offset": {k: _fraction(offset.get(k)) for k in ("x", "y")},
-		"rect": {"x": 0, "y": 0, "w": 0, "h": 0},
-		"tile": named,
-	}
+	out = {key: _text(anchor, key) for key in ANCHOR_TEXT}
+	out.update(
+		{
+			"route": route,
+			"selector": "",
+			"componentChain": _chain(anchor),
+			"offset": {k: _fraction(offset.get(k)) for k in ("x", "y")},
+			"rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+			"tile": named,
+		}
+	)
 	target = clean_tile_target(anchor.get("target"))
 	if target:
 		out["target"] = target
@@ -849,6 +842,18 @@ def where_of(anchor: dict) -> str:
 
 
 # ------------------------------------------------------------------ internals
+
+
+def _text(anchor: dict, key: str) -> str:
+	"""One of an anchor's words, cut to its limit; '' when it is not text."""
+	value = anchor.get(key, "")
+	return value[: ANCHOR_TEXT[key]] if isinstance(value, str) else ""
+
+
+def _chain(anchor: dict) -> list[str]:
+	"""The components around the element, outermost first, bounded."""
+	chain = anchor.get("componentChain")
+	return [c[:200] for c in chain[:12] if isinstance(c, str)] if isinstance(chain, list) else []
 
 
 def _fraction(value) -> float:

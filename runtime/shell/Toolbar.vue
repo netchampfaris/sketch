@@ -419,7 +419,7 @@ onBeforeUnmount(
 	onFrame('tile:pick', (p) => {
 		if (!tilePicking.value) return
 		const clamp01 = (n: number) => clamp(n, 0, 1)
-		onTilePick({ ...p.spot, fx: clamp01(p.fx), fy: clamp01(p.fy), x: p.x, y: p.y, target: p.target && { ...p.target, x: clamp01(p.target.x), y: clamp01(p.target.y) } })
+		onTilePick({ ...p.spot, fx: clamp01(p.fx), fy: clamp01(p.fy), x: p.x, y: p.y, target: p.target && { ...p.target, x: clamp01(p.target.x), y: clamp01(p.target.y) }, about: p.about })
 	}),
 )
 // A click on the canvas off every tile: a click outside the list and the box, which close.
@@ -771,12 +771,12 @@ const outs = computed<Out[]>(() => {
 	if (flash.value && rects.flash) o.push({ key: 'flash', ...rects.flash })
 	return o
 })
-// A pin's element, or the page element under the pointer while a tool picks.
+// A pin's element, or the element under the pointer while a tool picks, on the page or in a canvas tile.
 const hovered = computed<{ rect: Rect; label: string } | null>(() => {
 	const ph = pinHover.value
 	if (ph) return !ph.box && rects[ph.id] ? { rect: rects[ph.id]!, label: labels[ph.id] ?? '' } : null
 	const h = frameHover.value
-	return picking.value && h.rect ? { rect: h.rect, label: h.label } : null
+	return (picking.value || tilePicking.value) && h.rect ? { rect: h.rect, label: h.label } : null
 })
 watch(
 	[hovered, draft, alt, shift, dragRect],

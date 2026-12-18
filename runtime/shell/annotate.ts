@@ -31,9 +31,9 @@ export type Note = {
   sent?: boolean
   offset: { x: number; y: number }
   rect: { x: number; y: number; w: number; h: number }
-  // A note or comment on a canvas tile: `route` is its page, and the element fields are empty. `offset` is
-  // where on the tile, as a fraction of its width and height; `target` the element clicked in the tile's drawing, which
-  // the pin sits on while the tile draws it.
+  // A note or comment on a canvas tile: `route` is its page, and `selector` is empty. `offset` is where on the tile, as a
+  // fraction of its width and height; `target` the element clicked in the tile's drawing, which the pin sits on while the
+  // tile draws it. The other element fields name that element, as on the page; they are empty on a pin made before.
   tile?: TileRef
   target?: TileTarget
   createdAt: number
@@ -186,7 +186,13 @@ export function buildPrompt(list: Note[]): string {
       out.push('', `## ${w}${group[0].viewport ? ` (${group[0].viewport.replace('x', '×')})` : ''}`, '')
       group.forEach((n) => {
         const i = Math.max(0, all.findIndex((x) => x.id === n.id))
-        out.push(`${i + 1}. Pinned ${Math.round(n.offset.x * 100)}% across, ${Math.round(n.offset.y * 100)}% down the tile`)
+        // Named as a note on the page is, once the tile kept its element; a note made before has only its spot.
+        if (n.element) {
+          out.push(`${i + 1}. ${n.component || 'Unknown component'}${n.file ? ` (${n.file})` : ''}`)
+          out.push(`   Element: ${elementLine(n.element, n.text)}`)
+          if (n.state) out.push(`   State: ${n.state}`)
+          if (n.componentChain.length > 1) out.push(`   Path: ${n.componentChain.join(' > ')}`)
+        } else out.push(`${i + 1}. Pinned ${Math.round(n.offset.x * 100)}% across, ${Math.round(n.offset.y * 100)}% down the tile`)
         out.push(`   Note: ${n.note.trim().replace(/\n/g, '\n         ')}`)
       })
     }
