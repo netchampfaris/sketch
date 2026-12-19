@@ -1,6 +1,6 @@
 ---
 name: variants
-description: Builds design options in a Sketch prototype with `<Variants>` from `sketch:variants`, and shows personas, roles, workflow phases and data states with `useDemoState`. Says how to pick options that differ on one real axis, how to name and hand them off, and how Keep notes, defaults and branches work. Use when the user asks for options, variants, alternatives, versions, directions or "a few takes" on any part of a screen, says "more like X", leaves a "Keep …" note, or needs a persona, role, phase or empty/loading/error state shown.
+description: Builds design options in a Sketch prototype with `<Variants>` from `sketch:variants`, and shows personas, roles, workflow phases and data states with `useDemoState`. Says how to make options that show the same information in genuinely different UI, how to seed a first draft with them, how to name and hand them off, and how Keep notes, defaults and branches work. Use when the user asks for options, variants, alternatives, versions, directions or "a few takes" on any part of a screen, says "more like X", leaves a "Keep …" note, or needs a persona, role, phase or empty/loading/error state shown.
 ---
 
 # Variants and demo states
@@ -21,29 +21,36 @@ const footer = useDemoState('Course card footer', ['Icons', 'Text', 'Price right
 // Right: <Variants name="Course card footer"> with #icons, #text, #price-right
 ```
 
+## What an option is
+
+Options show the same information in different UI. Every option in a set
+carries the same content: the same fields, numbers and actions. Only how it is
+shown changes. Add, drop or swap information only when the user asks for
+options with different content. And the options must be genuinely different
+in UI: side by side as small tiles, text too small to read, each is still
+told apart.
+
 ## Before you build options
 
-1. **Scope one piece per run.** "Options for the dashboard" is several pieces.
-   Pick the one that changes the most for the user, say which and why, and
-   offer the rest as the next round.
-2. **List the set first, in your reply**: a name and the ONE axis each option
-   changes. An option that changes two things is two options.
+1. **Scope one piece per run** when the user asks for options. "Options for
+   the dashboard" is several pieces. Pick the one that changes the most for the
+   user, say which and why, and offer the rest as the next round.
+2. **List the set first, in your reply**: each option's name and what its UI
+   does differently. Mix the kinds of difference below across a set, not three
+   of one kind. When the user names what to vary, vary that.
 
-   | Axis | Example of a real difference |
+   | What differs | Example |
    |---|---|
-   | layout | list vs. board vs. split pane |
-   | structure | steps vs. one page; tabs vs. one scroll |
-   | emphasis | what is largest: the price, the plan name, the saving |
-   | density | three rows of meta vs. one line |
-   | interaction model | inline edit vs. a dialog; drag vs. a menu |
-   | personality | quiet and plain vs. editorial with large type |
-   | motion | instant vs. a guided reveal |
-
-   When the user names what to vary, vary that. Otherwise pick the axis that
-   answers the user's real question.
-3. **Check for convergence.** Two options that differ only in colour or copy are
-   one option: replace one with a real alternative. Each option must be a
-   direction you would defend shipping on its own.
+   | container | the same items as a list, cards, tiles, a table or a board |
+   | layout | stacked vs. side by side; picture on top vs. at the left; one column vs. a grid |
+   | surface | plain, bordered, a tinted block behind one piece of information, a filled header |
+   | hierarchy | what is largest and first: the number, the name or the status |
+   | density | roomy with two lines of meta vs. one tight line |
+   | interaction | inline edit vs. a dialog; drag vs. a menu; steps vs. one page |
+3. **Check for convergence.** Two options that differ only in colour, copy,
+   spacing or which fields they show are one option: replace one with a real
+   alternative. Each option must be a direction you would defend shipping on
+   its own.
 4. **2 to 4 options, 3 by default.** If two converge while you build, cut one
    and say so: two real options beat three padded ones.
 
@@ -51,6 +58,15 @@ Every option clears the same floor: reachable by keyboard with visible focus,
 readable contrast, nothing clipped at phone width, truncated text reachable in
 full. Use the page's real data, as many items as it really carries. No lorem
 ipsum, no three-row lists.
+
+## In a first draft
+
+A new prototype ships with options nobody asked for, so the user sees what
+variants do. Put 2 or 3 sets in it, 3 options each, on different pieces of the
+main screens: a repeating item (a card or a row), a section (stats, a summary)
+and one more only if it earns it. Never the whole page, never the shell. The
+first slot is the design you would ship. In the reply, name the pieces that
+have options.
 
 ## `<Variants>`
 
@@ -100,7 +116,7 @@ becomes the default unless the user asks.
 
 ### More like one option
 
-"More like Compact" or "three takes on the timeline one": keep the axis the
+"More like Compact" or "three takes on the timeline one": keep what the
 user liked and diverge around that option, not from scratch. Cut any
 existing option the new takes converge with, and say so. Add the new slots
 and record where each came from in `branches`, `child: parent`:
@@ -122,10 +138,10 @@ content, delete the other slots and any code only they used, then commit.
 
 After `commit`, reply with a short table and stop: the choice is the user's.
 
-| Option | Axis | When it wins | What it costs |
+| Option | What differs | When it wins | What it costs |
 |---|---|---|---|
-| Compact | density | scanning 50+ deals a day | hides the next step |
-| Timeline | structure | deals with long histories | twice the height |
+| Compact | density: one tight line | scanning 50+ deals a day | hides the next step |
+| Timeline | layout: stacked by date | deals with long histories | twice the height |
 
 Don't name a favourite. Asked, answer from how often the screen is used and
 by whom, not from looks alone.

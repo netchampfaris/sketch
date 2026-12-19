@@ -183,6 +183,8 @@ and `edit_files` for related replacements: its `edits` array holds `path`,
 `old_string` and `new_string`, run in order. Each old string must match exactly
 once; a failed match leaves every file unchanged.
 
+Writing a new prototype's first screens, add options as the variants skill's "In a first draft" says.
+
 ### Upload images
 
 Use `upload_asset` for logos and photos that must appear in checks and gallery
